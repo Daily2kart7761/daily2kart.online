@@ -1,0 +1,435 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Chai &amp; Crumb — Order Online &amp; Live Token Tracker</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/buyer.css" />
+</head>
+<body class="text-stone-900 min-h-screen flex flex-col pb-20 lg:pb-0 selection:bg-amber-300 selection:text-amber-950">
+
+  <div id="toast-container" class="fixed bottom-20 lg:bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-[calc(100%-2rem)] pointer-events-none"></div>
+
+  <!-- DYNAMIC BUYER HEADER -->
+  <header class="sticky top-0 z-40 bg-gradient-to-r from-[#1c0e08] via-[#3d1e12] to-[#24120a] text-amber-50 backdrop-blur-md border-b border-amber-500/25 shadow-lg">
+    <div class="max-w-7xl mx-auto px-3 sm:px-6 py-2.5 flex items-center justify-between gap-2">
+      <div class="flex items-center gap-3 min-w-0">
+        <div id="buyer-header-logo" class="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-gradient-to-br from-amber-400 via-orange-500 to-rose-500 text-white flex items-center justify-center text-xl shadow-md ring-1 ring-white/20 overflow-hidden shrink-0">☕</div>
+        <div class="min-w-0">
+          <div class="flex items-center gap-2">
+            <h1 id="buyer-header-name" class="font-extrabold text-base sm:text-lg tracking-tight text-white truncate">Chai &amp; Crumb</h1>
+            <button type="button" id="buyer-sync-badge" onclick="forceBuyerSync()" title="Auto-syncing with Google Sheet every 3s"
+              class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-100 text-emerald-900 border border-emerald-300 shadow-sm transition">
+              <span id="buyer-sync-icon">✅</span>
+              <span id="buyer-sync-text">Sheet Synced</span>
+            </button>
+          </div>
+          <div id="buyer-header-subline" class="flex items-center gap-2 text-xs text-amber-200/85 truncate"></div>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 shrink-0">
+        <div id="buyer-profile-slot"></div>
+      </div>
+    </div>
+  </header>
+
+  <div id="buyer-pinned-banner-wrapper" class="hidden"></div>
+
+  <main class="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-6">
+    <!-- 1. HERO BANNER SLIDER -->
+    <section id="buyer-hero-carousel" class="hidden relative rounded-3xl overflow-hidden shadow-lg border border-amber-300/70 bg-stone-900"></section>
+
+    <!-- 2. TOP UTILITY STRIP: PERSONAL PINNED TOKEN + LIVE TOKEN TRACKER -->
+    <section class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+      <div class="lg:col-span-5 bg-white/90 backdrop-blur-sm rounded-2xl border border-amber-300/70 shadow-md shadow-amber-950/5 p-4 flex flex-col justify-between">
+        <div class="flex items-center justify-between gap-2 mb-2">
+          <div class="flex items-center gap-2">
+            <span class="w-7 h-7 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center text-sm">📌</span>
+            <div>
+              <h2 class="text-xs font-bold uppercase tracking-wider text-stone-700">My Pinned Token &amp; Note</h2>
+              <p class="text-[11px] text-stone-500">Live kitchen status pinned at top</p>
+            </div>
+          </div>
+          <button onclick="openPersonalPinModal()" class="text-xs font-semibold px-2.5 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 transition">Edit Pin</button>
+        </div>
+        <div id="buyer-personal-pin-display" class="mt-1 bg-stone-50 rounded-xl p-3 border border-stone-200/80 flex items-center justify-between gap-3"></div>
+      </div>
+
+      <div class="lg:col-span-7 bg-white/90 backdrop-blur-sm rounded-2xl border border-amber-200/80 shadow-md shadow-amber-950/5 p-4">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+          <div class="flex items-center gap-2">
+            <span class="w-7 h-7 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center text-sm">🎟️</span>
+            <div>
+              <h2 class="text-xs font-bold uppercase tracking-wider text-stone-700">Live Token Status Tracker</h2>
+              <p class="text-[11px] text-stone-500">Auto-updates every 3s from counter kitchen queue</p>
+            </div>
+          </div>
+          <div id="recent-tokens-chips" class="flex items-center gap-1.5 flex-wrap"></div>
+        </div>
+
+        <div class="flex flex-col sm:flex-row gap-2">
+          <div class="relative flex-1">
+            <span class="absolute left-3 top-1/2 -translate-y-1/2 text-stone-400 font-mono font-bold text-sm">#</span>
+            <input id="token-lookup-input" type="number" placeholder="Enter Token # (e.g. 101)"
+              onkeydown="if(event.key==='Enter') lookupToken()"
+              class="w-full pl-7 pr-3 py-2 rounded-xl border border-stone-300 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-amber-500" />
+          </div>
+          <button onclick="lookupToken()" class="px-4 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-sm font-semibold transition shrink-0">Track Order</button>
+        </div>
+
+        <div id="token-lookup-result" class="mt-3 hidden"></div>
+      </div>
+    </section>
+
+    <!-- 3. MENU & ORDER TRAY GRID -->
+    <section id="buyer-storefront-section" class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <div class="lg:col-span-8 space-y-4">
+        <div class="bg-gradient-to-r from-amber-100/90 via-orange-100/90 to-rose-100/80 backdrop-blur-sm rounded-2xl border border-amber-300/80 shadow-sm p-3.5">
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-xs font-extrabold uppercase tracking-wider text-amber-950">⚡ Chef's Signature Pairings</span>
+            <span class="text-[11px] text-amber-800 font-semibold">1-Tap Add</span>
+          </div>
+          <div id="signature-combos-row" class="flex gap-2 overflow-x-auto no-scrollbar pb-1"></div>
+        </div>
+
+        <div class="bg-white/90 backdrop-blur-sm rounded-2xl border border-amber-200/80 p-3.5 shadow-md shadow-amber-950/5 space-y-3">
+          <div class="flex flex-col sm:flex-row gap-2.5">
+            <div class="relative flex-1">
+              <span class="absolute left-3.5 top-1/2 -translate-y-1/2 text-stone-400">🔍</span>
+              <input id="buyer-search-input" type="text" oninput="renderBuyerMenu()" placeholder="Search chai, coffee, samosa, momos..."
+                class="w-full pl-10 pr-4 py-2.5 rounded-xl bg-stone-50 border border-stone-200 text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-500" />
+            </div>
+            <div id="buyer-dietary-filters" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar"></div>
+          </div>
+
+          <div id="buyer-category-tabs" class="flex items-center gap-2 overflow-x-auto no-scrollbar pt-1 border-t border-stone-100"></div>
+        </div>
+
+        <div id="buyer-menu-grid" class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3.5"></div>
+      </div>
+
+      <aside id="buyer-order-tray-panel" class="lg:col-span-4 bg-white/95 backdrop-blur-md rounded-2xl border border-amber-300/80 shadow-xl shadow-amber-950/10 p-4 sm:p-5 lg:sticky lg:top-20 space-y-3.5">
+        <div class="flex items-center justify-between pb-2.5 border-b border-stone-100">
+          <div class="flex items-center gap-2">
+            <span class="text-lg">🧺</span>
+            <div>
+              <h2 class="font-bold text-base text-stone-900">Your Order Tray</h2>
+              <p id="cart-buyer-badge" class="text-[11px] text-stone-500">Ordering as Guest (Public)</p>
+            </div>
+          </div>
+          <button id="btn-clear-cart" onclick="clearCart()" class="text-xs font-semibold text-rose-600 hover:underline hidden">Clear All</button>
+        </div>
+
+        <div id="loyalty-stamp-widget" class="p-2.5 rounded-xl bg-gradient-to-r from-amber-50 to-orange-50 border border-amber-200/80 text-xs"></div>
+
+        <div>
+          <label class="block text-[10px] font-bold uppercase tracking-wider text-stone-500 mb-1.5">Order Mode</label>
+          <div class="grid grid-cols-3 gap-1.5 p-1 bg-stone-100 rounded-xl border border-stone-200">
+            <button type="button" id="mode-Dine-In" onclick="setCartMode('Dine-In')" class="py-1.5 rounded-lg text-xs font-bold transition bg-white text-stone-900 shadow-sm">🍽️ Dine-In</button>
+            <button type="button" id="mode-Takeaway" onclick="setCartMode('Takeaway')" class="py-1.5 rounded-lg text-xs font-bold transition text-stone-600">🥡 Takeaway</button>
+            <button type="button" id="mode-Delivery" onclick="setCartMode('Delivery')" class="py-1.5 rounded-lg text-xs font-bold transition text-stone-600">🛵 Delivery</button>
+          </div>
+        </div>
+
+        <div class="space-y-2 bg-stone-50 p-3 rounded-xl border border-stone-200/80">
+          <div class="grid grid-cols-2 gap-2">
+            <input id="cart-customer-name" type="text" placeholder="Your Name *" class="px-2.5 py-1.5 rounded-lg border border-stone-200 bg-white text-xs" />
+            <input id="cart-customer-phone" type="tel" inputmode="numeric" maxlength="12" placeholder="Phone (For History)" class="px-2.5 py-1.5 rounded-lg border border-stone-200 bg-white font-mono text-xs" />
+          </div>
+          <div id="cart-table-wrapper">
+            <input id="cart-table-no" type="text" placeholder="Table No (e.g. Table 3)" class="w-full px-2.5 py-1.5 rounded-lg border border-stone-200 bg-white text-xs" />
+          </div>
+          <div id="cart-address-wrapper" class="hidden">
+            <textarea id="cart-delivery-address" rows="2" placeholder="Full Delivery Address & Landmark *" class="w-full px-2.5 py-1.5 rounded-lg border border-stone-200 bg-white text-xs"></textarea>
+          </div>
+        </div>
+
+        <div id="cart-items-list" class="max-h-56 overflow-y-auto space-y-2 pr-1"></div>
+
+        <div class="flex gap-1.5">
+          <input id="cart-coupon-input" type="text" placeholder="Promo code (e.g. WELCOME10)" class="flex-1 px-2.5 py-1.5 rounded-xl border border-stone-200 font-mono text-xs uppercase" />
+          <button type="button" onclick="applyCouponCode()" class="px-3 py-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold">Apply</button>
+        </div>
+        <div id="cart-coupon-status" class="text-[11px] font-bold text-emerald-700 hidden"></div>
+
+        <div class="pt-2 border-t border-stone-100 space-y-1.5">
+          <input id="cart-order-note" type="text" maxlength="80" placeholder="Order preferences (e.g. Less sugar, Extra hot)..."
+            class="w-full px-3 py-2 rounded-xl border border-stone-200 bg-stone-50 focus:bg-white text-xs focus:outline-none focus:ring-2 focus:ring-amber-500" />
+          <div class="flex flex-wrap gap-1.5">
+            <button type="button" onclick="appendOrderNote('Less sugar')" class="px-2 py-0.5 rounded-lg bg-stone-100 hover:bg-amber-100 text-[11px] font-medium text-stone-700">+ Less sugar</button>
+            <button type="button" onclick="appendOrderNote('Extra hot')" class="px-2 py-0.5 rounded-lg bg-stone-100 hover:bg-amber-100 text-[11px] font-medium text-stone-700">+ Extra hot</button>
+            <button type="button" onclick="appendOrderNote('No ice')" class="px-2 py-0.5 rounded-lg bg-stone-100 hover:bg-amber-100 text-[11px] font-medium text-stone-700">+ No ice</button>
+          </div>
+        </div>
+
+        <div class="pt-2 border-t border-stone-100">
+          <label class="block text-[10px] font-bold uppercase tracking-wider text-stone-500 mb-1.5">Payment Method</label>
+          <div class="grid grid-cols-3 gap-1.5">
+            <button type="button" onclick="setCartPayment('UPI')" id="pay-UPI" class="py-2 rounded-xl border text-xs font-bold transition border-amber-500 bg-amber-50 text-amber-900">📱 UPI</button>
+            <button type="button" onclick="setCartPayment('Cash')" id="pay-Cash" class="py-2 rounded-xl border text-xs font-bold transition border-stone-200 bg-white text-stone-600">💵 Cash</button>
+            <button type="button" onclick="setCartPayment('Card')" id="pay-Card" class="py-2 rounded-xl border text-xs font-bold transition border-stone-200 bg-white text-stone-600">💳 Card</button>
+          </div>
+        </div>
+
+        <div class="pt-2 border-t border-stone-200 space-y-1.5 text-xs">
+          <div class="flex justify-between text-stone-500">
+            <span>Subtotal (<span id="cart-total-qty">0</span> items)</span>
+            <span id="cart-subtotal" class="font-mono">₹0.00</span>
+          </div>
+          <div id="cart-discount-row" class="hidden flex justify-between text-emerald-700 font-semibold">
+            <span>Coupon Discount</span>
+            <span id="cart-discount-amount" class="font-mono">-₹0.00</span>
+          </div>
+          <div class="flex justify-between text-stone-500">
+            <span>Packaging (5% Takeaway/Delivery)</span>
+            <span id="cart-packaging-fee" class="font-mono font-semibold text-emerald-700">₹0.00 / Free</span>
+          </div>
+          <div class="flex justify-between text-base font-extrabold text-stone-900 pt-1 border-t border-dashed border-stone-200">
+            <span>Total Payable</span>
+            <span id="cart-grand-total" class="font-mono text-lg text-amber-700">₹0.00</span>
+          </div>
+          <button id="btn-place-order" onclick="placeOrder()" disabled class="w-full mt-2 py-3 px-4 rounded-xl bg-gradient-to-r from-amber-600 via-orange-600 to-amber-700 hover:from-amber-500 hover:to-orange-600 disabled:from-stone-200 disabled:to-stone-200 disabled:text-stone-400 text-white font-extrabold text-sm shadow-lg shadow-amber-700/25 transition flex items-center justify-center gap-2">
+            <span>Generate Token &amp; Place Order</span>
+            <span>→</span>
+          </button>
+        </div>
+      </aside>
+    </section>
+  </main>
+
+  <!-- MOBILE FLOATING CART BAR -->
+  <div id="mobile-floating-cart-bar" class="lg:hidden hidden fixed bottom-3 left-3 right-3 z-30 bg-[#23140e]/95 backdrop-blur-md text-white rounded-2xl px-4 py-3 shadow-2xl border border-amber-400/40 flex items-center justify-between gap-3">
+    <div>
+      <div id="mobile-cart-summary" class="text-xs font-extrabold text-amber-300">0 Items • ₹0.00</div>
+      <div class="text-[10px] text-amber-100/75">Tap to review tray &amp; checkout</div>
+    </div>
+    <button type="button" onclick="scrollToOrderTray()" class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 text-xs font-extrabold shadow">
+      View Tray →
+    </button>
+  </div>
+
+  <!-- DYNAMIC BUYER FOOTER -->
+  <footer class="mt-10 bg-gradient-to-r from-[#23140e] via-[#2e1a12] to-[#1b100b] text-amber-100/85 border-t border-amber-500/20">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-8 grid grid-cols-1 md:grid-cols-3 gap-6 text-xs">
+      <div class="space-y-2">
+        <div id="footer-brand-title" class="font-extrabold text-base text-white">Chai &amp; Crumb</div>
+        <p id="footer-location-text" class="text-amber-200/80 leading-relaxed">Station Road, Main Market</p>
+        <p id="footer-hours-text" class="text-amber-300/80 font-medium">8:00 AM – 10:30 PM</p>
+        <a id="footer-map-link" href="https://maps.google.com" target="_blank" rel="noopener"
+          class="inline-flex items-center gap-1.5 mt-1 px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-400/30 font-bold transition">
+          <span>📍</span>
+          <span>Open in Google Maps ↗</span>
+        </a>
+      </div>
+
+      <div class="space-y-2">
+        <div class="font-extrabold text-sm text-white uppercase tracking-wider">Contact Us</div>
+        <div id="footer-phone-line" class="flex items-center gap-2">📞 <span>+91 98765 43210</span></div>
+        <div id="footer-whatsapp-line" class="flex items-center gap-2">💬 <span>WhatsApp Support</span></div>
+        <div id="footer-email-line" class="flex items-center gap-2">✉️ <span>hello@chaiandcrumb.in</span></div>
+      </div>
+
+      <div class="space-y-2">
+        <div class="font-extrabold text-sm text-white uppercase tracking-wider">Policies &amp; Info</div>
+        <ul class="space-y-1.5">
+          <li><button type="button" onclick="openPolicyModal('returnPolicy')" class="hover:text-amber-300 underline underline-offset-2 transition">↩️ Return &amp; Refund Policy</button></li>
+          <li><button type="button" onclick="openPolicyModal('termsConditions')" class="hover:text-amber-300 underline underline-offset-2 transition">📜 Terms &amp; Conditions</button></li>
+          <li><button type="button" onclick="openPolicyModal('deliveryPolicy')" class="hover:text-amber-300 underline underline-offset-2 transition">🛵 Delivery Policy</button></li>
+        </ul>
+      </div>
+    </div>
+    <div class="border-t border-white/10 py-3 text-center text-[11px] text-amber-200/60">
+      Powered by <span id="footer-copyright-name">Chai &amp; Crumb</span> Online Store
+    </div>
+  </footer>
+
+  <!-- MODALS -->
+  <div id="modal-personal-pin" class="fixed inset-0 z-50 hidden bg-stone-950/70 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border border-stone-200 space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-extrabold text-stone-900">📌 Pin My Token &amp; Note</h3>
+        <button onclick="closeModal('modal-personal-pin')" class="w-8 h-8 rounded-full hover:bg-stone-100 text-stone-500">✕</button>
+      </div>
+      <div class="space-y-3">
+        <div>
+          <label class="block text-xs font-bold text-stone-700 mb-1">Active Token #</label>
+          <input id="personal-pin-token-input" type="number" placeholder="e.g. 101" class="w-full px-3.5 py-2 rounded-xl border border-stone-300 font-mono text-sm" />
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-stone-700 mb-1">Pickup Note</label>
+          <input id="personal-pin-note-input" type="text" maxlength="80" placeholder="e.g. Counter 1 — Extra chutney" class="w-full px-3.5 py-2 rounded-xl border border-stone-300 text-sm" />
+        </div>
+      </div>
+      <div class="flex gap-2 pt-2">
+        <button onclick="clearPersonalPin()" class="px-3 py-2.5 rounded-xl bg-rose-50 text-rose-700 text-xs font-bold">Unpin</button>
+        <button onclick="savePersonalPin()" class="flex-1 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold">Save Pin</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="modal-receipt" class="fixed inset-0 z-50 hidden bg-stone-950/70 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+    <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-stone-200 space-y-4 my-auto">
+      <div id="receipt-printable" class="bg-stone-50 border border-dashed border-stone-300 rounded-2xl p-5 font-mono text-xs text-stone-900 space-y-3"></div>
+      <div class="flex flex-wrap gap-2 no-print">
+        <button type="button" onclick="shareReceiptOnWhatsApp()" class="w-full py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">📲 Share Token on WhatsApp</button>
+        <button type="button" onclick="window.print()" class="flex-1 py-2.5 px-3 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold">🖨️ Print / Save PDF</button>
+        <button type="button" onclick="downloadReceiptText()" class="flex-1 py-2.5 px-3 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold">⬇️ Download TXT</button>
+        <button type="button" onclick="closeModal('modal-receipt')" class="py-2.5 px-4 rounded-xl border border-stone-300 text-xs font-bold">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- BUYER QUICK SIGN-IN (DEFAULT PUBLIC SIGNUP) -->
+  <div id="modal-buyer-login" class="fixed inset-0 z-50 hidden bg-stone-950/70 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border border-stone-200 space-y-4">
+      <div class="flex items-center justify-between">
+        <div>
+          <h3 class="text-base font-extrabold text-stone-900">👤 Public Sign-Up / Sign-In</h3>
+          <p class="text-[11px] text-stone-500">Default Public account • Convert to B2B anytime in Profile</p>
+        </div>
+        <button onclick="closeModal('modal-buyer-login')" class="w-8 h-8 rounded-full hover:bg-stone-100 text-stone-500">✕</button>
+      </div>
+      <div class="space-y-3">
+        <input id="buyer-login-phone" type="tel" inputmode="numeric" maxlength="12" placeholder="Phone Number *" class="w-full px-3.5 py-2 rounded-xl border border-stone-300 font-mono text-sm" />
+        <input id="buyer-login-name" type="text" maxlength="30" placeholder="Your Name *" class="w-full px-3.5 py-2 rounded-xl border border-stone-300 text-sm" />
+        <input id="buyer-login-pin" type="password" inputmode="numeric" maxlength="4" placeholder="4-Digit PIN *"
+          onkeydown="if(event.key==='Enter') submitBuyerLogin()"
+          class="w-full px-3.5 py-2 rounded-xl border border-stone-300 font-mono text-base tracking-[0.4em]" />
+        <p id="buyer-login-error" class="text-xs font-semibold text-rose-600 min-h-[16px]"></p>
+      </div>
+      <div class="flex gap-2">
+        <button onclick="closeModal('modal-buyer-login')" class="flex-1 py-2.5 rounded-xl border border-stone-200 text-xs font-bold">Guest</button>
+        <button onclick="submitBuyerLogin()" class="flex-1 py-2.5 rounded-xl bg-amber-600 text-white text-xs font-bold">Continue (Public)</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- BUYER PROFILE + PUBLIC/B2B CONVERSION GSTIN FORM -->
+  <div id="modal-buyer-profile" class="fixed inset-0 z-50 hidden bg-stone-950/70 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+    <div class="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-stone-200 space-y-4 my-auto">
+      <div class="flex items-center justify-between pb-3 border-b border-stone-100">
+        <div>
+          <div class="flex items-center gap-2">
+            <h3 id="profile-modal-name" class="text-base font-extrabold text-stone-900">Buyer Profile</h3>
+            <span id="profile-account-badge" class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-stone-100 text-stone-700">Public</span>
+          </div>
+          <p id="profile-modal-phone" class="text-xs font-mono text-stone-500"></p>
+        </div>
+        <div class="flex items-center gap-2">
+          <button onclick="logoutBuyer()" class="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs font-bold">Logout</button>
+          <button onclick="closeModal('modal-buyer-profile')" class="w-8 h-8 rounded-full hover:bg-stone-100 text-stone-500">✕</button>
+        </div>
+      </div>
+
+      <!-- Public -> B2B Conversion Box (Opens GSTIN Popup -> OK -> Save Profile) -->
+      <div class="p-3.5 rounded-2xl bg-indigo-50/70 border border-indigo-200 space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <div>
+            <div class="text-xs font-extrabold text-indigo-950">🏢 Business Account Mode</div>
+            <p id="b2b-status-summary" class="text-[11px] text-indigo-800/80">Default is Public. Click Convert to B2B to enter GSTIN.</p>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button type="button" id="btn-toggle-b2b-form" onclick="openB2BGstinPopup()"
+              class="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold transition">
+              Convert to B2B
+            </button>
+            <button type="button" id="btn-switch-public" onclick="revertToPublicAccount()"
+              class="hidden px-2.5 py-1.5 rounded-xl bg-white border border-indigo-200 text-indigo-800 text-xs font-bold">
+              Public
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div id="profile-loyalty-banner" class="p-3 rounded-2xl bg-amber-50 border border-amber-200 text-xs"></div>
+
+      <div class="space-y-3">
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-bold text-stone-700 mb-1">Default Mode</label>
+            <select id="profile-pref-mode" class="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs font-bold bg-white">
+              <option value="Dine-In">🍽️ Dine-In</option>
+              <option value="Takeaway">🥡 Takeaway</option>
+              <option value="Delivery">🛵 Delivery</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-stone-700 mb-1">Default Payment</label>
+            <select id="profile-pref-payment" class="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs font-bold bg-white">
+              <option value="UPI">📱 UPI</option>
+              <option value="Cash">💵 Cash</option>
+              <option value="Card">💳 Card</option>
+            </select>
+          </div>
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-stone-700 mb-1">Saved Address / Table</label>
+          <input id="profile-pref-address" type="text" placeholder="e.g. Table 3 or Flat 204, Main Road" class="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs" />
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-stone-700 mb-1">Favorite Note</label>
+          <input id="profile-pref-note" type="text" placeholder="e.g. Less sugar" class="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs" />
+        </div>
+        <button onclick="saveBuyerProfileAll()" class="w-full py-2.5 rounded-xl bg-gradient-to-r from-amber-600 to-orange-600 hover:from-amber-500 hover:to-orange-500 text-white text-xs font-extrabold shadow">💾 Save Profile</button>
+      </div>
+
+      <div class="pt-3 border-t border-stone-100 space-y-2">
+        <div class="flex items-center justify-between">
+          <h4 class="font-bold text-xs uppercase text-stone-500">My Past Orders &amp; Live Status</h4>
+          <span class="text-[10px] text-emerald-700 font-bold">Auto-updates every 3s</span>
+        </div>
+        <div id="profile-orders-list" class="max-h-64 overflow-y-auto space-y-2.5 pr-1"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="modal-policy" class="fixed inset-0 z-50 hidden bg-stone-950/70 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-stone-200 space-y-4">
+      <div class="flex items-center justify-between pb-2 border-b border-stone-100">
+        <h3 id="policy-modal-title" class="text-base font-extrabold text-stone-900">Store Policy</h3>
+        <button onclick="closeModal('modal-policy')" class="w-8 h-8 rounded-full hover:bg-stone-100 text-stone-500">✕</button>
+      </div>
+      <div id="policy-modal-body" class="text-xs sm:text-sm text-stone-700 leading-relaxed whitespace-pre-line max-h-80 overflow-y-auto"></div>
+      <button onclick="closeModal('modal-policy')" class="w-full py-2.5 rounded-xl bg-stone-900 text-white text-xs font-bold">Close</button>
+    </div>
+  </div>
+
+
+  <!-- POPUP MODAL: B2B GSTIN ENTRY (OK -> THEN SAVE PROFILE) -->
+  <div id="modal-b2b-gstin" class="fixed inset-0 z-50 hidden bg-stone-950/70 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border border-indigo-200 space-y-4">
+      <div class="flex items-center justify-between pb-2 border-b border-stone-100">
+        <div>
+          <h3 class="text-base font-extrabold text-stone-900">🏢 B2B GSTIN Details</h3>
+          <p class="text-[11px] text-stone-500">Fill GSTIN &amp; tap OK, then click Save Profile</p>
+        </div>
+        <button onclick="closeModal('modal-b2b-gstin')" class="w-8 h-8 rounded-full hover:bg-stone-100 text-stone-500">✕</button>
+      </div>
+      <div class="space-y-3">
+        <div>
+          <label class="block text-xs font-bold text-stone-700 mb-1">15-Digit GSTIN No *</label>
+          <input id="profile-b2b-gstin-input" type="text" maxlength="15" placeholder="e.g. 19AABCU9603R1ZM" class="w-full px-3.5 py-2 rounded-xl border border-indigo-300 font-mono text-sm uppercase" />
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-stone-700 mb-1">Business / Firm Name (Optional)</label>
+          <input id="profile-b2b-business-name" type="text" placeholder="e.g. Sharma Traders" class="w-full px-3.5 py-2 rounded-xl border border-stone-300 text-xs" />
+        </div>
+        <p id="b2b-popup-error" class="text-xs font-semibold text-rose-600 min-h-[16px]"></p>
+      </div>
+      <div class="flex gap-2 pt-1">
+        <button type="button" onclick="closeModal('modal-b2b-gstin')" class="flex-1 py-2.5 rounded-xl border border-stone-200 text-xs font-bold">Cancel</button>
+        <button type="button" onclick="confirmB2BGstinPopupOk()" class="flex-1 py-2.5 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white text-xs font-extrabold">OK</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="js/config.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/buyer.js"></script>
+</body>
+</html>

@@ -1,0 +1,1070 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Chai &amp; Crumb — Admin ERP &amp; Counter POS</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/admin.css" />
+</head>
+<body class="text-stone-900 min-h-screen flex flex-col selection:bg-amber-300 selection:text-amber-950">
+
+  <div id="toast-container" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-[calc(100%-2rem)] pointer-events-none"></div>
+  <input type="file" id="restore-json-file-input" accept=".json" class="hidden" onchange="handleRestoreJsonFile(event)" />
+
+  <!-- ADMIN LOCK SCREEN OVERLAY -->
+  <div id="admin-lock-screen" class="fixed inset-0 z-40 bg-gradient-to-br from-[#1f120c] via-[#2e1a12] to-[#170e0a] flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-sm w-full p-6 sm:p-7 shadow-2xl border border-amber-200/40 space-y-5">
+      <div class="text-center space-y-1.5">
+        <div class="w-14 h-14 rounded-2xl bg-gradient-to-br from-amber-400 to-orange-600 text-white flex items-center justify-center text-2xl mx-auto shadow-lg">🔐</div>
+        <h1 class="text-xl font-extrabold text-stone-900">Admin ERP Portal</h1>
+        <p class="text-xs text-stone-500">Enter 4-digit Admin Passcode to unlock</p>
+        <p class="text-[11px] font-mono text-stone-400">Default Owner Passcode: <strong class="text-stone-600">2026</strong></p>
+      </div>
+
+      <div class="space-y-2">
+        <input id="lock-pin-input" type="password" inputmode="numeric" maxlength="4" placeholder="••••"
+          onkeydown="if(event.key==='Enter') unlockAdminPortal()"
+          class="w-full text-center tracking-[0.6em] text-2xl font-mono font-extrabold py-3 px-4 rounded-2xl border-2 border-stone-300 focus:border-amber-500 focus:outline-none" />
+        <p id="lock-pin-error" class="text-xs font-semibold text-rose-600 text-center min-h-[18px]"></p>
+      </div>
+
+      <div class="grid grid-cols-3 gap-2">
+        <button type="button" onclick="appendLockDigit('1')" class="py-3 rounded-xl bg-stone-100 hover:bg-stone-200 active:scale-95 font-mono font-bold text-base">1</button>
+        <button type="button" onclick="appendLockDigit('2')" class="py-3 rounded-xl bg-stone-100 hover:bg-stone-200 active:scale-95 font-mono font-bold text-base">2</button>
+        <button type="button" onclick="appendLockDigit('3')" class="py-3 rounded-xl bg-stone-100 hover:bg-stone-200 active:scale-95 font-mono font-bold text-base">3</button>
+        <button type="button" onclick="appendLockDigit('4')" class="py-3 rounded-xl bg-stone-100 hover:bg-stone-200 active:scale-95 font-mono font-bold text-base">4</button>
+        <button type="button" onclick="appendLockDigit('5')" class="py-3 rounded-xl bg-stone-100 hover:bg-stone-200 active:scale-95 font-mono font-bold text-base">5</button>
+        <button type="button" onclick="appendLockDigit('6')" class="py-3 rounded-xl bg-stone-100 hover:bg-stone-200 active:scale-95 font-mono font-bold text-base">6</button>
+        <button type="button" onclick="appendLockDigit('7')" class="py-3 rounded-xl bg-stone-100 hover:bg-stone-200 active:scale-95 font-mono font-bold text-base">7</button>
+        <button type="button" onclick="appendLockDigit('8')" class="py-3 rounded-xl bg-stone-100 hover:bg-stone-200 active:scale-95 font-mono font-bold text-base">8</button>
+        <button type="button" onclick="appendLockDigit('9')" class="py-3 rounded-xl bg-stone-100 hover:bg-stone-200 active:scale-95 font-mono font-bold text-base">9</button>
+        <button type="button" onclick="clearLockDigits()" class="py-3 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-xs">Clear</button>
+        <button type="button" onclick="appendLockDigit('0')" class="py-3 rounded-xl bg-stone-100 hover:bg-stone-200 active:scale-95 font-mono font-bold text-base">0</button>
+        <button type="button" onclick="backspaceLockDigit()" class="py-3 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 font-bold text-sm">⌫</button>
+      </div>
+
+      <div class="pt-1">
+        <button type="button" onclick="unlockAdminPortal()" class="w-full py-3 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs sm:text-sm font-bold shadow-sm transition">
+          Unlock Admin ERP →
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOP ERP HEADER & MANDATORY GOOGLE SHEET SYNC BAR -->
+  <header class="sticky top-0 z-30 bg-gradient-to-r from-[#23140e] via-[#341c13] to-[#1d110c] text-white border-b border-amber-500/20 shadow-lg">
+    <div class="max-w-7xl mx-auto px-3 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-amber-400 to-orange-500 text-stone-950 font-extrabold flex items-center justify-center text-lg shadow shrink-0">☕</div>
+        <div class="min-w-0">
+          <div class="flex items-center gap-2">
+            <span class="font-extrabold text-sm sm:text-base tracking-tight truncate">Chai &amp; Crumb ERP</span>
+            <span id="active-admin-badge" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">Owner</span>
+          </div>
+          <div class="text-[11px] text-amber-200/80">3s Real-Time Cloud Sync Active</div>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+        <button type="button" id="sheet-synced-pill" onclick="manualForceSync()" title="Click to sync now (Auto-syncs every 3s)"
+          class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-100 text-emerald-900 border border-emerald-300 text-xs font-extrabold shadow-sm transition">
+          <span id="sheet-synced-icon">✅</span>
+          <span id="sheet-synced-label">Sheet Synced</span>
+        </button>
+
+        <button type="button" onclick="openGoogleSheetSyncModal()"
+          class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white hover:bg-stone-100 text-stone-800 border border-stone-200 text-xs font-bold shadow-sm transition">
+          <span>⚙️</span>
+          <span>Google Sheet</span>
+        </button>
+
+        <button type="button" onclick="backupDatabaseJson()"
+          class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white hover:bg-stone-100 text-stone-800 border border-stone-200 text-xs font-bold shadow-sm transition">
+          <span>💾</span>
+          <span class="hidden sm:inline">Backup JSON</span>
+        </button>
+
+        <button type="button" onclick="triggerRestoreJson()"
+          class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white hover:bg-stone-100 text-stone-800 border border-stone-200 text-xs font-bold shadow-sm transition">
+          <span>📥</span>
+          <span class="hidden sm:inline">Restore JSON</span>
+        </button>
+
+        <button type="button" onclick="confirmResetDemoData()"
+          class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white hover:bg-stone-100 text-stone-800 border border-stone-200 text-xs font-bold shadow-sm transition">
+          <span>🔄</span>
+          <span class="hidden md:inline">Reset Demo</span>
+        </button>
+
+        <button type="button" id="btn-sound-toggle" onclick="toggleSoundAlerts()" title="Toggle New Order Bell"
+          class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-bold border border-white/15 transition">🔔</button>
+
+        <button type="button" onclick="lockAdminPortal()"
+          class="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-sm transition">🔒 Lock</button>
+      </div>
+    </div>
+
+    <nav class="max-w-7xl mx-auto px-3 sm:px-6 flex items-center gap-1 overflow-x-auto no-scrollbar border-t border-white/10">
+      <button onclick="switchAdminModule('dashboard')" id="nav-dashboard" class="admin-nav-tab px-3.5 py-2.5 text-xs sm:text-sm font-bold border-b-2 border-amber-400 text-amber-300 whitespace-nowrap">📊 1. Dashboard</button>
+      <button onclick="switchAdminModule('inhouse')" id="nav-inhouse" class="admin-nav-tab px-3.5 py-2.5 text-xs sm:text-sm font-semibold border-b-2 border-transparent text-stone-300 hover:text-white whitespace-nowrap">🖥️ 2. Inhouse Sales POS</button>
+      <button onclick="switchAdminModule('orders')" id="nav-orders" class="admin-nav-tab px-3.5 py-2.5 text-xs sm:text-sm font-semibold border-b-2 border-transparent text-stone-300 hover:text-white whitespace-nowrap flex items-center gap-1.5">
+        <span>📋 3. All Orders</span>
+        <span id="nav-pending-badge" class="hidden px-1.5 py-0.2 rounded-full bg-rose-500 text-white font-mono text-[10px] font-extrabold">0</span>
+      </button>
+      <button onclick="switchAdminModule('catalog')" id="nav-catalog" class="admin-nav-tab px-3.5 py-2.5 text-xs sm:text-sm font-semibold border-b-2 border-transparent text-stone-300 hover:text-white whitespace-nowrap">🍽️ 4. Items &amp; Categories</button>
+      <button onclick="switchAdminModule('reports')" id="nav-reports" class="admin-nav-tab px-3.5 py-2.5 text-xs sm:text-sm font-semibold border-b-2 border-transparent text-stone-300 hover:text-white whitespace-nowrap">📈 5. Reports</button>
+      <button onclick="switchAdminModule('settings')" id="nav-settings" class="admin-nav-tab px-3.5 py-2.5 text-xs sm:text-sm font-semibold border-b-2 border-transparent text-stone-300 hover:text-white whitespace-nowrap">⚙️ 6. Settings &amp; CMS</button>
+      <button onclick="switchAdminModule('accounting')" id="nav-accounting" class="admin-nav-tab px-3.5 py-2.5 text-xs sm:text-sm font-semibold border-b-2 border-transparent text-stone-300 hover:text-white whitespace-nowrap">📒 7. Accounting Book</button>
+      <button onclick="switchAdminModule('inventory')" id="nav-inventory" class="admin-nav-tab px-3.5 py-2.5 text-xs sm:text-sm font-semibold border-b-2 border-transparent text-stone-300 hover:text-white whitespace-nowrap">📦 8. Inventory &amp; Vendors</button>
+      <button onclick="switchAdminModule('cashclosing')" id="nav-cashclosing" class="admin-nav-tab px-3.5 py-2.5 text-xs sm:text-sm font-semibold border-b-2 border-transparent text-stone-300 hover:text-white whitespace-nowrap">💰 9. Daily Cash Closing</button>
+    </nav>
+  </header>
+
+  <main class="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 py-5 space-y-6">
+    <!-- MODULE 1: DASHBOARD -->
+    <section id="module-dashboard" class="space-y-5">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 class="text-lg font-extrabold text-stone-900">Executive Dashboard</h2>
+          <p class="text-xs text-stone-500">Live overview of Online Storefront &amp; Inhouse Counter POS</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <button onclick="switchAdminModule('inhouse')" class="px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow-sm transition">+ New Inhouse Bill</button>
+          <button onclick="switchAdminModule('orders')" class="px-3.5 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold shadow-sm transition">Open Order Queue →</button>
+        </div>
+      </div>
+
+      <div id="dashboard-kpi-cards" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4"></div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <div class="lg:col-span-7 bg-white rounded-2xl border border-stone-200 p-4 sm:p-5 shadow-sm space-y-3">
+          <div class="flex items-center justify-between">
+            <h3 class="font-bold text-sm text-stone-900">🔥 Active Kitchen / Delivery Queue</h3>
+            <button onclick="switchAdminModule('orders')" class="text-xs font-bold text-amber-700 hover:underline">Manage All →</button>
+          </div>
+          <div id="dashboard-active-queue" class="space-y-2.5"></div>
+        </div>
+
+        <div class="lg:col-span-5 space-y-4">
+          <div class="bg-white rounded-2xl border border-stone-200 p-4 sm:p-5 shadow-sm space-y-3">
+            <div class="flex items-center justify-between">
+              <h3 class="font-bold text-sm text-stone-900">⚠️ Low Stock &amp; Sold-Out Alerts</h3>
+              <button onclick="switchAdminModule('catalog')" class="text-xs font-bold text-amber-700 hover:underline">Edit Stock →</button>
+            </div>
+            <div id="dashboard-stock-alerts" class="space-y-2"></div>
+          </div>
+
+          <div class="bg-white rounded-2xl border border-stone-200 p-4 sm:p-5 shadow-sm space-y-3">
+            <h3 class="font-bold text-sm text-stone-900">⏱️ Live Counter Wait &amp; Rush Toggle</h3>
+            <div class="flex items-center gap-2">
+              <select id="dash-wait-select" onchange="quickSaveWaitFromDash()" class="flex-1 px-3 py-2 rounded-xl border border-stone-300 text-xs font-bold bg-stone-50">
+                <option value="5–10 mins">5–10 mins (Fast)</option>
+                <option value="10–15 mins">10–15 mins (Normal)</option>
+                <option value="15–20 mins">15–20 mins (Moderate)</option>
+                <option value="20–30 mins">20–30 mins (High Rush)</option>
+              </select>
+              <label class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-50 border border-rose-200 text-xs font-bold text-rose-800 cursor-pointer">
+                <input id="dash-rush-check" type="checkbox" onchange="quickSaveWaitFromDash()" class="accent-rose-600" />
+                <span>🔥 Rush</span>
+              </label>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- MODULE 2: INHOUSE SALES POS -->
+    <section id="module-inhouse" class="hidden grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+      <div class="lg:col-span-7 space-y-3">
+        <div class="bg-white rounded-2xl border border-stone-200 p-3.5 shadow-sm space-y-3">
+          <div class="relative flex-1">
+            <span class="absolute left-3 top-1/2 -translate-y-1/2 text-stone-400">🔍</span>
+            <input id="pos-search-input" type="text" oninput="renderInhouseCatalog()" placeholder="Quick search item by name..." class="w-full pl-9 pr-3 py-2 rounded-xl bg-stone-50 border border-stone-200 text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-500" />
+          </div>
+          <div id="pos-category-pills" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-1 border-t border-stone-100"></div>
+        </div>
+        <div id="pos-items-grid" class="grid grid-cols-2 sm:grid-cols-3 gap-3"></div>
+      </div>
+
+      <div class="lg:col-span-5 bg-white rounded-2xl border border-amber-300 shadow-lg p-4 sm:p-5 lg:sticky lg:top-28 space-y-3.5">
+        <div class="flex items-center justify-between pb-2.5 border-b border-stone-100">
+          <div>
+            <h2 class="font-extrabold text-base text-stone-900">🖥️ Inhouse Counter Bill</h2>
+            <p class="text-[11px] text-stone-500">Auto-saves to Google Sheets &amp; prints PDF receipt</p>
+          </div>
+          <button onclick="clearInhouseCart()" class="text-xs font-bold text-rose-600 hover:underline">Clear</button>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">Order Mode</label>
+            <select id="pos-order-mode" onchange="renderInhouseCart()" class="w-full px-2.5 py-2 rounded-xl border border-stone-200 bg-stone-50 text-xs font-bold">
+              <option value="Dine-In">🍽️ Dine-In</option>
+              <option value="Takeaway">🥡 Takeaway (+5% Pkg)</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">Table No / Token Ref</label>
+            <input id="pos-table-no" type="text" placeholder="e.g. Table 4" class="w-full px-2.5 py-2 rounded-xl border border-stone-200 text-xs" />
+          </div>
+          <div>
+            <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">Customer Name (Opt.)</label>
+            <input id="pos-buyer-name" type="text" placeholder="Walk-in Guest" class="w-full px-2.5 py-2 rounded-xl border border-stone-200 text-xs" />
+          </div>
+          <div>
+            <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">Phone (Opt.)</label>
+            <input id="pos-buyer-phone" type="tel" placeholder="10-digit mobile" class="w-full px-2.5 py-2 rounded-xl border border-stone-200 font-mono text-xs" />
+          </div>
+        </div>
+
+        <div id="pos-cart-list" class="max-h-56 overflow-y-auto space-y-2 pr-1 border-y border-stone-100 py-2.5"></div>
+
+        <input id="pos-order-note" type="text" placeholder="Kitchen note (e.g. Less sugar, Extra chutney)..." class="w-full px-3 py-2 rounded-xl border border-stone-200 bg-stone-50 text-xs" />
+
+        <div>
+          <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">Payment Mode</label>
+          <div class="grid grid-cols-3 gap-2">
+            <button type="button" onclick="setPosPayment('Cash')" id="pos-pay-Cash" class="py-2 rounded-xl border border-amber-500 bg-amber-50 text-amber-900 text-xs font-extrabold">💵 Cash</button>
+            <button type="button" onclick="setPosPayment('UPI')" id="pos-pay-UPI" class="py-2 rounded-xl border border-stone-200 bg-white text-stone-600 text-xs font-bold">📱 UPI</button>
+            <button type="button" onclick="setPosPayment('Card')" id="pos-pay-Card" class="py-2 rounded-xl border border-stone-200 bg-white text-stone-600 text-xs font-bold">💳 Card</button>
+          </div>
+        </div>
+
+        <div class="bg-stone-50 rounded-xl p-3 border border-stone-200 space-y-1 text-xs">
+          <div class="flex justify-between text-stone-600">
+            <span>Subtotal (<span id="pos-total-qty">0</span> items)</span>
+            <span id="pos-subtotal" class="font-mono font-semibold">₹0.00</span>
+          </div>
+          <div class="flex justify-between text-stone-600">
+            <span>Packaging (5% Takeaway)</span>
+            <span id="pos-pkg-fee" class="font-mono font-semibold">₹0.00</span>
+          </div>
+          <div class="flex justify-between text-base font-extrabold text-stone-900 pt-1 border-t border-dashed border-stone-300">
+            <span>Grand Total</span>
+            <span id="pos-grand-total" class="font-mono text-amber-700">₹0.00</span>
+          </div>
+        </div>
+
+        <button id="btn-pos-checkout" onclick="checkoutInhouseOrder()" disabled class="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-stone-200 disabled:text-stone-400 text-white text-sm font-extrabold shadow-sm transition">
+          ✅ Save Order &amp; Print PDF Receipt
+        </button>
+      </div>
+    </section>
+
+    <!-- MODULE 3: ALL ORDERS -->
+    <section id="module-orders" class="hidden space-y-4">
+      <div class="bg-white rounded-2xl border border-stone-200 p-3.5 shadow-sm flex flex-wrap items-center justify-between gap-3">
+        <div class="inline-flex p-1 rounded-xl bg-stone-100 border border-stone-200">
+          <button type="button" onclick="setOrderStreamFilter('Online')" id="stream-btn-Online" class="px-3.5 py-1.5 rounded-lg text-xs font-extrabold bg-stone-900 text-white shadow-sm">🌐 Online Orders</button>
+          <button type="button" onclick="setOrderStreamFilter('Inhouse')" id="stream-btn-Inhouse" class="px-3.5 py-1.5 rounded-lg text-xs font-bold text-stone-600 hover:text-stone-900">🏪 Inhouse Sales Orders</button>
+          <button type="button" onclick="setOrderStreamFilter('All')" id="stream-btn-All" class="px-3.5 py-1.5 rounded-lg text-xs font-bold text-stone-600 hover:text-stone-900">All Combined</button>
+        </div>
+        <div id="orders-status-pills" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar"></div>
+      </div>
+
+      <div id="all-orders-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+    </section>
+
+    <!-- MODULE 4: ITEMS & CATEGORIES -->
+    <section id="module-catalog" class="hidden space-y-5">
+      <div class="flex flex-wrap items-center justify-between gap-3 bg-white rounded-2xl border border-stone-200 p-3.5 shadow-sm">
+        <div class="inline-flex p-1 rounded-xl bg-stone-100 border border-stone-200">
+          <button type="button" onclick="switchCatalogSubTab('items')" id="cat-sub-items" class="px-4 py-1.5 rounded-lg text-xs font-extrabold bg-amber-600 text-white shadow-sm">🍽️ Menu Items</button>
+          <button type="button" onclick="switchCatalogSubTab('categories')" id="cat-sub-categories" class="px-4 py-1.5 rounded-lg text-xs font-bold text-stone-600 hover:text-stone-900">🗂️ Categories</button>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <button onclick="openItemEditorModal()" class="px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow-sm">+ Add Item</button>
+          <button onclick="openCategoryEditorModal()" class="px-3.5 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold shadow-sm">+ Add Category</button>
+        </div>
+      </div>
+
+      <div id="catalog-panel-items" class="space-y-3">
+        <div class="flex flex-col sm:flex-row gap-2.5">
+          <input id="catalog-item-search" type="text" oninput="renderCatalogItems()" placeholder="Search items by name or tag..." class="flex-1 px-3.5 py-2 rounded-xl bg-white border border-stone-200 text-sm" />
+          <select id="catalog-item-cat-filter" onchange="renderCatalogItems()" class="px-3.5 py-2 rounded-xl bg-white border border-stone-200 text-xs font-bold"></select>
+        </div>
+        <div id="catalog-items-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+      </div>
+
+      <div id="catalog-panel-categories" class="hidden grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+    </section>
+
+    <!-- MODULE 5: REPORTS -->
+    <section id="module-reports" class="hidden space-y-5">
+      <div class="bg-white rounded-2xl border border-stone-200 p-4 shadow-sm space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="font-extrabold text-base text-stone-900">📈 Module-Wise &amp; Buyer-Wise Reports</h2>
+            <p class="text-xs text-stone-500">Filter by Date, Source (Online/Inhouse), Status (Delivered/Cancelled/Returned), or Buyer</p>
+          </div>
+          <div class="flex flex-wrap gap-1.5">
+            <button onclick="setReportDatePreset('today')" class="px-2.5 py-1 rounded-lg bg-stone-100 hover:bg-amber-100 text-xs font-bold">Today</button>
+            <button onclick="setReportDatePreset('last7')" class="px-2.5 py-1 rounded-lg bg-stone-100 hover:bg-amber-100 text-xs font-bold">Last 7 Days</button>
+            <button onclick="setReportDatePreset('all')" class="px-2.5 py-1 rounded-lg bg-stone-100 hover:bg-amber-100 text-xs font-bold">All Time</button>
+            <button onclick="exportReportCSV()" class="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">⬇️ Export CSV</button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+          <div>
+            <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">From Date</label>
+            <input id="rep-from-date" type="date" onchange="renderReportsModule()" class="w-full px-2.5 py-2 rounded-xl border border-stone-300 text-xs font-mono" />
+          </div>
+          <div>
+            <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">To Date</label>
+            <input id="rep-to-date" type="date" onchange="renderReportsModule()" class="w-full px-2.5 py-2 rounded-xl border border-stone-300 text-xs font-mono" />
+          </div>
+          <div>
+            <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">Module Source</label>
+            <select id="rep-source-filter" onchange="renderReportsModule()" class="w-full px-2.5 py-2 rounded-xl border border-stone-300 text-xs font-bold bg-white">
+              <option value="All">All Modules (Online + Inhouse)</option>
+              <option value="Online">🌐 Online Storefront</option>
+              <option value="Inhouse">🏪 Inhouse Counter POS</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">Order Status</label>
+            <select id="rep-status-filter" onchange="renderReportsModule()" class="w-full px-2.5 py-2 rounded-xl border border-stone-300 text-xs font-bold bg-white">
+              <option value="All">All Statuses</option>
+              <option value="Delivered">✅ Delivered / Completed</option>
+              <option value="Pending">⏳ Pending / Preparing</option>
+              <option value="Cancelled">❌ Cancelled</option>
+              <option value="Returned">↩️ Returned</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">Buyer Name / Phone</label>
+            <input id="rep-buyer-search" type="text" oninput="renderReportsModule()" placeholder="Filter by buyer..." class="w-full px-2.5 py-2 rounded-xl border border-stone-300 text-xs" />
+          </div>
+        </div>
+      </div>
+
+      <div id="reports-summary-strip" class="grid grid-cols-2 lg:grid-cols-4 gap-3"></div>
+
+      <div class="bg-white rounded-2xl border border-stone-200 p-4 shadow-sm space-y-3">
+        <h3 class="font-bold text-sm text-stone-900">🏆 Best Selling Items (Top Revenue &amp; Qty)</h3>
+        <div id="reports-top-items" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3"></div>
+      </div>
+
+      <div class="bg-white rounded-2xl border border-stone-200 p-4 shadow-sm space-y-3">
+        <h3 class="font-bold text-sm text-stone-900">👤 Buyer-Wise Order Summary (Click a Buyer to Filter)</h3>
+        <div id="reports-buyer-cards" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3"></div>
+      </div>
+
+      <div class="bg-white rounded-2xl border border-stone-200 shadow-sm overflow-hidden">
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse text-xs">
+            <thead class="bg-stone-50 text-stone-600 uppercase text-[10px] border-b border-stone-200">
+              <tr>
+                <th class="py-2.5 px-3">Date &amp; Token</th>
+                <th class="py-2.5 px-3">Source</th>
+                <th class="py-2.5 px-3">Buyer / Table / Address</th>
+                <th class="py-2.5 px-3">Items</th>
+                <th class="py-2.5 px-3">Payment</th>
+                <th class="py-2.5 px-3">Status</th>
+                <th class="py-2.5 px-3 text-right">Total</th>
+                <th class="py-2.5 px-3 text-center">PDF</th>
+              </tr>
+            </thead>
+            <tbody id="reports-table-tbody" class="divide-y divide-stone-100"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- MODULE 6: SETTINGS & CMS -->
+    <section id="module-settings" class="hidden space-y-5">
+      <div class="flex flex-wrap gap-2 bg-white rounded-2xl border border-stone-200 p-3 shadow-sm">
+        <button type="button" onclick="switchSettingsSubTab('admins')" id="set-tab-admins" class="px-3.5 py-2 rounded-xl text-xs font-extrabold bg-stone-900 text-white">🔐 Admin Roles &amp; 4-Digit Passcodes</button>
+        <button type="button" onclick="switchSettingsSubTab('header')" id="set-tab-header" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-stone-100 text-stone-700 hover:bg-stone-200">🖼️ Buyer Header, Logo &amp; Banner Slides</button>
+        <button type="button" onclick="switchSettingsSubTab('footer')" id="set-tab-footer" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-stone-100 text-stone-700 hover:bg-stone-200">📍 Buyer Footer, Location &amp; Policies</button>
+        <button type="button" onclick="switchSettingsSubTab('ops')" id="set-tab-ops" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-stone-100 text-stone-700 hover:bg-stone-200">📌 Notice, UPI, Coupons &amp; Reset</button>
+      </div>
+
+      <div id="settings-panel-admins" class="bg-white rounded-2xl border border-stone-200 p-5 shadow-sm space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-stone-100">
+          <div>
+            <h3 class="font-extrabold text-base text-stone-900">Admin Staff, Roles &amp; 4-Digit Passcodes</h3>
+            <p class="text-xs text-stone-500">Add or edit Owner, Manager, or Cashier accounts (Max 4-digit passcode)</p>
+          </div>
+          <button onclick="openAdminAccountModal()" class="px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold">+ Add Admin / Staff</button>
+        </div>
+        <div id="settings-admins-list" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+      </div>
+
+      <div id="settings-panel-header" class="hidden bg-white rounded-2xl border border-stone-200 p-5 shadow-sm space-y-5">
+        <div class="pb-3 border-b border-stone-100">
+          <h3 class="font-extrabold text-base text-stone-900">Buyer Portal Header &amp; GPhoto Banner Slider</h3>
+          <p class="text-xs text-stone-500">Paste Google Photos / Drive image links — auto-fitted crisply to screen</p>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div>
+            <label class="block text-xs font-bold text-stone-700 mb-1">Café Display Name</label>
+            <input id="cms-cafe-name" type="text" class="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-stone-700 mb-1">Header Tagline</label>
+            <input id="cms-cafe-tagline" type="text" class="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-stone-700 mb-1">Logo Image URL (GPhoto / Direct Link)</label>
+            <input id="cms-logo-url" type="text" oninput="previewCmsLogo()" placeholder="https://lh3.googleusercontent.com/..." class="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs" />
+          </div>
+        </div>
+
+        <div class="flex items-center gap-3 p-3 rounded-xl bg-stone-50 border border-stone-200">
+          <div id="cms-logo-preview" class="w-12 h-12 rounded-xl bg-amber-100 flex items-center justify-center text-xl overflow-hidden shrink-0">☕</div>
+          <div class="text-xs text-stone-600">Live Logo Preview (Auto-fitted square ratio)</div>
+        </div>
+
+        <div class="space-y-3 pt-2 border-t border-stone-100">
+          <div class="flex items-center justify-between">
+            <h4 class="font-bold text-sm text-stone-900">🎞️ Hero Banner Slides</h4>
+            <button type="button" onclick="addBannerSlideRow()" class="px-3 py-1.5 rounded-xl bg-stone-900 text-white text-xs font-bold">+ Add Banner Slide</button>
+          </div>
+          <div id="cms-banners-list" class="space-y-3"></div>
+        </div>
+
+        <div class="flex justify-end pt-2">
+          <button type="button" onclick="saveHeaderCmsSettings()" class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-extrabold shadow-sm">
+            💾 Save &amp; Sync Header &amp; Banners
+          </button>
+        </div>
+      </div>
+
+      <div id="settings-panel-footer" class="hidden bg-white rounded-2xl border border-stone-200 p-5 shadow-sm space-y-4">
+        <div class="pb-3 border-b border-stone-100">
+          <h3 class="font-extrabold text-base text-stone-900">Buyer Portal Footer, Contact &amp; Legal Policies</h3>
+          <p class="text-xs text-stone-500">All fields sync live to the Buyer Portal footer &amp; policy modals</p>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div>
+            <label class="block text-xs font-bold text-stone-700 mb-1">📍 Shop Location / Full Address</label>
+            <input id="cms-footer-location" type="text" class="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-stone-700 mb-1">🗺️ Google Maps Link</label>
+            <input id="cms-footer-map" type="url" placeholder="https://maps.google.com/..." class="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-stone-700 mb-1">📞 Contact Phone Number</label>
+            <input id="cms-footer-phone" type="text" class="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-stone-700 mb-1">💬 WhatsApp Number</label>
+            <input id="cms-footer-whatsapp" type="text" class="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-stone-700 mb-1">✉️ Contact Email</label>
+            <input id="cms-footer-email" type="email" class="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-stone-700 mb-1">🕒 Opening Hours</label>
+            <input id="cms-footer-hours" type="text" class="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm" />
+          </div>
+        </div>
+
+        <div class="space-y-3 pt-2">
+          <div>
+            <label class="block text-xs font-bold text-stone-700 mb-1">↩️ Return &amp; Refund Policy</label>
+            <textarea id="cms-policy-return" rows="3" class="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs"></textarea>
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-stone-700 mb-1">📜 Terms &amp; Conditions</label>
+            <textarea id="cms-policy-terms" rows="3" class="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs"></textarea>
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-stone-700 mb-1">🛵 Delivery Policy</label>
+            <textarea id="cms-policy-delivery" rows="3" class="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs"></textarea>
+          </div>
+        </div>
+
+        <div class="flex justify-end pt-2">
+          <button type="button" onclick="saveFooterCmsSettings()" class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-extrabold shadow-sm">
+            💾 Save &amp; Sync Footer &amp; Policies
+          </button>
+        </div>
+      </div>
+
+      <div id="settings-panel-ops" class="hidden grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <div class="space-y-5">
+          <div class="bg-white rounded-2xl border border-stone-200 p-5 shadow-sm space-y-3">
+            <h3 class="font-extrabold text-sm text-stone-900">📌 Pinned Buyer Notice Banner</h3>
+            <label class="inline-flex items-center gap-2 text-xs font-bold">
+              <input id="ops-notice-active" type="checkbox" class="accent-emerald-600 w-4 h-4" />
+              <span>Show Live Notice on Buyer Portal</span>
+            </label>
+            <select id="ops-notice-tone" class="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs font-bold">
+              <option value="Info">ℹ️ Info</option>
+              <option value="Offer / Promo">🎁 Offer / Promo</option>
+              <option value="Alert / Delay">⚠️ Alert / Delay (Non-dismissible)</option>
+            </select>
+            <textarea id="ops-notice-text" rows="2" maxlength="160" class="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs"></textarea>
+            <button onclick="saveOpsNotice()" class="px-4 py-2 rounded-xl bg-stone-900 text-white text-xs font-bold">Sync Notice</button>
+          </div>
+
+          <div class="bg-white rounded-2xl border border-stone-200 p-5 shadow-sm space-y-3">
+            <h3 class="font-extrabold text-sm text-stone-900">🎟️ Promo Coupon Codes</h3>
+            <div class="grid grid-cols-3 gap-2">
+              <input id="new-coupon-code" type="text" placeholder="CODE (e.g. VIP15)" class="px-2.5 py-2 rounded-xl border border-stone-300 font-mono text-xs uppercase" />
+              <select id="new-coupon-type" class="px-2 py-2 rounded-xl border border-stone-300 text-xs font-bold bg-white">
+                <option value="percent">% Off</option>
+                <option value="flat">₹ Off</option>
+              </select>
+              <input id="new-coupon-val" type="number" min="1" placeholder="15" class="px-2.5 py-2 rounded-xl border border-stone-300 font-mono text-xs" />
+            </div>
+            <button onclick="addCouponCode()" class="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold">+ Add Coupon</button>
+            <div id="settings-coupons-list" class="space-y-1.5 pt-2"></div>
+          </div>
+        </div>
+
+        <div class="bg-white rounded-2xl border border-stone-200 p-5 shadow-sm space-y-4 h-fit">
+          <div class="space-y-2">
+            <h3 class="font-extrabold text-sm text-stone-900">📲 Café UPI QR Configuration</h3>
+            <input id="ops-upi-id" type="text" placeholder="yourname@upi" class="w-full px-3 py-2 rounded-xl border border-stone-300 font-mono text-xs" />
+            <input id="ops-upi-name" type="text" placeholder="Payee Business Name" class="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs" />
+            <button onclick="saveOpsUpi()" class="px-4 py-2 rounded-xl bg-amber-600 text-white text-xs font-bold">Save UPI Details</button>
+          </div>
+
+          <div class="pt-3 border-t border-stone-100 space-y-2">
+            <h3 class="font-extrabold text-sm text-stone-900">🔄 Morning Shift Token Reset</h3>
+            <p class="text-xs text-stone-500">Reset next counter token sequence back to <strong>#101</strong></p>
+            <button onclick="resetDailyTokenCounter()" class="px-4 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold">
+              Reset Token Counter to #101
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- MODULE 7: ACCOUNTING BOOK (EXPENSES (DR.), INCOME (CR.), ASSETS, LIABILITY + LEDGER HEADS + CUSTOM DATE PDF REPORT) -->
+    <section id="module-accounting" class="hidden space-y-5">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 class="text-lg font-extrabold text-stone-900">📒 Accounting Book &amp; Ledger Report</h2>
+          <p class="text-xs text-stone-500">Expenses (Dr.), Income (Cr.), Assets &amp; Liabilities with Ledger Head Creation &amp; Custom Date PDF</p>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <button type="button" onclick="openLedgerHeadModal()" class="px-3.5 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold shadow-sm">
+            + Create Ledger Head
+          </button>
+          <button type="button" onclick="openLedgerPdfReportModal()" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-sm">
+            🖨️ Custom Date Ledger PDF
+          </button>
+          <button type="button" onclick="createNativeSheetFormulaTabs()" class="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold shadow-sm">
+            📊 Sync P&amp;L + B2B GST Tabs
+          </button>
+        </div>
+      </div>
+
+      <!-- 4 Accounting Type KPIs -->
+      <div id="acc-summary-cards" class="grid grid-cols-2 lg:grid-cols-4 gap-3.5"></div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        <!-- Left: Post Accounting Voucher (Dr. / Cr.) -->
+        <div class="lg:col-span-5 bg-white rounded-2xl border border-stone-200 p-4 sm:p-5 shadow-sm space-y-3.5">
+          <h3 class="font-extrabold text-sm text-stone-900 pb-2 border-b border-stone-100">✍️ Record Accounting Entry</h3>
+
+          <div class="grid grid-cols-2 gap-2.5">
+            <div>
+              <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">Date</label>
+              <input id="acc-entry-date" type="date" class="w-full px-2.5 py-2 rounded-xl border border-stone-300 text-xs font-mono" />
+            </div>
+            <div>
+              <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">Dr. / Cr. Side</label>
+              <select id="acc-entry-side" class="w-full px-2.5 py-2 rounded-xl border border-stone-300 text-xs font-extrabold bg-stone-50">
+                <option value="Dr">Debit (Dr.)</option>
+                <option value="Cr">Credit (Cr.)</option>
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">Ledger Head (Expense / Income / Asset / Liability)</label>
+            <select id="acc-entry-ledger" class="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs font-bold bg-white"></select>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2.5">
+            <div>
+              <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">Amount (₹) *</label>
+              <input id="acc-entry-amount" type="number" min="1" step="0.01" placeholder="0.00" class="w-full px-2.5 py-2 rounded-xl border border-stone-300 font-mono text-xs" />
+            </div>
+            <div>
+              <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">Payment Mode</label>
+              <select id="acc-entry-mode" class="w-full px-2.5 py-2 rounded-xl border border-stone-300 text-xs font-bold bg-white">
+                <option value="Cash">💵 Cash</option>
+                <option value="UPI">📱 UPI</option>
+                <option value="Bank">🏦 Bank Transfer</option>
+                <option value="Card">💳 Card</option>
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">Narration / Particulars</label>
+            <input id="acc-entry-narration" type="text" placeholder="e.g. Milk bill, Electricity bill, Advance..." class="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs" />
+          </div>
+
+          <button type="button" onclick="saveAccountingEntryForm()" class="w-full py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold shadow-sm transition">
+            💾 Save Voucher &amp; Sync to Sheet
+          </button>
+
+          <!-- Ledger Heads Quick Balances -->
+          <div class="pt-3 border-t border-stone-100 space-y-2">
+            <div class="text-[11px] font-extrabold uppercase text-stone-600">Ledger Head Balances</div>
+            <div id="acc-ledger-balances" class="space-y-1.5 max-h-48 overflow-y-auto pr-1"></div>
+          </div>
+        </div>
+
+        <!-- Right: Ledger-Wise Filter + Custom Date Range + Statement -->
+        <div class="lg:col-span-7 bg-white rounded-2xl border border-stone-200 p-4 sm:p-5 shadow-sm space-y-4">
+          <div class="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+            <div>
+              <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">From Date</label>
+              <input id="acc-from-date" type="date" onchange="renderAccountingModule()" class="w-full px-2.5 py-2 rounded-xl border border-stone-300 text-xs font-mono" />
+            </div>
+            <div>
+              <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">To Date</label>
+              <input id="acc-to-date" type="date" onchange="renderAccountingModule()" class="w-full px-2.5 py-2 rounded-xl border border-stone-300 text-xs font-mono" />
+            </div>
+            <div>
+              <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">Account Head Type</label>
+              <select id="acc-type-filter" onchange="renderAccountingModule()" class="w-full px-2.5 py-2 rounded-xl border border-stone-300 text-xs font-bold bg-white">
+                <option value="All">All Types</option>
+                <option value="Expense">Expenses (Dr.)</option>
+                <option value="Income">Income (Cr.)</option>
+                <option value="Asset">Assets</option>
+                <option value="Liability">Liabilities</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">Ledger Wise</label>
+              <select id="acc-ledger-filter" onchange="renderAccountingModule()" class="w-full px-2.5 py-2 rounded-xl border border-stone-300 text-xs font-bold bg-white"></select>
+            </div>
+          </div>
+
+          <div class="overflow-x-auto border border-stone-200 rounded-xl">
+            <table class="w-full text-left border-collapse text-xs">
+              <thead class="bg-stone-50 text-stone-600 uppercase text-[10px] border-b border-stone-200">
+                <tr>
+                  <th class="py-2.5 px-3">Date / Vch</th>
+                  <th class="py-2.5 px-3">Ledger Head</th>
+                  <th class="py-2.5 px-3">Type</th>
+                  <th class="py-2.5 px-3">Narration</th>
+                  <th class="py-2.5 px-3 text-right">Dr. (₹)</th>
+                  <th class="py-2.5 px-3 text-right">Cr. (₹)</th>
+                  <th class="py-2.5 px-3 text-center">Del</th>
+                </tr>
+              </thead>
+              <tbody id="acc-entries-tbody" class="divide-y divide-stone-100"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- MODULE 8: INVENTORY & SUPPLIERS -->
+    <section id="module-inventory" class="hidden space-y-5">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 class="text-lg font-extrabold text-stone-900">📦 Raw Material Inventory &amp; Vendor Khata</h2>
+          <p class="text-xs text-stone-500">Low-stock items auto-highlight red in Google Sheet • Vendor payments auto-post to Accounting Book</p>
+        </div>
+        <div class="flex gap-2">
+          <button type="button" onclick="openModal('modal-add-inventory')" class="px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow-sm">+ Add Raw Material</button>
+          <button type="button" onclick="openModal('modal-add-supplier')" class="px-3.5 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold shadow-sm">+ Add Supplier</button>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        <div class="lg:col-span-7 bg-white rounded-2xl border border-stone-200 p-4 sm:p-5 shadow-sm space-y-3">
+          <h3 class="font-extrabold text-sm text-stone-900">🥛 Raw Material Stock Levels</h3>
+          <div id="inventory-items-list" class="grid grid-cols-1 sm:grid-cols-2 gap-3"></div>
+        </div>
+
+        <div class="lg:col-span-5 bg-white rounded-2xl border border-stone-200 p-4 sm:p-5 shadow-sm space-y-3.5">
+          <h3 class="font-extrabold text-sm text-stone-900">🤝 Suppliers &amp; Vendor Ledger</h3>
+          <div id="suppliers-cards-list" class="space-y-2.5"></div>
+
+          <div class="pt-3 border-t border-stone-100 space-y-2.5">
+            <div class="text-xs font-extrabold text-stone-800">Record Vendor Purchase / Payment (Auto-Accounting)</div>
+            <select id="sup-tx-supplier" class="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs font-bold bg-white"></select>
+            <div class="grid grid-cols-2 gap-2">
+              <select id="sup-tx-type" class="px-2.5 py-2 rounded-xl border border-stone-300 text-xs font-bold bg-stone-50">
+                <option value="CreditPurchase">Credit Purchase (+Liability)</option>
+                <option value="VendorPayment">Pay Vendor (Dr. Expense)</option>
+              </select>
+              <input id="sup-tx-amount" type="number" min="1" placeholder="Amount ₹" class="px-2.5 py-2 rounded-xl border border-stone-300 font-mono text-xs" />
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <select id="sup-tx-mode" class="px-2.5 py-2 rounded-xl border border-stone-300 text-xs font-bold bg-white">
+                <option value="Cash">💵 Cash</option>
+                <option value="UPI">📱 UPI</option>
+                <option value="Bank">🏦 Bank</option>
+              </select>
+              <input id="sup-tx-notes" type="text" placeholder="Bill / Notes" class="px-2.5 py-2 rounded-xl border border-stone-300 text-xs" />
+            </div>
+            <button type="button" onclick="submitSupplierTransaction()" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold">Save Vendor Entry &amp; Sync</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- MODULE 9: DAILY CLOSING CASHBOOK & EOD EMAIL TRIGGER -->
+    <section id="module-cashclosing" class="hidden space-y-5">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 class="text-lg font-extrabold text-stone-900">💰 Daily Closing Cashbook &amp; EOD Email</h2>
+          <p class="text-xs text-stone-500">Galla Cash Drawer Reconciliation (Opening + Cash Sales − Cash Expenses) &amp; Daily Summary Email</p>
+        </div>
+        <button type="button" onclick="triggerDailySummaryEmailNow()" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold shadow-sm">
+          📧 Send Daily Summary Email Now
+        </button>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        <div class="lg:col-span-5 bg-white rounded-2xl border border-stone-200 p-5 shadow-sm space-y-3.5">
+          <h3 class="font-extrabold text-sm text-stone-900 pb-2 border-b border-stone-100">🧾 Close Cash Drawer Shift</h3>
+          <div class="grid grid-cols-2 gap-2.5">
+            <div>
+              <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">Date</label>
+              <input id="cls-date" type="date" onchange="recalcCashClosingPreview()" class="w-full px-2.5 py-2 rounded-xl border border-stone-300 text-xs font-mono" />
+            </div>
+            <div>
+              <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">Shift</label>
+              <select id="cls-shift" class="w-full px-2.5 py-2 rounded-xl border border-stone-300 text-xs font-bold bg-white">
+                <option value="Full Day">Full Day</option>
+                <option value="Morning Shift">Morning Shift</option>
+                <option value="Evening Shift">Evening Shift</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2.5">
+            <div>
+              <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">Opening Cash (₹)</label>
+              <input id="cls-opening" type="number" value="1000" oninput="recalcCashClosingPreview()" class="w-full px-2.5 py-2 rounded-xl border border-stone-300 font-mono text-xs" />
+            </div>
+            <div>
+              <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">Actual Cash in Drawer (₹) *</label>
+              <input id="cls-actual" type="number" placeholder="Counted Cash ₹" oninput="recalcCashClosingPreview()" class="w-full px-2.5 py-2 rounded-xl border border-amber-400 bg-amber-50/40 font-mono text-xs font-bold" />
+            </div>
+          </div>
+
+          <div id="cls-live-breakdown" class="p-3 rounded-xl bg-stone-50 border border-stone-200 text-xs space-y-1 font-mono"></div>
+
+          <input id="cls-notes" type="text" placeholder="Closing remarks (e.g. ₹100 note torn, All matched)..." class="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs" />
+
+          <button type="button" onclick="saveCashClosingForm()" class="w-full py-2.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-extrabold">
+            ✅ Lock &amp; Log Daily Closing Cashbook
+          </button>
+        </div>
+
+        <div class="lg:col-span-7 space-y-4">
+          <div class="bg-white rounded-2xl border border-stone-200 p-4 shadow-sm space-y-2.5">
+            <h3 class="font-extrabold text-sm text-stone-900">📧 Automated 10:30 PM Daily Email Report</h3>
+            <div class="flex flex-col sm:flex-row gap-2">
+              <input id="eod-report-email" type="email" placeholder="Owner Email (e.g. owner@chaiandcrumb.in)" class="flex-1 px-3 py-2 rounded-xl border border-stone-300 text-xs" />
+              <button type="button" onclick="saveReportEmailSetting()" class="px-4 py-2 rounded-xl bg-amber-600 text-white text-xs font-bold">Save Email</button>
+            </div>
+            <p class="text-[11px] text-stone-500">Tip: Run <code>setupDailyEmailTrigger()</code> once in Apps Script to auto-mail every night at 10:30 PM.</p>
+          </div>
+
+          <div class="bg-white rounded-2xl border border-stone-200 p-4 shadow-sm space-y-2.5">
+            <h3 class="font-extrabold text-sm text-stone-900">📜 Cashbook Closing History</h3>
+            <div id="cash-closings-list" class="space-y-2 max-h-80 overflow-y-auto"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="modal-add-inventory" class="fixed inset-0 z-50 hidden bg-stone-950/70 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border border-stone-200 space-y-4">
+      <div class="flex items-center justify-between pb-2 border-b border-stone-100">
+        <h3 class="text-base font-extrabold text-stone-900">Add Raw Material Stock</h3>
+        <button onclick="closeModal('modal-add-inventory')" class="w-8 h-8 rounded-full hover:bg-stone-100 text-stone-500">✕</button>
+      </div>
+      <div class="space-y-3">
+        <input id="inv-new-name" type="text" placeholder="Material Name (e.g. Sugar, Ginger) *" class="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm" />
+        <div class="grid grid-cols-2 gap-2">
+          <input id="inv-new-unit" type="text" placeholder="Unit (Kg / Ltr / Pcs)" value="Kg" class="px-3 py-2 rounded-xl border border-stone-300 text-xs" />
+          <input id="inv-new-cost" type="number" placeholder="Cost / Unit ₹" class="px-3 py-2 rounded-xl border border-stone-300 font-mono text-xs" />
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="block text-[10px] font-bold text-stone-500 mb-1">Current Stock</label>
+            <input id="inv-new-cur" type="number" value="10" class="w-full px-3 py-2 rounded-xl border border-stone-300 font-mono text-xs" />
+          </div>
+          <div>
+            <label class="block text-[10px] font-bold text-stone-500 mb-1">Min Alert Level</label>
+            <input id="inv-new-min" type="number" value="5" class="w-full px-3 py-2 rounded-xl border border-stone-300 font-mono text-xs" />
+          </div>
+        </div>
+      </div>
+      <div class="flex gap-2 pt-2">
+        <button onclick="closeModal('modal-add-inventory')" class="flex-1 py-2.5 rounded-xl border border-stone-200 text-xs font-bold">Cancel</button>
+        <button onclick="saveNewInventoryItem()" class="flex-1 py-2.5 rounded-xl bg-amber-600 text-white text-xs font-bold">Save Stock</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="modal-add-supplier" class="fixed inset-0 z-50 hidden bg-stone-950/70 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border border-stone-200 space-y-4">
+      <div class="flex items-center justify-between pb-2 border-b border-stone-100">
+        <h3 class="text-base font-extrabold text-stone-900">Add Vendor / Supplier</h3>
+        <button onclick="closeModal('modal-add-supplier')" class="w-8 h-8 rounded-full hover:bg-stone-100 text-stone-500">✕</button>
+      </div>
+      <div class="space-y-3">
+        <input id="sup-new-name" type="text" placeholder="Supplier Name *" class="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm" />
+        <input id="sup-new-phone" type="tel" placeholder="Phone Number" class="w-full px-3 py-2 rounded-xl border border-stone-300 font-mono text-xs" />
+        <input id="sup-new-cat" type="text" placeholder="Category (e.g. Dairy, Packaging)" class="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs" />
+      </div>
+      <div class="flex gap-2 pt-2">
+        <button onclick="closeModal('modal-add-supplier')" class="flex-1 py-2.5 rounded-xl border border-stone-200 text-xs font-bold">Cancel</button>
+        <button onclick="saveNewSupplier()" class="flex-1 py-2.5 rounded-xl bg-stone-900 text-white text-xs font-bold">Save Supplier</button>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- MODAL: CREATE LEDGER HEAD -->
+  <div id="modal-ledger-head" class="fixed inset-0 z-50 hidden bg-stone-950/70 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border border-stone-200 space-y-4">
+      <div class="flex items-center justify-between pb-2 border-b border-stone-100">
+        <h3 class="text-base font-extrabold text-stone-900">Create Ledger Head</h3>
+        <button onclick="closeModal('modal-ledger-head')" class="w-8 h-8 rounded-full hover:bg-stone-100 text-stone-500">✕</button>
+      </div>
+      <div class="space-y-3">
+        <div>
+          <label class="block text-xs font-bold text-stone-700 mb-1">Ledger Name *</label>
+          <input id="ldg-new-name" type="text" placeholder="e.g. Packaging, Staff Salary, HDFC Bank" class="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm" />
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-stone-700 mb-1">Account Classification *</label>
+          <select id="ldg-new-type" class="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm font-bold bg-white">
+            <option value="Expense">Expense (Dr.)</option>
+            <option value="Income">Income (Cr.)</option>
+            <option value="Asset">Asset</option>
+            <option value="Liability">Liability</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-stone-700 mb-1">Opening Balance (₹)</label>
+          <input id="ldg-new-opening" type="number" step="0.01" value="0" class="w-full px-3 py-2 rounded-xl border border-stone-300 font-mono text-sm" />
+        </div>
+      </div>
+      <div class="flex gap-2 pt-2">
+        <button onclick="closeModal('modal-ledger-head')" class="flex-1 py-2.5 rounded-xl border border-stone-200 text-xs font-bold">Cancel</button>
+        <button onclick="saveLedgerHeadForm()" class="flex-1 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold">Save Ledger</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: CUSTOM DATE LEDGER REPORT PDF PREVIEW -->
+  <div id="modal-ledger-pdf" class="fixed inset-0 z-50 hidden bg-stone-950/70 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+    <div class="bg-white rounded-3xl max-w-3xl w-full p-6 shadow-2xl border border-stone-200 space-y-4 my-auto">
+      <div id="ledger-report-printable" class="space-y-4 text-xs text-stone-900"></div>
+      <div class="flex justify-end gap-2 no-print pt-2 border-t border-stone-100">
+        <button type="button" onclick="window.print()" class="px-4 py-2.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-extrabold">🖨️ Print / Save Ledger PDF</button>
+        <button type="button" onclick="closeModal('modal-ledger-pdf')" class="px-4 py-2.5 rounded-xl border border-stone-300 text-xs font-bold">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- GOOGLE SHEET AUTO-SYNC MODAL -->
+  <div id="modal-gsheet-setup" class="fixed inset-0 z-50 hidden bg-stone-950/70 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+    <div class="bg-white rounded-3xl max-w-xl w-full p-6 shadow-2xl border border-stone-200 space-y-4 my-auto">
+      <div class="flex items-center justify-between pb-2 border-b border-stone-100">
+        <h3 class="text-base sm:text-lg font-extrabold text-stone-900 flex items-center gap-2">
+          <span>📊</span>
+          <span>Google Sheet Auto-Sync Setup</span>
+        </h3>
+        <button onclick="closeModal('modal-gsheet-setup')" class="w-8 h-8 rounded-full hover:bg-stone-100 text-stone-500 font-bold">✕</button>
+      </div>
+      <p class="text-xs text-stone-600 leading-relaxed">
+        Paste your Google Apps Script Web App URL below to auto-sync every item, category, admin setting, ledger, and order directly with your Google Sheet &amp; Buyer Portal every <strong>3 seconds</strong>.
+      </p>
+      <div>
+        <a id="gsheet-open-link" href="https://docs.google.com/spreadsheets" target="_blank" rel="noopener"
+          class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-stone-50 hover:bg-stone-100 text-stone-800 border border-stone-200 text-xs font-bold transition">
+          <span>🔗</span>
+          <span class="underline">Open Your Google Sheet</span>
+        </a>
+      </div>
+      <div class="space-y-1.5">
+        <label class="block text-xs font-bold text-stone-800">Google Apps Script Web App URL</label>
+        <input id="gsheet-url-input" type="url" placeholder="https://script.google.com/macros/s/.../exec"
+          class="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 font-mono text-xs text-stone-800 focus:outline-none focus:ring-2 focus:ring-blue-500" />
+      </div>
+      <label class="p-3.5 rounded-2xl bg-stone-50 border border-stone-200 flex items-center justify-between gap-3 cursor-pointer">
+        <div>
+          <div class="text-xs font-extrabold text-stone-900">Enable Auto-Sync (3s Live Sync with Buyer &amp; Sheet)</div>
+          <p class="text-[11px] text-stone-500">Automatically updates your Google Sheet and Buyer View whenever you add or edit records</p>
+        </div>
+        <input id="gsheet-autosync-checkbox" type="checkbox" class="w-5 h-5 accent-blue-600 rounded" checked />
+      </label>
+      <div class="flex flex-wrap gap-2 pt-1">
+        <button type="button" onclick="saveAndSyncGoogleSheet()" class="px-4 py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-extrabold shadow-sm transition flex items-center gap-1.5">💾 Save &amp; Sync Now</button>
+        <button type="button" onclick="pushAllToGoogleSheetAction()" class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-sm transition flex items-center gap-1.5">⬆️ Push All Data to Sheet</button>
+        <button type="button" onclick="pullFromGoogleSheetAction()" class="px-4 py-2.5 rounded-xl bg-white hover:bg-stone-50 text-stone-800 border border-stone-300 text-xs font-extrabold transition flex items-center gap-1.5">⬇️ Pull Data from Sheet</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ITEM, CATEGORY, ADMIN & RECEIPT MODALS -->
+  <div id="modal-item-editor" class="fixed inset-0 z-50 hidden bg-stone-950/70 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+    <div class="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-stone-200 space-y-4 my-auto">
+      <div class="flex items-center justify-between pb-2 border-b border-stone-100">
+        <h3 id="item-modal-heading" class="text-base font-extrabold text-stone-900">Add Menu Item</h3>
+        <button onclick="closeModal('modal-item-editor')" class="w-8 h-8 rounded-full hover:bg-stone-100 text-stone-500">✕</button>
+      </div>
+      <input type="hidden" id="item-edit-id" />
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div class="sm:col-span-2">
+          <label class="block text-xs font-bold text-stone-700 mb-1">Item Name *</label>
+          <input id="item-edit-name" type="text" class="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm" />
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-stone-700 mb-1">Category *</label>
+          <select id="item-edit-cat" class="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm bg-white"></select>
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-stone-700 mb-1">Price (₹) *</label>
+          <input id="item-edit-price" type="number" min="1" class="w-full px-3 py-2 rounded-xl border border-stone-300 font-mono text-sm" />
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-stone-700 mb-1">Tag</label>
+          <select id="item-edit-tag" class="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm bg-white">
+            <option value="Veg">🟢 Veg</option>
+            <option value="Non-Veg">🔴 Non-Veg</option>
+            <option value="Egg">🟡 Egg</option>
+            <option value="Bestseller">⭐ Bestseller</option>
+            <option value="Spicy">🌶️ Spicy</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-stone-700 mb-1">Stock Status</label>
+          <select id="item-edit-stock" class="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm bg-white">
+            <option value="in_stock">✅ In Stock</option>
+            <option value="low_stock">⚠️ Low Stock</option>
+            <option value="sold_out">⛔ Sold Out</option>
+          </select>
+        </div>
+        <div class="sm:col-span-2">
+          <label class="block text-xs font-bold text-stone-700 mb-1">Photo via Google Photos Link OR Emoji</label>
+          <div class="flex items-center gap-2.5">
+            <input id="item-edit-icon" type="text" oninput="updateItemPhotoPreview()" placeholder="Paste GPhoto/Drive link or emoji ☕" class="flex-1 px-3 py-2 rounded-xl border border-stone-300 text-xs" />
+            <div id="item-photo-preview" class="w-12 h-12 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-center text-xl overflow-hidden shrink-0">🍽️</div>
+          </div>
+        </div>
+        <div class="sm:col-span-2">
+          <label class="block text-xs font-bold text-stone-700 mb-1">Short Description</label>
+          <input id="item-edit-desc" type="text" maxlength="120" class="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs" />
+        </div>
+      </div>
+      <div class="flex gap-2 pt-2">
+        <button onclick="closeModal('modal-item-editor')" class="flex-1 py-2.5 rounded-xl border border-stone-200 text-xs font-bold">Cancel</button>
+        <button onclick="saveItemForm()" class="flex-1 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold">Save &amp; Sync Item</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="modal-cat-editor" class="fixed inset-0 z-50 hidden bg-stone-950/70 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border border-stone-200 space-y-4">
+      <div class="flex items-center justify-between pb-2 border-b border-stone-100">
+        <h3 id="cat-modal-heading" class="text-base font-extrabold text-stone-900">Add Category</h3>
+        <button onclick="closeModal('modal-cat-editor')" class="w-8 h-8 rounded-full hover:bg-stone-100 text-stone-500">✕</button>
+      </div>
+      <input type="hidden" id="cat-edit-id" />
+      <div class="space-y-3">
+        <div>
+          <label class="block text-xs font-bold text-stone-700 mb-1">Category Name *</label>
+          <input id="cat-edit-name" type="text" class="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm" />
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-bold text-stone-700 mb-1">Emoji / Icon</label>
+            <input id="cat-edit-emoji" type="text" maxlength="4" value="🍽️" class="w-full px-3 py-2 rounded-xl border border-stone-300 text-center text-sm" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-stone-700 mb-1">Display Order</label>
+            <input id="cat-edit-order" type="number" min="1" value="1" class="w-full px-3 py-2 rounded-xl border border-stone-300 font-mono text-sm" />
+          </div>
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-stone-700 mb-1">Visibility</label>
+          <select id="cat-edit-visible" class="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm bg-white">
+            <option value="true">👁️ Visible on Buyer Portal</option>
+            <option value="false">🙈 Hidden</option>
+          </select>
+        </div>
+      </div>
+      <div class="flex gap-2 pt-2">
+        <button onclick="closeModal('modal-cat-editor')" class="flex-1 py-2.5 rounded-xl border border-stone-200 text-xs font-bold">Cancel</button>
+        <button onclick="saveCategoryForm()" class="flex-1 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold">Save Category</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="modal-admin-account" class="fixed inset-0 z-50 hidden bg-stone-950/70 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border border-stone-200 space-y-4">
+      <div class="flex items-center justify-between pb-2 border-b border-stone-100">
+        <h3 id="adm-modal-heading" class="text-base font-extrabold text-stone-900">Add Admin / Staff</h3>
+        <button onclick="closeModal('modal-admin-account')" class="w-8 h-8 rounded-full hover:bg-stone-100 text-stone-500">✕</button>
+      </div>
+      <input type="hidden" id="adm-edit-id" />
+      <div class="space-y-3">
+        <div>
+          <label class="block text-xs font-bold text-stone-700 mb-1">Admin / Staff Name *</label>
+          <input id="adm-edit-name" type="text" placeholder="e.g. Thevendra" class="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm" />
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-stone-700 mb-1">Role *</label>
+          <select id="adm-edit-role" class="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm bg-white">
+            <option value="Owner">👑 Owner (Full ERP Access)</option>
+            <option value="Manager">🛡️ Manager (Orders, Menu &amp; Reports)</option>
+            <option value="Cashier">🧾 Cashier (Inhouse POS &amp; Orders)</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-stone-700 mb-1">Passcode (Max 4 Digits) *</label>
+          <input id="adm-edit-pin" type="text" inputmode="numeric" maxlength="4" placeholder="e.g. 2026" class="w-full px-3 py-2 rounded-xl border border-stone-300 font-mono text-base tracking-[0.4em]" />
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-stone-700 mb-1">Account Status</label>
+          <select id="adm-edit-active" class="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm bg-white">
+            <option value="true">✅ Active</option>
+            <option value="false">⛔ Disabled</option>
+          </select>
+        </div>
+      </div>
+      <div class="flex gap-2 pt-2">
+        <button onclick="closeModal('modal-admin-account')" class="flex-1 py-2.5 rounded-xl border border-stone-200 text-xs font-bold">Cancel</button>
+        <button onclick="saveAdminAccountForm()" class="flex-1 py-2.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold">Save Account</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="modal-receipt" class="fixed inset-0 z-50 hidden bg-stone-950/70 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-stone-200 space-y-4">
+      <div id="receipt-printable" class="bg-stone-50 border border-dashed border-stone-300 rounded-2xl p-5 font-mono text-xs text-stone-900 space-y-3"></div>
+      <div class="flex gap-2 no-print">
+        <button onclick="window.print()" class="flex-1 py-2.5 px-3 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold">🖨️ Print / Save as PDF</button>
+        <button onclick="closeModal('modal-receipt')" class="py-2.5 px-4 rounded-xl border border-stone-300 text-xs font-bold">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="js/config.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/admin.js"></script>
+</body>
+</html>

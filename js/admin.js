@@ -1,0 +1,1719 @@
+/**
+ * ============================================================================
+ * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V5)
+ * ============================================================================
+ */
+
+(function () {
+  const CFG = window.POS_CONFIG;
+  const K = CFG.STORAGE_KEYS;
+  const API = window.POS_API;
+
+  let currentModule = 'dashboard';
+  let posCart = [];
+  let posSelectedCat = 'all';
+  let posPaymentMethod = 'Cash';
+  let orderStreamFilter = 'Online';
+  let orderStatusFilter = 'All';
+  let catalogSubTab = 'items';
+  let settingsSubTab = 'admins';
+  let draftBanners = [];
+
+  function getActiveAdmin() {
+    try { return JSON.parse(sessionStorage.getItem(K.ACTIVE_ADMIN_SESSION) || 'null'); }
+    catch (_) { return null; }
+  }
+
+  window.appendLockDigit = function (d) {
+    const inp = document.getElementById('lock-pin-input');
+    if (inp.value.length < 4) { inp.value += d; document.getElementById('lock-pin-error').textContent = ''; }
+  };
+  window.backspaceLockDigit = function () {
+    const inp = document.getElementById('lock-pin-input');
+    inp.value = inp.value.slice(0, -1);
+  };
+  window.clearLockDigits = function () {
+    document.getElementById('lock-pin-input').value = '';
+    document.getElementById('lock-pin-error').textContent = '';
+  };
+
+  window.unlockAdminPortal = function () {
+    const pin = document.getElementById('lock-pin-input').value.trim();
+    if (!/^\d{1,4}$/.test(pin)) {
+      document.getElementById('lock-pin-error').textContent = 'Enter up to 4 numeric digits.';
+      return;
+    }
+    const st = API.getState();
+    const adminsList = Array.isArray(st.admins) ? st.admins : [];
+    let matched = adminsList.find(a => a.active && String(a.pin).trim() === pin);
+
+    if (!matched && pin === String(CFG.DEFAULT_OWNER_PIN || '2026').trim()) {
+      const existingOwner = adminsList.find(a => String(a.pin).trim() === pin);
+      matched = existingOwner
+        ? { ...existingOwner, active: true, role: existingOwner.role || 'Owner' }
+        : { id: 'ADM-1', name: 'Main Owner', role: 'Owner', pin: '2026', active: true };
+    }
+
+    if (!matched) {
+      document.getElementById('lock-pin-error').textContent = 'Invalid or inactive 4-digit passcode.';
+      document.getElementById('lock-pin-input').value = '';
+      return;
+    }
+
+    sessionStorage.setItem(K.ACTIVE_ADMIN_SESSION, JSON.stringify(matched));
+    document.getElementById('admin-lock-screen').classList.add('hidden');
+    applyAdminRolePermissions(matched);
+    renderAllModules();
+    showToast(`Unlocked as ${matched.name} (${matched.role})`, 'success');
+  };
+
+  window.lockAdminPortal = function () {
+    sessionStorage.removeItem(K.ACTIVE_ADMIN_SESSION);
+    document.getElementById('lock-pin-input').value = '';
+    document.getElementById('lock-pin-error').textContent = '';
+    document.getElementById('admin-lock-screen').classList.remove('hidden');
+  };
+
+  function applyAdminRolePermissions(admin) {
+    document.getElementById('active-admin-badge').textContent = `${admin.name} • ${admin.role}`;
+    const isCashier = admin.role === 'Cashier';
+    document.getElementById('nav-settings').classList.toggle('hidden', isCashier);
+    document.getElementById('nav-reports').classList.toggle('hidden', isCashier);
+    document.getElementById('nav-accounting').classList.toggle('hidden', isCashier);
+    document.getElementById('nav-inventory').classList.toggle('hidden', isCashier);
+  }
+
+  window.openGoogleSheetSyncModal = function () {
+    document.getElementById('gsheet-url-input').value = API.getGasUrl();
+    document.getElementById('gsheet-open-link').href = API.getSheetUrl();
+    document.getElementById('gsheet-autosync-checkbox').checked = API.isAutoSyncEnabled();
+    openModal('modal-gsheet-setup');
+  };
+
+  window.saveAndSyncGoogleSheet = async function () {
+    const url = document.getElementById('gsheet-url-input').value.trim();
+    const enabled = document.getElementById('gsheet-autosync-checkbox').checked;
+    API.setGasUrl(url);
+    API.setAutoSyncEnabled(enabled, 'syncAdmin');
+    closeModal('modal-gsheet-setup');
+    if (enabled && url) {
+      await API.pullFromCloud('syncAdmin');
+      showToast('✅ Google Sheet URL saved & synced!', 'success');
+    } else {
+      showToast('Sync settings saved', 'info');
+    }
+  };
+
+  window.pushAllToGoogleSheetAction = async function () {
+    const url = document.getElementById('gsheet-url-input').value.trim();
+    if (url) API.setGasUrl(url);
+    const res = await API.pushAllToCloud();
+    if (res.ok) showToast('⬆️ All local data pushed to Google Sheet!', 'success');
+    else showToast('Failed to push: ' + (res.error || 'Check GAS URL'), 'error');
+  };
+
+  window.pullFromGoogleSheetAction = async function () {
+    const url = document.getElementById('gsheet-url-input').value.trim();
+    if (url) API.setGasUrl(url);
+    await API.pullFromCloud('syncAdmin');
+    showToast('⬇️ Latest data pulled from Google Sheet!', 'success');
+  };
+
+  window.backupDatabaseJson = function () {
+    const payload = { exportedAt: new Date().toISOString(), app: 'Chai & Crumb ERP V5', state: API.getState() };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `chai_crumb_backup_${API.getLocalISODate(0)}.json`;
+    a.click();
+    showToast('💾 Backup JSON downloaded!', 'success');
+  };
+
+  window.triggerRestoreJson = function () {
+    document.getElementById('restore-json-file-input').value = '';
+    document.getElementById('restore-json-file-input').click();
+  };
+
+  window.handleRestoreJsonFile = function (event) {
+    const file = event.target.files && event.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = async function (e) {
+      try {
+        const parsed = JSON.parse(e.target.result);
+        API.saveLocalState(parsed.state || parsed);
+        renderAllModules();
+        if (API.hasCloudEndpoint() && API.isAutoSyncEnabled()) await API.pushAllToCloud();
+        showToast('📥 Backup JSON restored & synced!', 'success');
+      } catch (_) {
+        showToast('Invalid backup JSON file', 'error');
+      }
+    };
+    reader.readAsText(file);
+  };
+
+  window.confirmResetDemoData = async function () {
+    if (!confirm('Reset local demo catalog, ledgers, settings & sample orders to defaults?')) return;
+    API.resetDemoData();
+    renderAllModules();
+    showToast('🔄 Demo data reset to defaults', 'info');
+  };
+
+  window.manualForceSync = async function () {
+    await API.pullFromCloud('syncAdmin');
+    showToast('✅ Sheet Synced!', 'success');
+  };
+
+  window.toggleSoundAlerts = function () {
+    const next = !(localStorage.getItem(K.SOUND_ALERTS) !== 'false');
+    localStorage.setItem(K.SOUND_ALERTS, next ? 'true' : 'false');
+    updateSoundButtonUI();
+    if (next) playOrderBell();
+    showToast(next ? 'New order bell ON' : 'New order bell MUTED', 'info');
+  };
+
+  function updateSoundButtonUI() {
+    const on = localStorage.getItem(K.SOUND_ALERTS) !== 'false';
+    const btn = document.getElementById('btn-sound-toggle');
+    if (btn) btn.textContent = on ? '🔔' : '🔕';
+  }
+
+  function playOrderBell() {
+    if (localStorage.getItem(K.SOUND_ALERTS) === 'false') return;
+    try {
+      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(880, ctx.currentTime);
+      osc.frequency.exponentialRampToValueAtTime(1174, ctx.currentTime + 0.18);
+      gain.gain.setValueAtTime(0.15, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.45);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.46);
+    } catch (_) {}
+  }
+
+  function handleSyncStatusChange(status, detail) {
+    const pill = document.getElementById('sheet-synced-pill');
+    const icon = document.getElementById('sheet-synced-icon');
+    const label = document.getElementById('sheet-synced-label');
+    if (!pill || !icon || !label) return;
+    if (status === 'synced') {
+      pill.className = 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-100 text-emerald-900 border border-emerald-300 text-xs font-extrabold shadow-sm transition';
+      icon.textContent = '✅';
+      label.textContent = 'Sheet Synced';
+    } else if (status === 'syncing') {
+      pill.className = 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 text-xs font-extrabold shadow-sm transition';
+      icon.textContent = '⏳';
+      label.textContent = 'Syncing...';
+    } else {
+      pill.className = 'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-sky-100 text-sky-900 border border-sky-300 text-xs font-extrabold shadow-sm transition';
+      icon.textContent = '💾';
+      label.textContent = detail || 'Local Mode';
+    }
+  }
+
+  window.switchAdminModule = function (mod) {
+    currentModule = mod;
+    const modules = ['dashboard', 'inhouse', 'orders', 'catalog', 'reports', 'settings', 'accounting', 'inventory', 'cashclosing'];
+    modules.forEach(m => {
+      document.getElementById(`module-${m}`).classList.toggle('hidden', m !== mod);
+      const btn = document.getElementById(`nav-${m}`);
+      if (!btn) return;
+      btn.className = m === mod
+        ? 'admin-nav-tab px-3.5 py-2.5 text-xs sm:text-sm font-bold border-b-2 border-amber-400 text-amber-300 whitespace-nowrap flex items-center gap-1.5'
+        : 'admin-nav-tab px-3.5 py-2.5 text-xs sm:text-sm font-semibold border-b-2 border-transparent text-stone-300 hover:text-white whitespace-nowrap flex items-center gap-1.5';
+    });
+    renderAllModules();
+  };
+
+  function renderAllModules() {
+    const st = API.getState();
+    const pendingCount = st.orders.filter(o => o.status === 'Pending').length;
+    const badge = document.getElementById('nav-pending-badge');
+    if (pendingCount > 0) { badge.textContent = pendingCount; badge.classList.remove('hidden'); }
+    else badge.classList.add('hidden');
+
+    if (currentModule === 'dashboard') renderDashboard();
+    if (currentModule === 'inhouse') { renderInhouseCatalog(); renderInhouseCart(); }
+    if (currentModule === 'orders') renderAllOrdersModule();
+    if (currentModule === 'catalog') { renderCatalogItems(); renderCatalogCategories(); }
+    if (currentModule === 'reports') renderReportsModule();
+    if (currentModule === 'settings') renderSettingsModule();
+    if (currentModule === 'accounting') renderAccountingModule();
+    if (currentModule === 'inventory') renderInventoryModule();
+    if (currentModule === 'cashclosing') renderCashClosingModule();
+  }
+
+  // --------------------------------------------------------------------------
+  // MODULE 7: ACCOUNTING BOOK (EXPENSES (DR.), INCOME (CR.), ASSETS, LIABILITY)
+  // --------------------------------------------------------------------------
+  function renderAccountingModule() {
+    const st = API.getState();
+    const ledgers = st.ledgers || [];
+    const entries = st.accountingEntries || [];
+
+    const entryDateEl = document.getElementById('acc-entry-date');
+    if (entryDateEl && !entryDateEl.value) entryDateEl.value = API.getLocalISODate(0);
+
+    // Populate ledger dropdowns while preserving selection
+    const ldgSel = document.getElementById('acc-entry-ledger');
+    const prevLdg = ldgSel.value;
+    ldgSel.innerHTML = ledgers.map(l => `<option value="${API.escapeHTML(l.id)}">${API.escapeHTML(l.name)} (${API.escapeHTML(l.accountType)})</option>`).join('');
+    if (prevLdg && ledgers.some(l => String(l.id) === String(prevLdg))) ldgSel.value = prevLdg;
+
+    const filterSel = document.getElementById('acc-ledger-filter');
+    const prevFilter = filterSel.value || 'all';
+    filterSel.innerHTML = `<option value="all">All Ledgers</option>` +
+      ledgers.map(l => `<option value="${API.escapeHTML(l.id)}">${API.escapeHTML(l.name)}</option>`).join('');
+    filterSel.value = prevFilter;
+
+    // Totals by Type
+    const sumByType = { Expense: 0, Income: 0, Asset: 0, Liability: 0 };
+    ledgers.forEach(l => {
+      const t = l.accountType || 'Expense';
+      if (sumByType[t] !== undefined) sumByType[t] += Number(l.openingBalance || 0);
+    });
+    entries.forEach(e => {
+      const t = e.accountType || 'Expense';
+      const amt = Number(e.amount || 0);
+      if (t === 'Expense') sumByType.Expense += (e.entrySide === 'Cr' ? -amt : amt);
+      else if (t === 'Income') sumByType.Income += (e.entrySide === 'Dr' ? -amt : amt);
+      else if (t === 'Asset') sumByType.Asset += (e.entrySide === 'Cr' ? -amt : amt);
+      else if (t === 'Liability') sumByType.Liability += (e.entrySide === 'Dr' ? -amt : amt);
+    });
+
+    document.getElementById('acc-summary-cards').innerHTML = `
+      <div class="bg-white rounded-2xl border border-rose-200 p-3.5 shadow-sm">
+        <div class="text-[10px] font-bold uppercase text-rose-700">Expenses (Dr.)</div>
+        <div class="text-xl font-mono font-extrabold text-rose-700 mt-0.5">₹${sumByType.Expense.toFixed(2)}</div>
+      </div>
+      <div class="bg-white rounded-2xl border border-emerald-200 p-3.5 shadow-sm">
+        <div class="text-[10px] font-bold uppercase text-emerald-700">Income (Cr.)</div>
+        <div class="text-xl font-mono font-extrabold text-emerald-700 mt-0.5">₹${sumByType.Income.toFixed(2)}</div>
+      </div>
+      <div class="bg-white rounded-2xl border border-sky-200 p-3.5 shadow-sm">
+        <div class="text-[10px] font-bold uppercase text-sky-700">Assets</div>
+        <div class="text-xl font-mono font-extrabold text-sky-800 mt-0.5">₹${sumByType.Asset.toFixed(2)}</div>
+      </div>
+      <div class="bg-white rounded-2xl border border-amber-200 p-3.5 shadow-sm">
+        <div class="text-[10px] font-bold uppercase text-amber-800">Liabilities</div>
+        <div class="text-xl font-mono font-extrabold text-amber-900 mt-0.5">₹${sumByType.Liability.toFixed(2)}</div>
+      </div>
+    `;
+
+    // Ledger Balances List
+    document.getElementById('acc-ledger-balances').innerHTML = ledgers.map(l => {
+      let bal = Number(l.openingBalance || 0);
+      entries.filter(e => String(e.ledgerId) === String(l.id)).forEach(e => {
+        const amt = Number(e.amount || 0);
+        if (l.accountType === 'Expense' || l.accountType === 'Asset') bal += (e.entrySide === 'Cr' ? -amt : amt);
+        else bal += (e.entrySide === 'Dr' ? -amt : amt);
+      });
+      return `
+        <div class="flex items-center justify-between px-3 py-2 rounded-xl bg-stone-50 border border-stone-200/80 text-xs">
+          <div class="min-w-0">
+            <div class="font-bold text-stone-800 truncate">${API.escapeHTML(l.name)}</div>
+            <div class="text-[10px] text-stone-500">${API.escapeHTML(l.accountType)}</div>
+          </div>
+          <span class="font-mono font-extrabold text-stone-900 shrink-0">₹${bal.toFixed(2)}</span>
+        </div>
+      `;
+    }).join('');
+
+    const filteredEntries = getFilteredAccountingEntries();
+    const tbody = document.getElementById('acc-entries-tbody');
+    if (!filteredEntries.length) {
+      tbody.innerHTML = `<tr><td colspan="7" class="py-6 text-center text-stone-400">No accounting entries found for selected filters.</td></tr>`;
+      return;
+    }
+
+    tbody.innerHTML = filteredEntries.map(e => `
+      <tr class="hover:bg-stone-50">
+        <td class="py-2.5 px-3 font-mono whitespace-nowrap">${API.escapeHTML(e.date)}<div class="text-[10px] text-stone-400">${API.escapeHTML(e.voucherNo || '')}</div></td>
+        <td class="py-2.5 px-3 font-bold text-stone-800">${API.escapeHTML(e.ledgerName || '')}</td>
+        <td class="py-2.5 px-3"><span class="px-2 py-0.5 rounded bg-stone-100 text-[10px] font-bold">${API.escapeHTML(e.accountType || '')}</span></td>
+        <td class="py-2.5 px-3 text-stone-600 max-w-xs truncate">${API.escapeHTML(e.narration || '')}</td>
+        <td class="py-2.5 px-3 text-right font-mono font-bold text-rose-700">${e.entrySide === 'Dr' ? `₹${Number(e.amount).toFixed(2)}` : '—'}</td>
+        <td class="py-2.5 px-3 text-right font-mono font-bold text-emerald-700">${e.entrySide === 'Cr' ? `₹${Number(e.amount).toFixed(2)}` : '—'}</td>
+        <td class="py-2.5 px-3 text-center">
+          <button type="button" onclick="deleteAccountingEntryAction('${API.escapeHTML(e.id)}')" class="px-2 py-1 rounded bg-rose-50 hover:bg-rose-100 text-rose-700 text-[10px] font-bold">✕</button>
+        </td>
+      </tr>
+    `).join('');
+  }
+
+  function getFilteredAccountingEntries() {
+    const fromDate = document.getElementById('acc-from-date').value;
+    const toDate = document.getElementById('acc-to-date').value;
+    const typeF = document.getElementById('acc-type-filter').value;
+    const ldgF = document.getElementById('acc-ledger-filter').value;
+
+    return (API.getState().accountingEntries || []).filter(e => {
+      if (fromDate && e.date < fromDate) return false;
+      if (toDate && e.date > toDate) return false;
+      if (typeF !== 'All' && e.accountType !== typeF) return false;
+      if (ldgF !== 'all' && String(e.ledgerId) !== String(ldgF)) return false;
+      return true;
+    });
+  }
+
+  window.openLedgerHeadModal = function () {
+    document.getElementById('ldg-new-name').value = '';
+    document.getElementById('ldg-new-type').value = 'Expense';
+    document.getElementById('ldg-new-opening').value = '0';
+    openModal('modal-ledger-head');
+  };
+
+  window.saveLedgerHeadForm = async function () {
+    const name = document.getElementById('ldg-new-name').value.trim();
+    const accountType = document.getElementById('ldg-new-type').value;
+    const openingBalance = Number(document.getElementById('ldg-new-opening').value) || 0;
+    if (!name) { showToast('Enter ledger head name', 'error'); return; }
+
+    await API.pushMutation('saveLedger', {
+      ledger: { name, accountType, openingBalance }
+    });
+    closeModal('modal-ledger-head');
+    renderAccountingModule();
+    showToast(`Ledger "${name}" created & synced!`, 'success');
+  };
+
+  window.saveAccountingEntryForm = async function () {
+    const ldgId = document.getElementById('acc-entry-ledger').value;
+    const ledger = (API.getState().ledgers || []).find(l => String(l.id) === String(ldgId));
+    const date = document.getElementById('acc-entry-date').value || API.getLocalISODate(0);
+    const entrySide = document.getElementById('acc-entry-side').value;
+    const amount = Number(document.getElementById('acc-entry-amount').value);
+    const paymentMode = document.getElementById('acc-entry-mode').value;
+    const narration = document.getElementById('acc-entry-narration').value.trim();
+    const admin = getActiveAdmin();
+
+    if (!ledger || !amount || amount <= 0) {
+      showToast('Select a valid ledger and positive amount', 'error');
+      return;
+    }
+
+    await API.pushMutation('addAccountingEntry', {
+      entry: {
+        date,
+        voucherNo: 'JV-' + Date.now().toString().slice(-5),
+        ledgerId: ledger.id,
+        ledgerName: ledger.name,
+        accountType: ledger.accountType,
+        entrySide,
+        amount,
+        paymentMode,
+        narration,
+        createdBy: admin ? admin.name : 'Owner'
+      }
+    });
+
+    document.getElementById('acc-entry-amount').value = '';
+    document.getElementById('acc-entry-narration').value = '';
+    renderAccountingModule();
+    showToast('Accounting voucher saved & synced!', 'success');
+  };
+
+  window.deleteAccountingEntryAction = async function (entryId) {
+    await API.pushMutation('deleteAccountingEntry', { entryId });
+    renderAccountingModule();
+    showToast('Accounting entry deleted', 'info');
+  };
+
+  window.openLedgerPdfReportModal = function () {
+    const rows = getFilteredAccountingEntries();
+    const fromD = document.getElementById('acc-from-date').value || 'Beginning';
+    const toD = document.getElementById('acc-to-date').value || 'Today';
+    const ldgSel = document.getElementById('acc-ledger-filter');
+    const ldgLabel = ldgSel.options[ldgSel.selectedIndex]?.text || 'All Ledgers';
+    const cafeName = API.getState().settings.header_cms?.cafeName || 'Chai & Crumb';
+
+    const drTotal = rows.filter(r => r.entrySide === 'Dr').reduce((s, r) => s + Number(r.amount || 0), 0);
+    const crTotal = rows.filter(r => r.entrySide === 'Cr').reduce((s, r) => s + Number(r.amount || 0), 0);
+
+    document.getElementById('ledger-report-printable').innerHTML = `
+      <div class="border-b border-stone-300 pb-3 flex items-center justify-between">
+        <div>
+          <h3 class="text-base font-extrabold uppercase">${API.escapeHTML(cafeName)} — Ledger Statement</h3>
+          <div class="text-[11px] text-stone-600">Period: <strong>${API.escapeHTML(fromD)}</strong> to <strong>${API.escapeHTML(toD)}</strong> • Ledger: <strong>${API.escapeHTML(ldgLabel)}</strong></div>
+        </div>
+        <div class="text-right font-mono text-[11px] text-stone-500">Generated: ${API.getLocalISODate(0)}</div>
+      </div>
+
+      <table class="w-full text-left border-collapse border border-stone-300 text-xs">
+        <thead class="bg-stone-100 text-[10px] uppercase">
+          <tr>
+            <th class="border border-stone-300 py-2 px-2.5">Date</th>
+            <th class="border border-stone-300 py-2 px-2.5">Ledger</th>
+            <th class="border border-stone-300 py-2 px-2.5">Type</th>
+            <th class="border border-stone-300 py-2 px-2.5">Particulars</th>
+            <th class="border border-stone-300 py-2 px-2.5 text-right">Dr. (₹)</th>
+            <th class="border border-stone-300 py-2 px-2.5 text-right">Cr. (₹)</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${rows.length ? rows.map(r => `
+            <tr>
+              <td class="border border-stone-300 py-1.5 px-2.5 font-mono">${API.escapeHTML(r.date)}</td>
+              <td class="border border-stone-300 py-1.5 px-2.5 font-bold">${API.escapeHTML(r.ledgerName)}</td>
+              <td class="border border-stone-300 py-1.5 px-2.5">${API.escapeHTML(r.accountType)}</td>
+              <td class="border border-stone-300 py-1.5 px-2.5">${API.escapeHTML(r.narration || r.paymentMode || '')}</td>
+              <td class="border border-stone-300 py-1.5 px-2.5 text-right font-mono">${r.entrySide === 'Dr' ? Number(r.amount).toFixed(2) : '0.00'}</td>
+              <td class="border border-stone-300 py-1.5 px-2.5 text-right font-mono">${r.entrySide === 'Cr' ? Number(r.amount).toFixed(2) : '0.00'}</td>
+            </tr>
+          `).join('') : `<tr><td colspan="6" class="border border-stone-300 py-4 text-center text-stone-500">No entries in selected range.</td></tr>`}
+          <tr class="bg-stone-100 font-extrabold">
+            <td colspan="4" class="border border-stone-300 py-2 px-2.5 text-right">Total Debit / Credit</td>
+            <td class="border border-stone-300 py-2 px-2.5 text-right font-mono text-rose-700">₹${drTotal.toFixed(2)}</td>
+            <td class="border border-stone-300 py-2 px-2.5 text-right font-mono text-emerald-700">₹${crTotal.toFixed(2)}</td>
+          </tr>
+        </tbody>
+      </table>
+    `;
+    openModal('modal-ledger-pdf');
+  };
+
+  function renderDashboard() {
+    const st = API.getState();
+    const today = API.getLocalISODate(0);
+    const todayOrders = st.orders.filter(o => o.date === today && o.status !== 'Cancelled' && o.status !== 'Returned');
+
+    const onlineRev = todayOrders.filter(o => o.source !== 'Inhouse').reduce((s, o) => s + Number(o.totalAmount), 0);
+    const inhouseRev = todayOrders.filter(o => o.source === 'Inhouse').reduce((s, o) => s + Number(o.totalAmount), 0);
+    const totalRev = onlineRev + inhouseRev;
+    const activeQueue = st.orders.filter(o => ['Pending', 'Preparing', 'Ready', 'Out for Delivery'].includes(o.status));
+
+    document.getElementById('dashboard-kpi-cards').innerHTML = `
+      <div class="bg-white rounded-2xl border border-stone-200 p-4 shadow-sm">
+        <div class="text-[11px] font-bold uppercase text-stone-500">Today's Total Sales</div>
+        <div class="text-2xl font-mono font-extrabold text-emerald-700 mt-1">₹${totalRev.toFixed(2)}</div>
+        <div class="text-[11px] text-stone-500 mt-1">${todayOrders.length} valid orders today</div>
+      </div>
+      <div class="bg-white rounded-2xl border border-stone-200 p-4 shadow-sm">
+        <div class="text-[11px] font-bold uppercase text-stone-500">Online Storefront Sales</div>
+        <div class="text-2xl font-mono font-extrabold text-amber-700 mt-1">₹${onlineRev.toFixed(2)}</div>
+        <div class="text-[11px] text-stone-500 mt-1">${todayOrders.filter(o => o.source !== 'Inhouse').length} web orders</div>
+      </div>
+      <div class="bg-white rounded-2xl border border-stone-200 p-4 shadow-sm">
+        <div class="text-[11px] font-bold uppercase text-stone-500">Inhouse Counter POS</div>
+        <div class="text-2xl font-mono font-extrabold text-stone-900 mt-1">₹${inhouseRev.toFixed(2)}</div>
+        <div class="text-[11px] text-stone-500 mt-1">${todayOrders.filter(o => o.source === 'Inhouse').length} counter bills</div>
+      </div>
+      <div onclick="switchAdminModule('orders')" class="cursor-pointer bg-amber-50 hover:bg-amber-100/80 rounded-2xl border border-amber-300 p-4 shadow-sm transition">
+        <div class="text-[11px] font-bold uppercase text-amber-900">Active Kitchen Queue</div>
+        <div class="text-2xl font-mono font-extrabold text-rose-700 mt-1">${activeQueue.length}</div>
+        <div class="text-[11px] text-amber-800 mt-1">Click to process orders →</div>
+      </div>
+    `;
+
+    const qEl = document.getElementById('dashboard-active-queue');
+    if (!activeQueue.length) {
+      qEl.innerHTML = `<div class="p-6 text-center text-xs text-stone-400 bg-stone-50 rounded-xl">All caught up! No pending orders right now.</div>`;
+    } else {
+      qEl.innerHTML = activeQueue.slice(0, 5).map(o => `
+        <div class="p-3 rounded-xl bg-stone-50 border border-stone-200 flex items-center justify-between gap-2">
+          <div class="min-w-0">
+            <div class="flex items-center gap-2">
+              <span class="font-mono font-extrabold text-sm">#${o.token}</span>
+              ${renderStatusBadge(o.status)}
+              <span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-white border border-stone-200">${API.escapeHTML(o.source || 'Online')}</span>
+            </div>
+            <p class="text-xs text-stone-600 truncate mt-0.5">${API.escapeHTML(o.items.map(i => `${i.qty}× ${i.name}`).join(', '))}</p>
+          </div>
+          <span class="font-mono font-bold text-xs shrink-0">₹${Number(o.totalAmount).toFixed(0)}</span>
+        </div>
+      `).join('');
+    }
+
+    const alertItems = st.items.filter(i => i.stock === 'low_stock' || i.stock === 'sold_out');
+    const stockEl = document.getElementById('dashboard-stock-alerts');
+    if (!alertItems.length) {
+      stockEl.innerHTML = `<div class="p-4 text-center text-xs text-emerald-700 bg-emerald-50 rounded-xl font-semibold">✅ All menu items are In Stock</div>`;
+    } else {
+      stockEl.innerHTML = alertItems.map(i => `
+        <div class="flex items-center justify-between text-xs p-2.5 rounded-xl ${i.stock === 'sold_out' ? 'bg-rose-50 text-rose-800' : 'bg-amber-50 text-amber-900'}">
+          <span class="font-bold truncate">${API.escapeHTML(i.name)}</span>
+          <span class="font-extrabold uppercase text-[10px] shrink-0">${i.stock === 'sold_out' ? '⛔ Sold Out' : '⚠️ Low Stock'}</span>
+        </div>
+      `).join('');
+    }
+
+    const wait = st.settings.wait_settings || { estimate: '10–15 mins', highRush: false };
+    document.getElementById('dash-wait-select').value = wait.estimate;
+    document.getElementById('dash-rush-check').checked = Boolean(wait.highRush);
+  }
+
+  window.quickSaveWaitFromDash = async function () {
+    const estimate = document.getElementById('dash-wait-select').value;
+    const highRush = document.getElementById('dash-rush-check').checked;
+    await API.pushMutation('saveSetting', { key: 'wait_settings', value: { estimate, highRush } });
+    showToast('Wait time & rush status synced', 'success');
+  };
+
+  function renderInhouseCatalog() {
+    const st = API.getState();
+    const cats = st.categories.sort((a, b) => Number(a.order) - Number(b.order));
+    document.getElementById('pos-category-pills').innerHTML = `
+      <button onclick="setPosCategory('all')" class="px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap ${posSelectedCat === 'all' ? 'bg-amber-600 text-white' : 'bg-stone-100 text-stone-700'}">All</button>
+    ` + cats.map(c => `
+      <button onclick="setPosCategory('${c.id}')" class="px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap ${posSelectedCat === c.id ? 'bg-amber-600 text-white' : 'bg-stone-100 text-stone-700'}">${API.escapeHTML(c.emoji)} ${API.escapeHTML(c.name)}</button>
+    `).join('');
+
+    const q = (document.getElementById('pos-search-input').value || '').trim().toLowerCase();
+    const items = st.items.filter(i => {
+      if (posSelectedCat !== 'all' && String(i.categoryId) !== String(posSelectedCat)) return false;
+      if (q && !i.name.toLowerCase().includes(q)) return false;
+      return true;
+    });
+
+    document.getElementById('pos-items-grid').innerHTML = items.map(item => {
+      const soldOut = item.stock === 'sold_out';
+      const inCart = posCart.find(c => String(c.itemId) === String(item.id));
+      return `
+        <button type="button" onclick="addToPosCart('${item.id}')" ${soldOut ? 'disabled' : ''}
+          class="text-left bg-white rounded-2xl border ${inCart ? 'border-amber-500 ring-2 ring-amber-200' : 'border-stone-200 hover:border-amber-400'} p-3 shadow-sm transition flex flex-col justify-between gap-2 ${soldOut ? 'opacity-50 cursor-not-allowed' : 'active:scale-95'}">
+          <div class="flex items-start justify-between gap-2">
+            <div class="w-10 h-10 rounded-xl bg-amber-50 border border-amber-100 flex items-center justify-center text-lg overflow-hidden shrink-0">${renderMediaThumb(item.icon)}</div>
+            ${inCart ? `<span class="px-2 py-0.5 rounded-full bg-amber-600 text-white font-mono text-[10px] font-extrabold">×${inCart.qty}</span>` : ''}
+          </div>
+          <div>
+            <div class="font-bold text-xs text-stone-900 line-clamp-2">${API.escapeHTML(item.name)}</div>
+            <div class="font-mono font-extrabold text-sm text-amber-800 mt-1">₹${item.price}</div>
+          </div>
+        </button>
+      `;
+    }).join('');
+  }
+
+  window.setPosCategory = function (catId) { posSelectedCat = catId; renderInhouseCatalog(); };
+  window.addToPosCart = function (itemId) {
+    const item = API.getState().items.find(i => String(i.id) === String(itemId));
+    if (!item || item.stock === 'sold_out') return;
+    const existing = posCart.find(c => String(c.itemId) === String(itemId));
+    if (existing) existing.qty += 1;
+    else posCart.push({ itemId: item.id, name: item.name, price: Number(item.price), qty: 1 });
+    renderInhouseCatalog();
+    renderInhouseCart();
+  };
+  window.updatePosCartQty = function (itemId, delta) {
+    const idx = posCart.findIndex(c => String(c.itemId) === String(itemId));
+    if (idx === -1) return;
+    posCart[idx].qty += delta;
+    if (posCart[idx].qty <= 0) posCart.splice(idx, 1);
+    renderInhouseCatalog();
+    renderInhouseCart();
+  };
+  window.clearInhouseCart = function () { posCart = []; renderInhouseCatalog(); renderInhouseCart(); };
+  window.setPosPayment = function (method) {
+    posPaymentMethod = method;
+    ['Cash', 'UPI', 'Card'].forEach(m => {
+      document.getElementById(`pos-pay-${m}`).className = m === method
+        ? 'py-2 rounded-xl border border-amber-500 bg-amber-50 text-amber-900 text-xs font-extrabold'
+        : 'py-2 rounded-xl border border-stone-200 bg-white text-stone-600 text-xs font-bold';
+    });
+  };
+
+  function renderInhouseCart() {
+    const list = document.getElementById('pos-cart-list');
+    const checkoutBtn = document.getElementById('btn-pos-checkout');
+    const mode = document.getElementById('pos-order-mode').value;
+    if (!posCart.length) {
+      checkoutBtn.disabled = true;
+      document.getElementById('pos-total-qty').textContent = '0';
+      document.getElementById('pos-subtotal').textContent = '₹0.00';
+      document.getElementById('pos-pkg-fee').textContent = '₹0.00';
+      document.getElementById('pos-grand-total').textContent = '₹0.00';
+      list.innerHTML = `<div class="py-6 text-center text-xs text-stone-400">Tap items on the left to build bill</div>`;
+      return;
+    }
+    checkoutBtn.disabled = false;
+    let totalQty = 0, subtotal = 0;
+    list.innerHTML = posCart.map(c => {
+      totalQty += c.qty; subtotal += c.price * c.qty;
+      return `
+        <div class="flex items-center justify-between gap-2 bg-stone-50 px-2.5 py-2 rounded-xl border border-stone-200/80 text-xs">
+          <div class="min-w-0 flex-1">
+            <div class="font-bold text-stone-800 truncate">${API.escapeHTML(c.name)}</div>
+            <div class="font-mono text-[11px] text-stone-500">₹${c.price} × ${c.qty} = ₹${(c.price * c.qty).toFixed(0)}</div>
+          </div>
+          <div class="flex items-center gap-1 shrink-0">
+            <button onclick="updatePosCartQty('${c.itemId}', -1)" class="w-6 h-6 rounded-lg bg-white border border-stone-300 font-bold">−</button>
+            <span class="font-mono font-bold w-5 text-center">${c.qty}</span>
+            <button onclick="updatePosCartQty('${c.itemId}', 1)" class="w-6 h-6 rounded-lg bg-amber-600 text-white font-bold">+</button>
+          </div>
+        </div>
+      `;
+    }).join('');
+    const pkgFee = mode === 'Takeaway' ? Number((subtotal * 0.05).toFixed(2)) : 0;
+    const grandTotal = Number((subtotal + pkgFee).toFixed(2));
+    document.getElementById('pos-total-qty').textContent = totalQty;
+    document.getElementById('pos-subtotal').textContent = `₹${subtotal.toFixed(2)}`;
+    document.getElementById('pos-pkg-fee').textContent = mode === 'Takeaway' ? `₹${pkgFee.toFixed(2)}` : '₹0.00 (Free)';
+    document.getElementById('pos-grand-total').textContent = `₹${grandTotal.toFixed(2)}`;
+  }
+
+  window.checkoutInhouseOrder = async function () {
+    if (!posCart.length) return;
+    const admin = getActiveAdmin();
+    const mode = document.getElementById('pos-order-mode').value;
+    const tableNo = document.getElementById('pos-table-no').value.trim();
+    const buyerName = document.getElementById('pos-buyer-name').value.trim() || 'Walk-in Guest';
+    const buyerPhone = document.getElementById('pos-buyer-phone').value.trim();
+    const note = document.getElementById('pos-order-note').value.trim();
+    const totalQty = posCart.reduce((s, i) => s + i.qty, 0);
+    const subtotal = posCart.reduce((s, i) => s + i.price * i.qty, 0);
+    const packagingFee = mode === 'Takeaway' ? Number((subtotal * 0.05).toFixed(2)) : 0;
+    const totalAmount = Number((subtotal + packagingFee).toFixed(2));
+
+    const orderPayload = {
+      id: 'ORD-' + Date.now().toString().slice(-6),
+      source: 'Inhouse',
+      date: API.getLocalISODate(0),
+      time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true }),
+      mode,
+      items: posCart.map(c => ({ ...c })),
+      totalQty,
+      subtotal,
+      packagingFee,
+      deliveryFee: 0,
+      discountAmount: 0,
+      couponCode: '',
+      totalAmount,
+      paymentMethod: posPaymentMethod,
+      status: 'Completed',
+      note,
+      buyerName,
+      buyerPhone,
+      address: '',
+      tableNo,
+      processedBy: admin ? admin.name : 'Counter'
+    };
+
+    const res = await API.pushMutation('createOrder', { order: orderPayload });
+    const savedOrder = (res && res.result) || orderPayload;
+    posCart = [];
+    document.getElementById('pos-table-no').value = '';
+    document.getElementById('pos-buyer-name').value = '';
+    document.getElementById('pos-buyer-phone').value = '';
+    document.getElementById('pos-order-note').value = '';
+    renderInhouseCatalog();
+    renderInhouseCart();
+    openOrderPdfReceipt(savedOrder);
+    showToast(`Inhouse Bill #${savedOrder.token} saved!`, 'success');
+  };
+
+  window.setOrderStreamFilter = function (stream) {
+    orderStreamFilter = stream;
+    ['Online', 'Inhouse', 'All'].forEach(s => {
+      document.getElementById(`stream-btn-${s}`).className = s === stream
+        ? 'px-3.5 py-1.5 rounded-lg text-xs font-extrabold bg-stone-900 text-white shadow-sm'
+        : 'px-3.5 py-1.5 rounded-lg text-xs font-bold text-stone-600 hover:text-stone-900';
+    });
+    renderAllOrdersModule();
+  };
+
+  window.setOrderStatusFilter = function (st) { orderStatusFilter = st; renderAllOrdersModule(); };
+
+  function renderAllOrdersModule() {
+    const st = API.getState();
+    const statuses = ['All', 'Pending', 'Preparing', 'Ready', 'Out for Delivery', 'Delivered', 'Completed', 'Cancelled', 'Returned'];
+    document.getElementById('orders-status-pills').innerHTML = statuses.map(s => `
+      <button onclick="setOrderStatusFilter('${s}')" class="px-2.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap ${orderStatusFilter === s ? 'bg-amber-600 text-white' : 'bg-stone-100 text-stone-600 hover:bg-stone-200'}">${s}</button>
+    `).join('');
+
+    let orders = [...st.orders];
+    if (orderStreamFilter !== 'All') orders = orders.filter(o => (o.source || 'Online') === orderStreamFilter);
+    if (orderStatusFilter !== 'All') orders = orders.filter(o => o.status === orderStatusFilter);
+
+    orders.sort((a, b) => {
+      if (Boolean(b.pinned) !== Boolean(a.pinned)) return b.pinned ? 1 : -1;
+      return Number(b.token) - Number(a.token);
+    });
+
+    const grid = document.getElementById('all-orders-grid');
+    if (!orders.length) {
+      grid.innerHTML = `<div class="md:col-span-2 lg:col-span-3 bg-white rounded-2xl border border-stone-200 p-10 text-center text-xs text-stone-500">No orders match this filter.</div>`;
+      return;
+    }
+
+    grid.innerHTML = orders.map(o => {
+      let quickBtn = '';
+      if (o.status === 'Pending') {
+        quickBtn = `<button type="button" onclick="changeOrderStatusAction('${o.id}', 'Preparing')" class="px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-extrabold transition">Start Preparing →</button>`;
+      } else if (o.status === 'Preparing') {
+        quickBtn = `<button type="button" onclick="changeOrderStatusAction('${o.id}', 'Ready')" class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold transition">Mark Ready 🔔</button>`;
+      } else if (o.status === 'Ready' || o.status === 'Out for Delivery') {
+        quickBtn = `<button type="button" onclick="changeOrderStatusAction('${o.id}', 'Completed')" class="px-3 py-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-extrabold transition">Complete ✅</button>`;
+      }
+
+      const b2bBadge = o.accountType === 'B2B'
+        ? `<span class="px-2 py-0.5 rounded bg-indigo-100 text-indigo-800 text-[10px] font-extrabold">B2B${o.gstin ? ` • ${API.escapeHTML(o.gstin)}` : ''}</span>`
+        : '';
+
+      return `
+        <div class="bg-white rounded-2xl border ${o.pinned ? 'border-amber-400 ring-2 ring-amber-200' : 'border-stone-200'} p-4 shadow-sm flex flex-col justify-between gap-3">
+          <div class="space-y-2">
+            <div class="flex items-start justify-between gap-2">
+              <div>
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <span class="font-mono font-extrabold text-lg text-stone-900">#${o.token}</span>
+                  ${renderStatusBadge(o.status)}
+                  <span class="px-2 py-0.5 rounded bg-stone-100 text-stone-700 text-[10px] font-bold">${API.escapeHTML(o.source || 'Online')}</span>
+                  ${b2bBadge}
+                </div>
+                <div class="text-[11px] text-stone-500 mt-0.5">${API.escapeHTML(o.date)} • ${API.escapeHTML(o.time)} • <strong>${API.escapeHTML(o.mode)}</strong></div>
+              </div>
+              <button type="button" onclick="togglePinOrderAction('${o.id}')" class="px-2 py-1 rounded-lg border text-xs font-bold ${o.pinned ? 'bg-amber-100 border-amber-300 text-amber-900' : 'bg-stone-50 border-stone-200 text-stone-400'}">📌</button>
+            </div>
+
+            <div class="bg-amber-50/60 border border-amber-200/70 rounded-xl p-2.5 text-xs space-y-0.5">
+              <div><strong>Buyer:</strong> ${API.escapeHTML(o.buyerName || 'Guest')} ${o.buyerPhone ? `(${API.escapeHTML(o.buyerPhone)})` : ''}</div>
+              ${o.businessName ? `<div><strong>Firm:</strong> ${API.escapeHTML(o.businessName)}</div>` : ''}
+              ${o.tableNo ? `<div><strong>Table No:</strong> ${API.escapeHTML(o.tableNo)}</div>` : ''}
+              ${o.address ? `<div><strong>Address:</strong> ${API.escapeHTML(o.address)}</div>` : ''}
+            </div>
+
+            <div class="bg-stone-50 rounded-xl p-2.5 border border-stone-200/70 space-y-1 text-xs">
+              ${(o.items || []).map(i => `
+                <div class="flex justify-between">
+                  <span>${i.qty}× ${API.escapeHTML(i.name)}</span>
+                  <span class="font-mono text-stone-600">₹${(i.price * i.qty).toFixed(0)}</span>
+                </div>
+              `).join('')}
+            </div>
+
+            ${o.couponCode ? `<div class="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-1 rounded-lg">🎟️ Coupon ${API.escapeHTML(o.couponCode)}: -₹${Number(o.discountAmount || 0).toFixed(0)}</div>` : ''}
+            ${o.note ? `<div class="text-[11px] text-amber-900 bg-amber-50 px-2.5 py-1 rounded-lg">📝 ${API.escapeHTML(o.note)}</div>` : ''}
+          </div>
+
+          <div class="pt-2.5 border-t border-stone-100 space-y-2">
+            <div class="flex items-center justify-between text-xs">
+              <span class="text-stone-500">Pay: <strong>${API.escapeHTML(o.paymentMethod)}</strong></span>
+              <span class="font-mono font-extrabold text-sm text-stone-900">₹${Number(o.totalAmount).toFixed(2)}</span>
+            </div>
+
+            ${quickBtn ? `<div class="flex">${quickBtn}</div>` : ''}
+
+            <div class="flex items-center gap-2">
+              <select onchange="changeOrderStatusAction('${o.id}', this.value)" class="flex-1 px-2.5 py-2 rounded-xl border border-stone-300 bg-stone-50 text-xs font-bold">
+                ${['Pending', 'Preparing', 'Ready', 'Out for Delivery', 'Delivered', 'Completed', 'Cancelled', 'Returned'].map(stOpt => `
+                  <option value="${stOpt}" ${o.status === stOpt ? 'selected' : ''}>Status: ${stOpt}</option>
+                `).join('')}
+              </select>
+              <button type="button" onclick='openOrderPdfReceiptById("${o.id}")' title="Print / Save PDF Receipt" class="px-3 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold shrink-0">🖨️ PDF</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  window.changeOrderStatusAction = async function (orderId, newStatus) {
+    const admin = getActiveAdmin();
+    await API.pushMutation('updateOrderStatus', { orderId, status: newStatus, processedBy: admin ? admin.name : 'Admin' });
+    showToast(`Order marked ${newStatus}`, 'success');
+  };
+
+  window.togglePinOrderAction = async function (orderId) { await API.pushMutation('togglePinOrder', { orderId }); };
+
+  window.openOrderPdfReceiptById = function (orderId) {
+    const order = API.getState().orders.find(o => String(o.id) === String(orderId));
+    if (order) openOrderPdfReceipt(order);
+  };
+
+  function openOrderPdfReceipt(order) {
+    const settings = API.getState().settings || {};
+    const cafeName = settings.header_cms?.cafeName || 'CHAI & CRUMB CAFÉ';
+    const locationText = settings.footer_cms?.locationText || '';
+    const phone = settings.footer_cms?.phone || '';
+
+    document.getElementById('receipt-printable').innerHTML = `
+      <div class="text-center border-b border-dashed border-stone-400 pb-2.5 space-y-0.5">
+        <div class="font-extrabold text-sm uppercase">${API.escapeHTML(cafeName)}</div>
+        ${locationText ? `<div class="text-[10px] text-stone-600">${API.escapeHTML(locationText)}</div>` : ''}
+        ${phone ? `<div class="text-[10px] text-stone-600">Tel: ${API.escapeHTML(phone)}</div>` : ''}
+        <div class="mt-2 inline-block px-3 py-1 rounded-lg bg-stone-900 text-white font-extrabold text-base">
+          TOKEN #${order.token} (${API.escapeHTML(order.source || 'Online')})
+        </div>
+      </div>
+      <div class="text-[11px] space-y-0.5 pt-1">
+        <div class="flex justify-between"><span>Order ID:</span><strong>${API.escapeHTML(order.id)}</strong></div>
+        <div class="flex justify-between"><span>Date/Time:</span><span>${API.escapeHTML(order.date)} ${API.escapeHTML(order.time)}</span></div>
+        <div class="flex justify-between"><span>Mode:</span><strong>${API.escapeHTML(order.mode)} ${order.tableNo ? `(${API.escapeHTML(order.tableNo)})` : ''}</strong></div>
+        <div class="flex justify-between"><span>Customer:</span><span>${API.escapeHTML(order.buyerName || 'Guest')}</span></div>
+        ${order.accountType === 'B2B' ? `<div class="flex justify-between"><span>B2B GSTIN:</span><strong>${API.escapeHTML(order.gstin || '')}</strong></div>` : ''}
+        ${order.address ? `<div><span>Address:</span> ${API.escapeHTML(order.address)}</div>` : ''}
+      </div>
+      <div class="border-y border-dashed border-stone-400 py-2 space-y-1 text-[11px]">
+        ${(order.items || []).map(i => `<div class="flex justify-between"><span>${i.qty} × ${API.escapeHTML(i.name)}</span><span class="font-bold">₹${(i.price * i.qty).toFixed(2)}</span></div>`).join('')}
+      </div>
+      <div class="space-y-0.5 text-[11px]">
+        <div class="flex justify-between"><span>Subtotal:</span><span>₹${Number(order.subtotal || 0).toFixed(2)}</span></div>
+        ${Number(order.discountAmount || 0) > 0 ? `<div class="flex justify-between text-emerald-700"><span>Discount (${API.escapeHTML(order.couponCode || 'Promo')}):</span><span>-₹${Number(order.discountAmount).toFixed(2)}</span></div>` : ''}
+        <div class="flex justify-between"><span>Packaging:</span><span>₹${Number(order.packagingFee || 0).toFixed(2)}</span></div>
+        <div class="flex justify-between text-sm font-extrabold pt-1 border-t border-dashed border-stone-400">
+          <span>TOTAL (${API.escapeHTML(order.paymentMethod)}):</span>
+          <span>₹${Number(order.totalAmount).toFixed(2)}</span>
+        </div>
+      </div>
+      ${order.note ? `<div class="text-[10px] bg-stone-100 p-1.5 rounded">Note: ${API.escapeHTML(order.note)}</div>` : ''}
+      <div class="text-center text-[10px] text-stone-500 pt-1">Thank you! Visit again.</div>
+    `;
+    openModal('modal-receipt');
+  }
+
+  window.switchCatalogSubTab = function (tab) {
+    catalogSubTab = tab;
+    document.getElementById('catalog-panel-items').classList.toggle('hidden', tab !== 'items');
+    document.getElementById('catalog-panel-categories').classList.toggle('hidden', tab !== 'categories');
+    document.getElementById('cat-sub-items').className = tab === 'items'
+      ? 'px-4 py-1.5 rounded-lg text-xs font-extrabold bg-amber-600 text-white shadow-sm'
+      : 'px-4 py-1.5 rounded-lg text-xs font-bold text-stone-600 hover:text-stone-900';
+    document.getElementById('cat-sub-categories').className = tab === 'categories'
+      ? 'px-4 py-1.5 rounded-lg text-xs font-extrabold bg-amber-600 text-white shadow-sm'
+      : 'px-4 py-1.5 rounded-lg text-xs font-bold text-stone-600 hover:text-stone-900';
+  };
+
+  function renderCatalogItems() {
+    const st = API.getState();
+    const cats = st.categories.sort((a, b) => Number(a.order) - Number(b.order));
+    const catMap = Object.fromEntries(cats.map(c => [String(c.id), c]));
+
+    const catFilterEl = document.getElementById('catalog-item-cat-filter');
+    const prevVal = catFilterEl.value || 'all';
+    catFilterEl.innerHTML = `<option value="all">All Categories</option>` +
+      cats.map(c => `<option value="${c.id}">${API.escapeHTML(c.emoji)} ${API.escapeHTML(c.name)}</option>`).join('');
+    catFilterEl.value = prevVal;
+
+    const q = (document.getElementById('catalog-item-search').value || '').trim().toLowerCase();
+    const items = st.items.filter(i => {
+      if (prevVal !== 'all' && String(i.categoryId) !== String(prevVal)) return false;
+      if (q && !i.name.toLowerCase().includes(q) && !(i.tag || '').toLowerCase().includes(q)) return false;
+      return true;
+    });
+
+    document.getElementById('catalog-items-grid').innerHTML = items.map(item => `
+      <div class="bg-white rounded-2xl border border-stone-200 p-4 shadow-sm flex flex-col justify-between gap-3">
+        <div class="flex items-start gap-3">
+          <div class="w-14 h-14 rounded-2xl bg-amber-50 border border-amber-200 flex items-center justify-center text-2xl overflow-hidden shrink-0">${renderMediaThumb(item.icon)}</div>
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center justify-between gap-1">
+              <h4 class="font-bold text-sm text-stone-900 truncate">${API.escapeHTML(item.name)}</h4>
+              <span class="font-mono font-extrabold text-sm text-amber-800">₹${item.price}</span>
+            </div>
+            <div class="text-[11px] text-stone-500">${catMap[String(item.categoryId)] ? API.escapeHTML(catMap[String(item.categoryId)].name) : 'Uncategorized'} • <strong>${API.escapeHTML(item.tag)}</strong></div>
+            <p class="text-xs text-stone-500 line-clamp-1 mt-0.5">${API.escapeHTML(item.desc || '')}</p>
+            ${item.updatedBy ? `<div class="text-[10px] text-stone-400 mt-1">Updated by ${API.escapeHTML(item.updatedBy)}</div>` : ''}
+          </div>
+        </div>
+        <div class="pt-2 border-t border-stone-100 flex items-center justify-between gap-2">
+          <select onchange="quickItemStockChange('${item.id}', this.value)" class="px-2.5 py-1 rounded-xl border border-stone-200 text-xs font-bold bg-stone-50">
+            <option value="in_stock" ${item.stock === 'in_stock' ? 'selected' : ''}>✅ In Stock</option>
+            <option value="low_stock" ${item.stock === 'low_stock' ? 'selected' : ''}>⚠️ Low Stock</option>
+            <option value="sold_out" ${item.stock === 'sold_out' ? 'selected' : ''}>⛔ Sold Out</option>
+          </select>
+          <div class="flex gap-1.5">
+            <button onclick="openItemEditorModal('${item.id}')" class="px-2.5 py-1 rounded-xl bg-stone-100 hover:bg-stone-200 text-xs font-bold">✏️ Edit</button>
+            <button onclick="deleteItemAction('${item.id}')" class="px-2.5 py-1 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold">🗑️</button>
+          </div>
+        </div>
+      </div>
+    `).join('');
+  }
+
+  window.openItemEditorModal = function (itemId = null) {
+    const st = API.getState();
+    const catSelect = document.getElementById('item-edit-cat');
+    catSelect.innerHTML = st.categories.map(c => `<option value="${c.id}">${API.escapeHTML(c.emoji)} ${API.escapeHTML(c.name)}</option>`).join('');
+
+    if (itemId) {
+      const item = st.items.find(i => String(i.id) === String(itemId));
+      if (!item) return;
+      document.getElementById('item-modal-heading').textContent = 'Edit Menu Item';
+      document.getElementById('item-edit-id').value = item.id;
+      document.getElementById('item-edit-name').value = item.name;
+      document.getElementById('item-edit-cat').value = item.categoryId;
+      document.getElementById('item-edit-price').value = item.price;
+      document.getElementById('item-edit-tag').value = item.tag || 'Veg';
+      document.getElementById('item-edit-stock').value = item.stock || 'in_stock';
+      document.getElementById('item-edit-icon').value = item.icon || '🍽️';
+      document.getElementById('item-edit-desc').value = item.desc || '';
+    } else {
+      document.getElementById('item-modal-heading').textContent = 'Add Menu Item';
+      document.getElementById('item-edit-id').value = '';
+      document.getElementById('item-edit-name').value = '';
+      document.getElementById('item-edit-price').value = '';
+      document.getElementById('item-edit-tag').value = 'Veg';
+      document.getElementById('item-edit-stock').value = 'in_stock';
+      document.getElementById('item-edit-icon').value = '☕';
+      document.getElementById('item-edit-desc').value = '';
+    }
+    updateItemPhotoPreview();
+    openModal('modal-item-editor');
+  };
+
+  window.updateItemPhotoPreview = function () {
+    const raw = document.getElementById('item-edit-icon').value.trim();
+    document.getElementById('item-photo-preview').innerHTML = renderMediaThumb(raw || '🍽️');
+  };
+
+  window.saveItemForm = async function () {
+    const id = document.getElementById('item-edit-id').value;
+    const name = document.getElementById('item-edit-name').value.trim();
+    const categoryId = document.getElementById('item-edit-cat').value;
+    const price = Number(document.getElementById('item-edit-price').value);
+    const tag = document.getElementById('item-edit-tag').value;
+    const stock = document.getElementById('item-edit-stock').value;
+    const icon = API.normalizeGPhotoUrl(document.getElementById('item-edit-icon').value.trim()) || '🍽️';
+    const desc = document.getElementById('item-edit-desc').value.trim();
+
+    if (!name || !categoryId || !price || price <= 0) {
+      showToast('Enter valid item name, category, and price', 'error');
+      return;
+    }
+
+    const admin = getActiveAdmin();
+    await API.pushMutation('saveItem', {
+      item: { id, name, categoryId, price, tag, stock, icon, desc },
+      adminName: admin ? admin.name : 'Admin'
+    });
+    closeModal('modal-item-editor');
+    showToast('Item saved & synced to Buyer & Sheet!', 'success');
+  };
+
+  window.quickItemStockChange = async function (itemId, stock) {
+    const item = API.getState().items.find(i => String(i.id) === String(itemId));
+    if (!item) return;
+    const admin = getActiveAdmin();
+    await API.pushMutation('saveItem', { item: { ...item, stock }, adminName: admin ? admin.name : 'Admin' });
+    showToast(`Stock updated for ${item.name}`, 'info');
+  };
+
+  window.deleteItemAction = async function (itemId) {
+    await API.pushMutation('deleteItem', { itemId });
+    showToast('Item deleted', 'info');
+  };
+
+  function renderCatalogCategories() {
+    const st = API.getState();
+    const cats = st.categories.sort((a, b) => Number(a.order) - Number(b.order));
+    document.getElementById('catalog-panel-categories').innerHTML = cats.map(c => {
+      const count = st.items.filter(i => String(i.categoryId) === String(c.id)).length;
+      return `
+        <div class="bg-white rounded-2xl border border-stone-200 p-4 shadow-sm flex flex-col justify-between gap-3">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-3">
+              <div class="w-11 h-11 rounded-xl bg-stone-100 flex items-center justify-center text-2xl">${API.escapeHTML(c.emoji)}</div>
+              <div>
+                <h4 class="font-bold text-sm text-stone-900">${API.escapeHTML(c.name)}</h4>
+                <div class="text-xs text-stone-500">Order #${c.order} • ${count} items</div>
+              </div>
+            </div>
+            <span class="px-2 py-0.5 rounded text-[10px] font-bold ${c.visible ? 'bg-emerald-100 text-emerald-700' : 'bg-stone-200 text-stone-600'}">${c.visible ? 'Visible' : 'Hidden'}</span>
+          </div>
+          <div class="flex justify-end gap-2 pt-2 border-t border-stone-100">
+            <button onclick="openCategoryEditorModal('${c.id}')" class="px-3 py-1.5 rounded-xl bg-stone-100 text-xs font-bold">✏️ Edit</button>
+            <button onclick="deleteCategoryAction('${c.id}')" class="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-700 text-xs font-bold">🗑️ Delete</button>
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  window.openCategoryEditorModal = function (catId = null) {
+    if (catId) {
+      const cat = API.getState().categories.find(c => String(c.id) === String(catId));
+      if (!cat) return;
+      document.getElementById('cat-modal-heading').textContent = 'Edit Category';
+      document.getElementById('cat-edit-id').value = cat.id;
+      document.getElementById('cat-edit-name').value = cat.name;
+      document.getElementById('cat-edit-emoji').value = cat.emoji;
+      document.getElementById('cat-edit-order').value = cat.order;
+      document.getElementById('cat-edit-visible').value = String(cat.visible !== false);
+    } else {
+      document.getElementById('cat-modal-heading').textContent = 'Add Category';
+      document.getElementById('cat-edit-id').value = '';
+      document.getElementById('cat-edit-name').value = '';
+      document.getElementById('cat-edit-emoji').value = '🍽️';
+      document.getElementById('cat-edit-order').value = API.getState().categories.length + 1;
+      document.getElementById('cat-edit-visible').value = 'true';
+    }
+    openModal('modal-cat-editor');
+  };
+
+  window.saveCategoryForm = async function () {
+    const id = document.getElementById('cat-edit-id').value;
+    const name = document.getElementById('cat-edit-name').value.trim();
+    const emoji = document.getElementById('cat-edit-emoji').value.trim() || '🍽️';
+    const order = Number(document.getElementById('cat-edit-order').value) || 1;
+    const visible = document.getElementById('cat-edit-visible').value === 'true';
+    if (!name) { showToast('Category name is required', 'error'); return; }
+    await API.pushMutation('saveCategory', { category: { id, name, emoji, order, visible } });
+    closeModal('modal-cat-editor');
+    showToast('Category saved & synced to Buyer & Sheet!', 'success');
+  };
+
+  window.deleteCategoryAction = async function (catId) {
+    const st = API.getState();
+    const hasItems = st.items.some(i => String(i.categoryId) === String(catId));
+    if (hasItems) {
+      const fallback = st.categories.find(c => String(c.id) !== String(catId));
+      if (!fallback) { showToast('Cannot delete the only category while items exist', 'error'); return; }
+      await API.pushMutation('reassignAndDeleteCategory', { sourceId: catId, targetId: fallback.id });
+      showToast(`Items moved to "${fallback.name}" & category deleted`, 'info');
+    } else {
+      await API.pushMutation('deleteCategory', { categoryId: catId });
+      showToast('Category deleted', 'info');
+    }
+  };
+
+  window.setReportDatePreset = function (preset) {
+    const fromEl = document.getElementById('rep-from-date');
+    const toEl = document.getElementById('rep-to-date');
+    const today = API.getLocalISODate(0);
+    if (preset === 'today') { fromEl.value = today; toEl.value = today; }
+    else if (preset === 'last7') { fromEl.value = API.getLocalISODate(-6); toEl.value = today; }
+    else { fromEl.value = ''; toEl.value = ''; }
+    renderReportsModule();
+  };
+
+  function getFilteredReportOrders() {
+    const fromDate = document.getElementById('rep-from-date').value;
+    const toDate = document.getElementById('rep-to-date').value;
+    const src = document.getElementById('rep-source-filter').value;
+    const status = document.getElementById('rep-status-filter').value;
+    const buyerQ = (document.getElementById('rep-buyer-search').value || '').trim().toLowerCase();
+
+    return API.getState().orders.filter(o => {
+      if (fromDate && o.date < fromDate) return false;
+      if (toDate && o.date > toDate) return false;
+      if (src !== 'All' && (o.source || 'Online') !== src) return false;
+      if (status !== 'All') {
+        if (status === 'Delivered' && o.status !== 'Delivered' && o.status !== 'Completed') return false;
+        else if (status === 'Pending' && !['Pending', 'Preparing', 'Ready', 'Out for Delivery'].includes(o.status)) return false;
+        else if (status !== 'Delivered' && status !== 'Pending' && o.status !== status) return false;
+      }
+      if (buyerQ) {
+        const hay = `${o.buyerName || ''} ${o.buyerPhone || ''} ${o.gstin || ''} ${o.businessName || ''}`.toLowerCase();
+        if (!hay.includes(buyerQ)) return false;
+      }
+      return true;
+    });
+  }
+
+  function renderReportsModule() {
+    const filtered = getFilteredReportOrders();
+    const valid = filtered.filter(o => o.status !== 'Cancelled' && o.status !== 'Returned');
+    const netRev = valid.reduce((s, o) => s + Number(o.totalAmount), 0);
+    const cancelledCount = filtered.filter(o => o.status === 'Cancelled').length;
+    const returnedCount = filtered.filter(o => o.status === 'Returned').length;
+
+    document.getElementById('reports-summary-strip').innerHTML = `
+      <div class="bg-white rounded-2xl border border-stone-200 p-3.5 shadow-sm">
+        <div class="text-[10px] font-bold uppercase text-stone-500">Filtered Orders</div>
+        <div class="text-xl font-mono font-extrabold text-stone-900 mt-0.5">${filtered.length}</div>
+      </div>
+      <div class="bg-white rounded-2xl border border-stone-200 p-3.5 shadow-sm">
+        <div class="text-[10px] font-bold uppercase text-stone-500">Net Revenue (Valid)</div>
+        <div class="text-xl font-mono font-extrabold text-emerald-700 mt-0.5">₹${netRev.toFixed(2)}</div>
+      </div>
+      <div class="bg-white rounded-2xl border border-stone-200 p-3.5 shadow-sm">
+        <div class="text-[10px] font-bold uppercase text-stone-500">Cancelled Orders</div>
+        <div class="text-xl font-mono font-extrabold text-rose-600 mt-0.5">${cancelledCount}</div>
+      </div>
+      <div class="bg-white rounded-2xl border border-stone-200 p-3.5 shadow-sm">
+        <div class="text-[10px] font-bold uppercase text-stone-500">Returned Orders</div>
+        <div class="text-xl font-mono font-extrabold text-amber-700 mt-0.5">${returnedCount}</div>
+      </div>
+    `;
+
+    const itemStats = {};
+    valid.forEach(o => {
+      (o.items || []).forEach(i => {
+        const key = i.name;
+        if (!itemStats[key]) itemStats[key] = { name: key, qty: 0, rev: 0 };
+        itemStats[key].qty += Number(i.qty || 0);
+        itemStats[key].rev += Number(i.price || 0) * Number(i.qty || 0);
+      });
+    });
+    const topItems = Object.values(itemStats).sort((a, b) => b.rev - a.rev).slice(0, 4);
+    document.getElementById('reports-top-items').innerHTML = topItems.length
+      ? topItems.map((it, i) => `
+          <div class="p-3 rounded-xl bg-amber-50/70 border border-amber-200/80">
+            <div class="text-[10px] font-extrabold uppercase text-amber-800">#${i + 1} Best Seller</div>
+            <div class="font-bold text-xs text-stone-900 truncate mt-0.5">${API.escapeHTML(it.name)}</div>
+            <div class="mt-1.5 flex items-center justify-between text-xs font-mono">
+              <span class="text-stone-600">${it.qty} sold</span>
+              <strong class="text-emerald-700">₹${it.rev.toFixed(0)}</strong>
+            </div>
+          </div>
+        `).join('')
+      : `<div class="sm:col-span-2 lg:col-span-4 text-xs text-stone-400">No item sales in selected filter.</div>`;
+
+    const buyerMap = {};
+    filtered.forEach(o => {
+      const key = o.buyerPhone || o.buyerName || 'Walk-in Guest';
+      if (!buyerMap[key]) buyerMap[key] = { label: o.buyerName || 'Walk-in Guest', phone: o.buyerPhone || '', count: 0, total: 0 };
+      buyerMap[key].count += 1;
+      if (o.status !== 'Cancelled' && o.status !== 'Returned') buyerMap[key].total += Number(o.totalAmount);
+    });
+
+    const buyerCards = Object.values(buyerMap).sort((a, b) => b.total - a.total).slice(0, 8);
+    document.getElementById('reports-buyer-cards').innerHTML = buyerCards.map(b => `
+      <button type="button" onclick="filterReportByBuyer('${API.escapeHTML(b.phone || b.label)}')"
+        class="text-left p-3 rounded-xl bg-stone-50 hover:bg-amber-50 border border-stone-200 transition">
+        <div class="font-bold text-xs text-stone-900 truncate">${API.escapeHTML(b.label)}</div>
+        ${b.phone ? `<div class="text-[10px] font-mono text-stone-500">${API.escapeHTML(b.phone)}</div>` : ''}
+        <div class="mt-1.5 flex items-center justify-between text-xs font-mono">
+          <span class="text-stone-600">${b.count} orders</span>
+          <strong class="text-emerald-700">₹${b.total.toFixed(0)}</strong>
+        </div>
+      </button>
+    `).join('');
+
+    const tbody = document.getElementById('reports-table-tbody');
+    if (!filtered.length) {
+      tbody.innerHTML = `<tr><td colspan="8" class="py-6 text-center text-stone-400">No orders found for selected report filters.</td></tr>`;
+      return;
+    }
+
+    tbody.innerHTML = filtered.map(o => `
+      <tr class="hover:bg-stone-50">
+        <td class="py-2.5 px-3 font-mono whitespace-nowrap">${API.escapeHTML(o.date)} <strong>#${o.token}</strong></td>
+        <td class="py-2.5 px-3 font-bold">${API.escapeHTML(o.source || 'Online')}</td>
+        <td class="py-2.5 px-3">
+          <div class="font-bold text-stone-800">${API.escapeHTML(o.buyerName || 'Guest')} ${o.accountType === 'B2B' ? `<span class="text-[10px] text-indigo-700">[B2B]</span>` : ''}</div>
+          <div class="text-[10px] text-stone-500">${API.escapeHTML(o.gstin || o.tableNo || o.address || o.mode)}</div>
+        </td>
+        <td class="py-2.5 px-3 max-w-xs truncate">${API.escapeHTML((o.items || []).map(i => `${i.qty}× ${i.name}`).join(', '))}</td>
+        <td class="py-2.5 px-3">${API.escapeHTML(o.paymentMethod)}</td>
+        <td class="py-2.5 px-3">${renderStatusBadge(o.status)}</td>
+        <td class="py-2.5 px-3 text-right font-mono font-bold">₹${Number(o.totalAmount).toFixed(2)}</td>
+        <td class="py-2.5 px-3 text-center">
+          <button onclick='openOrderPdfReceiptById("${o.id}")' class="px-2 py-1 rounded bg-stone-900 text-white text-[10px] font-bold">PDF</button>
+        </td>
+      </tr>
+    `).join('');
+  }
+
+  window.filterReportByBuyer = function (val) { document.getElementById('rep-buyer-search').value = val; renderReportsModule(); };
+
+  window.exportReportCSV = function () {
+    const rows = getFilteredReportOrders();
+    if (!rows.length) { showToast('No data to export', 'error'); return; }
+    const headers = ['Date', 'Time', 'Token', 'Source', 'Mode', 'Buyer', 'Phone', 'AccountType', 'GSTIN', 'Items', 'Payment', 'Status', 'Total'];
+    const esc = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const lines = [headers.join(',')].concat(rows.map(o => [
+      o.date, o.time, `#${o.token}`, o.source || 'Online', o.mode,
+      o.buyerName || 'Guest', o.buyerPhone || '', o.accountType || 'Public', o.gstin || '',
+      (o.items || []).map(i => `${i.qty}x ${i.name}`).join('; '),
+      o.paymentMethod, o.status, Number(o.totalAmount).toFixed(2)
+    ].map(esc).join(',')));
+
+    const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `chai_crumb_report_${API.getLocalISODate(0)}.csv`;
+    a.click();
+    showToast('Report CSV downloaded!', 'success');
+  };
+
+  window.switchSettingsSubTab = function (tab) {
+    settingsSubTab = tab;
+    ['admins', 'header', 'footer', 'ops'].forEach(t => {
+      document.getElementById(`settings-panel-${t}`).classList.toggle('hidden', t !== tab);
+      document.getElementById(`set-tab-${t}`).className = t === tab
+        ? 'px-3.5 py-2 rounded-xl text-xs font-extrabold bg-stone-900 text-white'
+        : 'px-3.5 py-2 rounded-xl text-xs font-bold bg-stone-100 text-stone-700 hover:bg-stone-200';
+    });
+    renderSettingsModule(true);
+  };
+
+  function renderSettingsModule(forcePopulateInputs = false) {
+    const st = API.getState();
+
+    document.getElementById('settings-admins-list').innerHTML = (st.admins || []).map(a => {
+      const safeId = API.escapeHTML(String(a.id).trim());
+      return `
+        <div class="p-4 rounded-2xl border border-stone-200 bg-stone-50 flex flex-col justify-between gap-3">
+          <div class="flex items-start justify-between">
+            <div>
+              <h4 class="font-extrabold text-sm text-stone-900">${API.escapeHTML(a.name)}</h4>
+              <div class="text-xs font-semibold text-amber-800">${API.escapeHTML(a.role)}</div>
+              <div class="text-xs font-mono text-stone-500 mt-1">Passcode: <strong>${API.escapeHTML(a.pin)}</strong></div>
+            </div>
+            <span class="px-2 py-0.5 rounded text-[10px] font-bold ${a.active ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'}">${a.active ? 'Active' : 'Disabled'}</span>
+          </div>
+          <div class="flex justify-end gap-2 pt-2 border-t border-stone-200/70">
+            <button type="button" onclick="openAdminAccountModal('${safeId}')" class="px-3 py-1.5 rounded-lg bg-white hover:bg-amber-50 border border-stone-300 text-xs font-bold transition">✏️ Edit</button>
+            ${st.admins.length > 1 ? `<button type="button" onclick="deleteAdminAccountAction('${safeId}')" class="px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold transition">🗑️</button>` : ''}
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    renderCouponsList();
+
+    const activeTag = document.activeElement ? document.activeElement.tagName : '';
+    if (!forcePopulateInputs && (activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT')) return;
+
+    const h = st.settings.header_cms || {};
+    document.getElementById('cms-cafe-name').value = h.cafeName || 'Chai & Crumb';
+    document.getElementById('cms-cafe-tagline').value = h.tagline || '';
+    document.getElementById('cms-logo-url').value = h.logoUrl || '';
+    previewCmsLogo();
+
+    if (forcePopulateInputs || (!draftBanners.length && Array.isArray(h.banners))) {
+      draftBanners = JSON.parse(JSON.stringify(h.banners || []));
+    }
+    renderDraftBanners();
+
+    const f = st.settings.footer_cms || {};
+    document.getElementById('cms-footer-location').value = f.locationText || '';
+    document.getElementById('cms-footer-map').value = f.mapLink || '';
+    document.getElementById('cms-footer-phone').value = f.phone || '';
+    document.getElementById('cms-footer-whatsapp').value = f.whatsapp || '';
+    document.getElementById('cms-footer-email').value = f.email || '';
+    document.getElementById('cms-footer-hours').value = f.hours || '';
+    document.getElementById('cms-policy-return').value = f.returnPolicy || '';
+    document.getElementById('cms-policy-terms').value = f.termsConditions || '';
+    document.getElementById('cms-policy-delivery').value = f.deliveryPolicy || '';
+
+    const n = st.settings.pinned_notice || {};
+    document.getElementById('ops-notice-active').checked = Boolean(n.active);
+    document.getElementById('ops-notice-tone').value = n.tone || 'Info';
+    document.getElementById('ops-notice-text').value = n.text || '';
+
+    const u = st.settings.upi_config || {};
+    document.getElementById('ops-upi-id').value = u.upiId || '';
+    document.getElementById('ops-upi-name').value = u.payeeName || '';
+  }
+
+  function renderCouponsList() {
+    const coupons = API.getState().settings.coupons || [];
+    const el = document.getElementById('settings-coupons-list');
+    if (!el) return;
+    el.innerHTML = coupons.map((c, idx) => `
+      <div class="flex items-center justify-between px-3 py-1.5 rounded-xl bg-stone-50 border border-stone-200 text-xs">
+        <span><strong class="font-mono text-amber-900">${API.escapeHTML(c.code)}</strong> — ${c.type === 'percent' ? `${c.value}% OFF` : `₹${c.value} OFF`}</span>
+        <button type="button" onclick="removeCouponCode(${idx})" class="text-rose-600 font-bold text-[11px]">Remove</button>
+      </div>
+    `).join('');
+  }
+
+  window.addCouponCode = async function () {
+    const code = document.getElementById('new-coupon-code').value.trim().toUpperCase();
+    const type = document.getElementById('new-coupon-type').value;
+    const value = Number(document.getElementById('new-coupon-val').value);
+    if (!code || !value || value <= 0) { showToast('Enter valid coupon code & discount value', 'error'); return; }
+    const coupons = [...(API.getState().settings.coupons || [])].filter(c => c.code !== code);
+    coupons.push({ code, type, value, active: true });
+    await API.pushMutation('saveSetting', { key: 'coupons', value: coupons });
+    document.getElementById('new-coupon-code').value = '';
+    document.getElementById('new-coupon-val').value = '';
+    renderCouponsList();
+    showToast(`Coupon ${code} saved!`, 'success');
+  };
+
+  window.removeCouponCode = async function (idx) {
+    const coupons = [...(API.getState().settings.coupons || [])];
+    coupons.splice(idx, 1);
+    await API.pushMutation('saveSetting', { key: 'coupons', value: coupons });
+    renderCouponsList();
+    showToast('Coupon removed', 'info');
+  };
+
+  window.openAdminAccountModal = function (admId = null) {
+    if (admId) {
+      const adm = API.getState().admins.find(a => String(a.id).trim() === String(admId).trim());
+      if (!adm) { showToast('Admin record not found', 'error'); return; }
+      document.getElementById('adm-modal-heading').textContent = 'Edit Admin / Staff';
+      document.getElementById('adm-edit-id').value = String(adm.id).trim();
+      document.getElementById('adm-edit-name').value = adm.name || '';
+      document.getElementById('adm-edit-role').value = adm.role || 'Cashier';
+      document.getElementById('adm-edit-pin').value = String(adm.pin || '').trim();
+      document.getElementById('adm-edit-active').value = String(adm.active !== false);
+    } else {
+      document.getElementById('adm-modal-heading').textContent = 'Add Admin / Staff';
+      document.getElementById('adm-edit-id').value = '';
+      document.getElementById('adm-edit-name').value = '';
+      document.getElementById('adm-edit-role').value = 'Cashier';
+      document.getElementById('adm-edit-pin').value = '';
+      document.getElementById('adm-edit-active').value = 'true';
+    }
+    openModal('modal-admin-account');
+  };
+
+  window.saveAdminAccountForm = async function () {
+    const id = document.getElementById('adm-edit-id').value.trim();
+    const name = document.getElementById('adm-edit-name').value.trim();
+    const role = document.getElementById('adm-edit-role').value;
+    const pin = document.getElementById('adm-edit-pin').value.trim();
+    const active = document.getElementById('adm-edit-active').value === 'true';
+
+    if (!name || !/^\d{4}$/.test(pin)) {
+      showToast('Enter admin name and a 4-digit numeric passcode', 'error');
+      return;
+    }
+
+    const saved = await API.pushMutation('saveAdmin', { admin: { id, name, role, pin, active } });
+    const curSession = getActiveAdmin();
+    if (curSession && saved && saved.result && String(curSession.id) === String(saved.result.id)) {
+      sessionStorage.setItem(K.ACTIVE_ADMIN_SESSION, JSON.stringify(saved.result));
+      applyAdminRolePermissions(saved.result);
+    }
+
+    closeModal('modal-admin-account');
+    renderSettingsModule(true);
+    showToast('Admin account saved & synced!', 'success');
+  };
+
+  window.deleteAdminAccountAction = async function (adminId) {
+    await API.pushMutation('deleteAdmin', { adminId });
+    renderSettingsModule(true);
+    showToast('Admin account removed', 'info');
+  };
+
+  window.previewCmsLogo = function () {
+    const url = API.normalizeGPhotoUrl(document.getElementById('cms-logo-url').value.trim());
+    document.getElementById('cms-logo-preview').innerHTML = url ? renderMediaThumb(url) : '☕';
+  };
+
+  function renderDraftBanners() {
+    document.getElementById('cms-banners-list').innerHTML = draftBanners.map((b, idx) => `
+      <div class="p-3.5 rounded-2xl border border-stone-200 bg-stone-50 grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
+        <div class="md:col-span-3 h-20 rounded-xl bg-amber-100 overflow-hidden flex items-center justify-center text-xs text-stone-500">
+          ${b.imageUrl ? `<img referrerpolicy="no-referrer" src="${API.escapeHTML(API.normalizeGPhotoUrl(b.imageUrl))}" class="img-fit-banner" onerror="this.outerHTML='Banner Preview'" />` : '16:5 Banner Slot'}
+        </div>
+        <div class="md:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <input type="text" value="${API.escapeHTML(b.title)}" onchange="updateDraftBanner(${idx}, 'title', this.value)" placeholder="Slide Headline" class="px-2.5 py-1.5 rounded-lg border border-stone-300 text-xs font-bold bg-white" />
+          <input type="text" value="${API.escapeHTML(b.subtitle || '')}" onchange="updateDraftBanner(${idx}, 'subtitle', this.value)" placeholder="Subtitle" class="px-2.5 py-1.5 rounded-lg border border-stone-300 text-xs bg-white" />
+          <input type="text" value="${API.escapeHTML(b.imageUrl || '')}" onchange="updateDraftBanner(${idx}, 'imageUrl', this.value)" placeholder="GPhoto / Drive Image URL" class="sm:col-span-2 px-2.5 py-1.5 rounded-lg border border-stone-300 text-xs bg-white" />
+        </div>
+        <div class="md:col-span-2 flex md:flex-col items-center justify-end gap-2">
+          <label class="inline-flex items-center gap-1 text-xs font-bold">
+            <input type="checkbox" ${b.active !== false ? 'checked' : ''} onchange="updateDraftBanner(${idx}, 'active', this.checked)" />
+            <span>Active</span>
+          </label>
+          <button type="button" onclick="removeDraftBanner(${idx})" class="px-2.5 py-1 rounded-lg bg-rose-100 text-rose-700 text-xs font-bold">Remove</button>
+        </div>
+      </div>
+    `).join('');
+  }
+
+  window.addBannerSlideRow = function () { draftBanners.push({ id: 'bnr-' + Date.now(), title: 'New Special Offer', subtitle: '', imageUrl: '', active: true }); renderDraftBanners(); };
+  window.updateDraftBanner = function (idx, field, val) {
+    if (!draftBanners[idx]) return;
+    draftBanners[idx][field] = field === 'imageUrl' ? API.normalizeGPhotoUrl(val) : val;
+    renderDraftBanners();
+  };
+  window.removeDraftBanner = function (idx) { draftBanners.splice(idx, 1); renderDraftBanners(); };
+
+  window.saveHeaderCmsSettings = async function () {
+    const header_cms = {
+      cafeName: document.getElementById('cms-cafe-name').value.trim() || 'Chai & Crumb',
+      tagline: document.getElementById('cms-cafe-tagline').value.trim(),
+      logoUrl: API.normalizeGPhotoUrl(document.getElementById('cms-logo-url').value.trim()),
+      banners: draftBanners
+    };
+    await API.pushMutation('saveSetting', { key: 'header_cms', value: header_cms });
+    showToast('Header & Banner slides synced to Buyer Portal!', 'success');
+  };
+
+  window.saveFooterCmsSettings = async function () {
+    const footer_cms = {
+      locationText: document.getElementById('cms-footer-location').value.trim(),
+      mapLink: document.getElementById('cms-footer-map').value.trim(),
+      phone: document.getElementById('cms-footer-phone').value.trim(),
+      whatsapp: document.getElementById('cms-footer-whatsapp').value.trim(),
+      email: document.getElementById('cms-footer-email').value.trim(),
+      hours: document.getElementById('cms-footer-hours').value.trim(),
+      returnPolicy: document.getElementById('cms-policy-return').value.trim(),
+      termsConditions: document.getElementById('cms-policy-terms').value.trim(),
+      deliveryPolicy: document.getElementById('cms-policy-delivery').value.trim()
+    };
+    await API.pushMutation('saveSetting', { key: 'footer_cms', value: footer_cms });
+    showToast('Footer & Policies synced to Buyer Portal!', 'success');
+  };
+
+  window.saveOpsNotice = async function () {
+    const pinned_notice = {
+      active: document.getElementById('ops-notice-active').checked,
+      tone: document.getElementById('ops-notice-tone').value,
+      text: document.getElementById('ops-notice-text').value.trim()
+    };
+    await API.pushMutation('saveSetting', { key: 'pinned_notice', value: pinned_notice });
+    showToast('Pinned notice synced!', 'success');
+  };
+
+  window.saveOpsUpi = async function () {
+    const upi_config = {
+      upiId: document.getElementById('ops-upi-id').value.trim(),
+      payeeName: document.getElementById('ops-upi-name').value.trim()
+    };
+    await API.pushMutation('saveSetting', { key: 'upi_config', value: upi_config });
+    showToast('UPI QR config saved!', 'success');
+  };
+
+  window.resetDailyTokenCounter = async function () {
+    await API.pushMutation('resetDailyToken', {});
+    showToast('Next token counter reset to #101', 'success');
+  };
+
+  function renderMediaThumb(iconOrUrl) {
+    const norm = API.normalizeGPhotoUrl(iconOrUrl);
+    if (API.isImageUrl(norm)) return `<img referrerpolicy="no-referrer" loading="lazy" src="${API.escapeHTML(norm)}" alt="" class="img-fit-square" onerror="this.outerHTML='🍽️'" />`;
+    return API.escapeHTML(iconOrUrl || '🍽️');
+  }
+
+  function renderStatusBadge(status) {
+    const map = {
+      'Pending': 'bg-amber-100 text-amber-800',
+      'Preparing': 'bg-sky-100 text-sky-800',
+      'Ready': 'bg-emerald-100 text-emerald-800',
+      'Out for Delivery': 'bg-purple-100 text-purple-800',
+      'Delivered': 'bg-emerald-200 text-emerald-900',
+      'Completed': 'bg-stone-200 text-stone-800',
+      'Cancelled': 'bg-rose-100 text-rose-700',
+      'Returned': 'bg-orange-100 text-orange-800'
+    };
+    return `<span class="px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase ${map[status] || 'bg-stone-100 text-stone-700'}">${API.escapeHTML(status)}</span>`;
+  }
+
+  window.openModal = function (id) { document.getElementById(id).classList.remove('hidden'); };
+  window.closeModal = function (id) { document.getElementById(id).classList.add('hidden'); };
+
+  function showToast(msg, type = 'info') {
+    const container = document.getElementById('toast-container');
+    const el = document.createElement('div');
+    const cls = type === 'success' ? 'bg-stone-900 text-white border-emerald-500/50' :
+                type === 'error' ? 'bg-rose-700 text-white border-rose-400' :
+                'bg-stone-800 text-white border-stone-600';
+    el.className = `pointer-events-auto rounded-2xl border px-4 py-3 shadow-xl text-xs font-bold ${cls}`;
+    el.textContent = msg;
+    container.appendChild(el);
+    setTimeout(() => { if (el.parentNode) el.remove(); }, 3200);
+  }
+
+
+  window.createNativeSheetFormulaTabs = async function () {
+    const res = await API.pushMutation('setupFormulaTabs', {});
+    if (res && res.ok) showToast('📊 ProfitLoss_Live & B2B_GST_Register tabs updated in Google Sheet!', 'success');
+    else showToast('Updated locally; configure GAS URL to build Sheet formula tabs', 'info');
+  };
+
+  function renderInventoryModule() {
+    const st = API.getState();
+    const invList = st.inventory || [];
+    const supList = st.suppliers || [];
+
+    document.getElementById('inventory-items-list').innerHTML = invList.map(item => {
+      const isLow = Number(item.currentStock) <= Number(item.minStock);
+      return `
+        <div class="p-3.5 rounded-2xl border ${isLow ? 'bg-rose-50 border-rose-300' : 'bg-stone-50 border-stone-200'} space-y-2">
+          <div class="flex items-start justify-between gap-2">
+            <div>
+              <div class="font-bold text-xs text-stone-900">${API.escapeHTML(item.name)}</div>
+              <div class="text-[10px] text-stone-500">Min Alert: ${item.minStock} ${API.escapeHTML(item.unit)} • ₹${item.unitCost}/${API.escapeHTML(item.unit)}</div>
+            </div>
+            <span class="px-2 py-0.5 rounded text-[10px] font-extrabold ${isLow ? 'bg-rose-600 text-white' : 'bg-emerald-100 text-emerald-800'}">
+              ${isLow ? '⚠️ LOW' : 'OK'}
+            </span>
+          </div>
+          <div class="flex items-center justify-between pt-1 border-t border-stone-200/70">
+            <span class="font-mono font-extrabold text-sm">${item.currentStock} ${API.escapeHTML(item.unit)}</span>
+            <div class="flex gap-1">
+              <button type="button" onclick="adjustStockAction('${item.id}', -1)" class="px-2.5 py-1 rounded-lg bg-white border border-stone-300 font-bold text-xs">−1</button>
+              <button type="button" onclick="adjustStockAction('${item.id}', 1)" class="px-2.5 py-1 rounded-lg bg-amber-600 text-white font-bold text-xs">+1</button>
+              <button type="button" onclick="adjustStockAction('${item.id}', 5)" class="px-2.5 py-1 rounded-lg bg-stone-900 text-white font-bold text-xs">+5</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    document.getElementById('suppliers-cards-list').innerHTML = supList.map(s => `
+      <div class="p-3 rounded-xl bg-stone-50 border border-stone-200 flex items-center justify-between text-xs">
+        <div>
+          <div class="font-bold text-stone-900">${API.escapeHTML(s.name)}</div>
+          <div class="text-[10px] text-stone-500">${API.escapeHTML(s.category)} ${s.phone ? `• ${API.escapeHTML(s.phone)}` : ''}</div>
+        </div>
+        <div class="text-right font-mono">
+          <div class="text-[10px] text-stone-400">Due (Liability)</div>
+          <strong class="${Number(s.balanceDue) > 0 ? 'text-rose-700' : 'text-emerald-700'}">₹${Number(s.balanceDue || 0).toFixed(2)}</strong>
+        </div>
+      </div>
+    `).join('');
+
+    const supSel = document.getElementById('sup-tx-supplier');
+    const prevSup = supSel.value;
+    supSel.innerHTML = supList.map(s => `<option value="${API.escapeHTML(s.id)}">${API.escapeHTML(s.name)} (Due: ₹${Number(s.balanceDue || 0).toFixed(0)})</option>`).join('');
+    if (prevSup && supList.some(s => String(s.id) === String(prevSup))) supSel.value = prevSup;
+  }
+
+  window.adjustStockAction = async function (itemId, delta) {
+    await API.pushMutation('adjustInventoryStock', { itemId, delta });
+    renderInventoryModule();
+  };
+
+  window.saveNewInventoryItem = async function () {
+    const name = document.getElementById('inv-new-name').value.trim();
+    const unit = document.getElementById('inv-new-unit').value.trim() || 'Kg';
+    const unitCost = Number(document.getElementById('inv-new-cost').value) || 0;
+    const currentStock = Number(document.getElementById('inv-new-cur').value) || 0;
+    const minStock = Number(document.getElementById('inv-new-min').value) || 0;
+    if (!name) { showToast('Enter raw material name', 'error'); return; }
+    await API.pushMutation('saveInventoryItem', { item: { name, unit, unitCost, currentStock, minStock } });
+    closeModal('modal-add-inventory');
+    renderInventoryModule();
+    showToast('Raw material added & synced!', 'success');
+  };
+
+  window.saveNewSupplier = async function () {
+    const name = document.getElementById('sup-new-name').value.trim();
+    const phone = document.getElementById('sup-new-phone').value.trim();
+    const category = document.getElementById('sup-new-cat').value.trim() || 'General';
+    if (!name) { showToast('Enter supplier name', 'error'); return; }
+    await API.pushMutation('saveSupplier', { supplier: { name, phone, category, balanceDue: 0 } });
+    closeModal('modal-add-supplier');
+    renderInventoryModule();
+    showToast('Supplier added!', 'success');
+  };
+
+  window.submitSupplierTransaction = async function () {
+    const supplierId = document.getElementById('sup-tx-supplier').value;
+    const sup = (API.getState().suppliers || []).find(s => String(s.id) === String(supplierId));
+    const txType = document.getElementById('sup-tx-type').value;
+    const amount = Number(document.getElementById('sup-tx-amount').value);
+    const paymentMode = document.getElementById('sup-tx-mode').value;
+    const notes = document.getElementById('sup-tx-notes').value.trim();
+    const admin = getActiveAdmin();
+    if (!sup || !amount || amount <= 0) { showToast('Enter valid vendor and amount', 'error'); return; }
+
+    await API.pushMutation('recordSupplierTransaction', {
+      supplierId: sup.id,
+      supplierName: sup.name,
+      txType,
+      amount,
+      paymentMode,
+      notes,
+      date: API.getLocalISODate(0),
+      createdBy: admin ? admin.name : 'Owner'
+    });
+    document.getElementById('sup-tx-amount').value = '';
+    document.getElementById('sup-tx-notes').value = '';
+    renderInventoryModule();
+    showToast('Vendor transaction & Accounting entry synced!', 'success');
+  };
+
+  function getDayCashMetrics(dateStr) {
+    const st = API.getState();
+    const cashSales = (st.orders || [])
+      .filter(o => o.date === dateStr && o.paymentMethod === 'Cash' && o.status !== 'Cancelled' && o.status !== 'Returned')
+      .reduce((s, o) => s + Number(o.totalAmount || 0), 0);
+    const cashExpenses = (st.accountingEntries || [])
+      .filter(e => e.date === dateStr && e.accountType === 'Expense' && e.entrySide === 'Dr' && e.paymentMode === 'Cash')
+      .reduce((s, e) => s + Number(e.amount || 0), 0);
+    return { cashSales, cashExpenses };
+  }
+
+  window.recalcCashClosingPreview = function () {
+    const dateStr = document.getElementById('cls-date').value || API.getLocalISODate(0);
+    const opening = Number(document.getElementById('cls-opening').value || 0);
+    const actual = Number(document.getElementById('cls-actual').value || 0);
+    const { cashSales, cashExpenses } = getDayCashMetrics(dateStr);
+    const expected = opening + cashSales - cashExpenses;
+    const diff = actual - expected;
+
+    document.getElementById('cls-live-breakdown').innerHTML = `
+      <div class="flex justify-between"><span>+ Cash Sales (${dateStr}):</span><strong class="text-emerald-700">₹${cashSales.toFixed(2)}</strong></div>
+      <div class="flex justify-between"><span>− Cash Expenses (${dateStr}):</span><strong class="text-rose-700">₹${cashExpenses.toFixed(2)}</strong></div>
+      <div class="flex justify-between pt-1 border-t border-stone-300"><span>= Expected Drawer Cash:</span><strong>₹${expected.toFixed(2)}</strong></div>
+      <div class="flex justify-between"><span>Difference (Actual − Expected):</span><strong class="${diff === 0 ? 'text-emerald-700' : (diff > 0 ? 'text-sky-700' : 'text-rose-700')}">${diff >= 0 ? '+' : ''}₹${diff.toFixed(2)}</strong></div>
+    `;
+  };
+
+  function renderCashClosingModule() {
+    const dateEl = document.getElementById('cls-date');
+    if (dateEl && !dateEl.value) dateEl.value = API.getLocalISODate(0);
+    recalcCashClosingPreview();
+
+    const st = API.getState();
+    const emailInp = document.getElementById('eod-report-email');
+    if (emailInp && document.activeElement !== emailInp) {
+      emailInp.value = st.settings.report_email?.email || st.settings.footer_cms?.email || '';
+    }
+
+    const closings = st.cashClosings || [];
+    document.getElementById('cash-closings-list').innerHTML = closings.length
+      ? closings.map(c => `
+          <div class="p-3 rounded-xl bg-stone-50 border border-stone-200 flex items-center justify-between text-xs">
+            <div>
+              <div class="font-bold text-stone-900">${API.escapeHTML(c.date)} • ${API.escapeHTML(c.shift)}</div>
+              <div class="text-[11px] text-stone-500">Expected: ₹${Number(c.expectedCash).toFixed(0)} | Actual: ₹${Number(c.actualCash).toFixed(0)} ${c.notes ? `• ${API.escapeHTML(c.notes)}` : ''}</div>
+            </div>
+            <span class="px-2.5 py-1 rounded-lg font-mono font-extrabold ${c.status === 'Matched' ? 'bg-emerald-100 text-emerald-800' : (c.status === 'Excess' ? 'bg-sky-100 text-sky-800' : 'bg-rose-100 text-rose-700')}">
+              ${c.status} (${Number(c.difference) >= 0 ? '+' : ''}₹${Number(c.difference).toFixed(0)})
+            </span>
+          </div>
+        `).join('')
+      : `<div class="text-xs text-stone-400 text-center py-4">No daily cash closings logged yet.</div>`;
+  }
+
+  window.saveCashClosingForm = async function () {
+    const date = document.getElementById('cls-date').value || API.getLocalISODate(0);
+    const shift = document.getElementById('cls-shift').value;
+    const openingCash = Number(document.getElementById('cls-opening').value || 0);
+    const actualCash = Number(document.getElementById('cls-actual').value);
+    const notes = document.getElementById('cls-notes').value.trim();
+    if (isNaN(actualCash) || actualCash < 0) { showToast('Enter counted physical cash in drawer', 'error'); return; }
+
+    const { cashSales, cashExpenses } = getDayCashMetrics(date);
+    const admin = getActiveAdmin();
+    await API.pushMutation('saveDailyCashClosing', {
+      closing: { date, shift, openingCash, cashSales, cashExpenses, actualCash, notes, closedBy: admin ? admin.name : 'Owner' }
+    });
+    document.getElementById('cls-actual').value = '';
+    document.getElementById('cls-notes').value = '';
+    renderCashClosingModule();
+    showToast('Daily Cash Closing saved to Google Sheet!', 'success');
+  };
+
+  window.saveReportEmailSetting = async function () {
+    const email = document.getElementById('eod-report-email').value.trim();
+    await API.pushMutation('saveSetting', { key: 'report_email', value: { email, enabled: Boolean(email) } });
+    showToast('Daily summary email saved!', 'success');
+  };
+
+  window.triggerDailySummaryEmailNow = async function () {
+    const res = await API.pushMutation('sendDailySummaryNow', {});
+    if (res && res.ok) showToast('📧 Daily summary email sent!', 'success');
+    else showToast('Email trigger queued (requires online GAS deployment)', 'info');
+  };
+
+  window.addEventListener('DOMContentLoaded', () => {
+    updateSoundButtonUI();
+    const activeAdmin = getActiveAdmin();
+    if (activeAdmin) {
+      document.getElementById('admin-lock-screen').classList.add('hidden');
+      applyAdminRolePermissions(activeAdmin);
+    }
+
+    API.startAutoSync({
+      role: 'syncAdmin',
+      intervalMs: CFG.ADMIN_SYNC_INTERVAL_MS,
+      onUpdate: (_state, meta) => {
+        if (meta && meta.hasNewPendingOrder) {
+          playOrderBell();
+          showToast('🔔 New Online Order arrived!', 'success');
+        }
+        renderAllModules();
+      },
+      onStatusChange: handleSyncStatusChange
+    });
+  });
+})();
