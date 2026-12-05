@@ -1,11 +1,11 @@
 /**
  * ============================================================================
- * js/config.js — CENTRAL CONFIGURATION FOR BUYER & ADMIN PORTALS (V5)
+ * js/config.js — CENTRAL CONFIGURATION FOR BUYER & ADMIN PORTALS (V6.3)
  * ============================================================================
  */
 window.POS_CONFIG = {
   // Deployed Google Apps Script Web App URL
-  DEFAULT_GAS_URL: 'https://script.google.com/macros/s/AKfycbweUq_BWn9wrAkePf6t2vMGmrR7WTbLgsfizu8OIoSEQvbL0IBPKH7XkP7eDW696e0/exec',
+  DEFAULT_GAS_URL: 'https://script.google.com/macros/s/AKfycbx0aj12zU9JTVbgIVPpLp19kMKWfp1sgE3J4oe5DyvBYZ1HLoInPYH3XhHfETrcXD4C/exec',
 
   // Optional direct Google Sheet URL for quick-open button
   DEFAULT_SHEET_URL: 'https://docs.google.com/spreadsheets/d/17qZTXGvpJeq73e_a0KMsFYdJyxcuyM6qcEt77CDBWLg/edit',
@@ -28,6 +28,9 @@ window.POS_CONFIG = {
     SETTINGS: 'cc_erp_settings_v6',
     LEDGERS: 'cc_erp_ledgers_v6',
     ACCOUNTING_ENTRIES: 'cc_erp_accounting_entries_v6',
+    INVENTORY: 'cc_erp_inventory_v6',
+    SUPPLIERS: 'cc_erp_suppliers_v6',
+    CASH_CLOSINGS: 'cc_erp_cash_closings_v6',
     ACTIVE_ADMIN_SESSION: 'cc_erp_active_admin_v6',
     AUTO_SYNC_ENABLED: 'cc_erp_autosync_on_v6',
     LAST_SYNC_TIME: 'cc_erp_last_sync_v6',

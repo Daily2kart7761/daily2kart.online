@@ -216,6 +216,11 @@
     }
   }
 
+  window.scrollAdminNav = function (delta) {
+    const nav = document.getElementById('admin-main-nav');
+    if (nav) nav.scrollBy({ left: delta, behavior: 'smooth' });
+  };
+
   window.switchAdminModule = function (mod) {
     currentModule = mod;
     const modules = ['dashboard', 'inhouse', 'orders', 'catalog', 'reports', 'settings', 'accounting', 'inventory', 'cashclosing'];
@@ -223,9 +228,10 @@
       document.getElementById(`module-${m}`).classList.toggle('hidden', m !== mod);
       const btn = document.getElementById(`nav-${m}`);
       if (!btn) return;
+      if (m === mod && btn.scrollIntoView) { try { btn.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' }); } catch (_) {} }
       btn.className = m === mod
-        ? 'admin-nav-tab px-3.5 py-2.5 text-xs sm:text-sm font-bold border-b-2 border-amber-400 text-amber-300 whitespace-nowrap flex items-center gap-1.5'
-        : 'admin-nav-tab px-3.5 py-2.5 text-xs sm:text-sm font-semibold border-b-2 border-transparent text-stone-300 hover:text-white whitespace-nowrap flex items-center gap-1.5';
+        ? 'admin-nav-tab px-2 xl:px-2.5 py-2.5 text-xs font-bold border-b-2 border-amber-400 text-amber-300 whitespace-nowrap flex items-center gap-1'
+        : 'admin-nav-tab px-2 xl:px-2.5 py-2.5 text-xs font-semibold border-b-2 border-transparent text-stone-300 hover:text-white whitespace-nowrap flex items-center gap-1';
     });
     renderAllModules();
   };
@@ -1387,7 +1393,7 @@
     document.getElementById('cms-banners-list').innerHTML = draftBanners.map((b, idx) => `
       <div class="p-3.5 rounded-2xl border border-stone-200 bg-stone-50 grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
         <div class="md:col-span-3 h-20 rounded-xl bg-amber-100 overflow-hidden flex items-center justify-center text-xs text-stone-500">
-          ${b.imageUrl ? `<img referrerpolicy="no-referrer" src="${API.escapeHTML(API.normalizeGPhotoUrl(b.imageUrl))}" class="img-fit-banner" onerror="this.outerHTML='Banner Preview'" />` : '16:5 Banner Slot'}
+          ${b.imageUrl ? `<img referrerpolicy="no-referrer" src="${API.escapeHTML(API.normalizeGPhotoUrl(b.imageUrl))}" class="img-fit-banner" onerror="this.outerHTML='Banner Preview'" />` : '1200×400 (3:1) Banner'}
         </div>
         <div class="md:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-2">
           <input type="text" value="${API.escapeHTML(b.title)}" onchange="updateDraftBanner(${idx}, 'title', this.value)" placeholder="Slide Headline" class="px-2.5 py-1.5 rounded-lg border border-stone-300 text-xs font-bold bg-white" />
@@ -1567,7 +1573,10 @@
     const currentStock = Number(document.getElementById('inv-new-cur').value) || 0;
     const minStock = Number(document.getElementById('inv-new-min').value) || 0;
     if (!name) { showToast('Enter raw material name', 'error'); return; }
-    await API.pushMutation('saveInventoryItem', { item: { name, unit, unitCost, currentStock, minStock } });
+    const id = 'INV-' + Date.now().toString().slice(-5);
+    await API.pushMutation('saveInventoryItem', { item: { id, name, unit, unitCost, currentStock, minStock } });
+    document.getElementById('inv-new-name').value = '';
+    document.getElementById('inv-new-cost').value = '';
     closeModal('modal-add-inventory');
     renderInventoryModule();
     showToast('Raw material added & synced!', 'success');
@@ -1578,10 +1587,14 @@
     const phone = document.getElementById('sup-new-phone').value.trim();
     const category = document.getElementById('sup-new-cat').value.trim() || 'General';
     if (!name) { showToast('Enter supplier name', 'error'); return; }
-    await API.pushMutation('saveSupplier', { supplier: { name, phone, category, balanceDue: 0 } });
+    const id = 'SUP-' + Date.now().toString().slice(-5);
+    await API.pushMutation('saveSupplier', { supplier: { id, name, phone, category, balanceDue: 0 } });
+    document.getElementById('sup-new-name').value = '';
+    document.getElementById('sup-new-phone').value = '';
+    document.getElementById('sup-new-cat').value = '';
     closeModal('modal-add-supplier');
     renderInventoryModule();
-    showToast('Supplier added!', 'success');
+    showToast('Supplier added & synced!', 'success');
   };
 
   window.submitSupplierTransaction = async function () {

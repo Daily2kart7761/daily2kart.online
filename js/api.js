@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/api.js — SHARED 3s PUSH/PULL AUTO-SYNC ENGINE & ACCOUNTING STORE (V6)
+ * js/api.js — SHARED 3s AUTO-SYNC ENGINE + ACCOUNTING + INVENTORY + CASHBOOK (V6.3)
  * ============================================================================
  */
 
@@ -93,22 +93,29 @@
           narration: 'Morning fresh milk & tea leaves purchase',
           createdBy: 'Main Owner',
           updatedAt: now
-        },
-        {
-          id: 'VCH-1002',
-          date: today,
-          voucherNo: 'JV-102',
-          ledgerId: 'LDG-4',
-          ledgerName: 'Counter & B2B Sales Income',
-          accountType: 'Income',
-          entrySide: 'Cr',
-          amount: 2450,
-          paymentMode: 'UPI',
-          narration: 'Daily counter & B2B catering settlement',
-          createdBy: 'Main Owner',
-          updatedAt: now
         }
       ]));
+    }
+
+    if (!localStorage.getItem(K.SUPPLIERS)) {
+      localStorage.setItem(K.SUPPLIERS, JSON.stringify([
+        { id: 'SUP-1', name: 'Nandini Fresh Dairy', phone: '9876500101', category: 'Milk & Dairy', balanceDue: 0, updatedAt: now },
+        { id: 'SUP-2', name: 'Assam Gold Tea Traders', phone: '9876500102', category: 'Tea & Spices', balanceDue: 0, updatedAt: now },
+        { id: 'SUP-3', name: 'Metro Eco Packaging', phone: '9876500103', category: 'Cups & Boxes', balanceDue: 0, updatedAt: now }
+      ]));
+    }
+
+    if (!localStorage.getItem(K.INVENTORY)) {
+      localStorage.setItem(K.INVENTORY, JSON.stringify([
+        { id: 'INV-1', name: 'Full Cream Milk', unit: 'Liters', currentStock: 18, minStock: 10, unitCost: 62, supplierId: 'SUP-1', supplierName: 'Nandini Fresh Dairy', updatedAt: now },
+        { id: 'INV-2', name: 'Assam CTC Tea Leaves', unit: 'Kg', currentStock: 6, minStock: 3, unitCost: 380, supplierId: 'SUP-2', supplierName: 'Assam Gold Tea Traders', updatedAt: now },
+        { id: 'INV-3', name: 'Kulhad / Paper Cups (150ml)', unit: 'Pcs', currentStock: 140, minStock: 200, unitCost: 1.5, supplierId: 'SUP-3', supplierName: 'Metro Eco Packaging', updatedAt: now },
+        { id: 'INV-4', name: 'Takeaway Food Boxes', unit: 'Pcs', currentStock: 85, minStock: 50, unitCost: 4.5, supplierId: 'SUP-3', supplierName: 'Metro Eco Packaging', updatedAt: now }
+      ]));
+    }
+
+    if (!localStorage.getItem(K.CASH_CLOSINGS)) {
+      localStorage.setItem(K.CASH_CLOSINGS, JSON.stringify([]));
     }
 
     if (!localStorage.getItem(K.SETTINGS)) {
@@ -117,6 +124,7 @@
         wait_settings: { estimate: '10–15 mins', highRush: false },
         pinned_notice: { active: true, text: 'Fresh batch of hot samosas & steamed momos ready now! UPI & Cash accepted.', tone: 'Info' },
         upi_config: { upiId: 'chaiandcrumb@upi', payeeName: 'Chai & Crumb Cafe' },
+        report_email: { email: '', enabled: false },
         coupons: [
           { code: 'WELCOME10', type: 'percent', value: 10, active: true },
           { code: 'CHAI20', type: 'flat', value: 20, active: true }
@@ -212,62 +220,70 @@
       admins: JSON.parse(localStorage.getItem(K.ADMINS) || '[]'),
       ledgers: JSON.parse(localStorage.getItem(K.LEDGERS) || '[]'),
       accountingEntries: JSON.parse(localStorage.getItem(K.ACCOUNTING_ENTRIES) || '[]'),
+      inventory: JSON.parse(localStorage.getItem(K.INVENTORY) || '[]'),
+      suppliers: JSON.parse(localStorage.getItem(K.SUPPLIERS) || '[]'),
+      cashClosings: JSON.parse(localStorage.getItem(K.CASH_CLOSINGS) || '[]'),
       settings: rawSettings
     };
   }
 
   function saveLocalState(partial) {
     if (Array.isArray(partial.categories)) {
-      const normCats = partial.categories.map(c => ({
-        ...c,
-        id: String(c.id).trim(),
-        order: Number(c.order) || 1,
-        visible: c.visible === true || String(c.visible).toLowerCase() === 'true'
-      }));
-      localStorage.setItem(K.CATEGORIES, JSON.stringify(normCats));
+      localStorage.setItem(K.CATEGORIES, JSON.stringify(partial.categories.map(c => ({
+        ...c, id: String(c.id).trim(), order: Number(c.order) || 1, visible: c.visible === true || String(c.visible).toLowerCase() === 'true'
+      }))));
     }
     if (Array.isArray(partial.items)) {
-      const normItems = partial.items.map(i => ({
-        ...i,
-        id: String(i.id).trim(),
-        categoryId: String(i.categoryId).trim(),
-        price: Number(i.price) || 0
-      }));
-      localStorage.setItem(K.ITEMS, JSON.stringify(normItems));
+      localStorage.setItem(K.ITEMS, JSON.stringify(partial.items.map(i => ({
+        ...i, id: String(i.id).trim(), categoryId: String(i.categoryId).trim(), price: Number(i.price) || 0
+      }))));
     }
     if (Array.isArray(partial.orders)) {
       localStorage.setItem(K.ORDERS, JSON.stringify(partial.orders));
     }
     if (Array.isArray(partial.admins) && partial.admins.length > 0) {
-      const normAdmins = partial.admins.map((a, idx) => ({
+      localStorage.setItem(K.ADMINS, JSON.stringify(partial.admins.map((a, idx) => ({
         id: String(a.id || a.id_admin || ('ADM-' + (idx + 1))).trim(),
         name: String(a.name || a.Name || 'Admin').trim(),
         role: String(a.role || a.Role || 'Owner').trim(),
         pin: String(a.pin || a.PIN || '').trim(),
         active: a.active === true || String(a.active).toLowerCase() === 'true',
         updatedAt: a.updatedAt || a.date || new Date().toISOString()
-      }));
-      localStorage.setItem(K.ADMINS, JSON.stringify(normAdmins));
+      }))));
     }
     if (Array.isArray(partial.ledgers)) {
-      const normLedgers = partial.ledgers.map(l => ({
-        ...l,
-        id: String(l.id).trim(),
-        name: String(l.name || '').trim(),
-        accountType: l.accountType || 'Expense',
-        openingBalance: Number(l.openingBalance) || 0
-      }));
-      localStorage.setItem(K.LEDGERS, JSON.stringify(normLedgers));
+      localStorage.setItem(K.LEDGERS, JSON.stringify(partial.ledgers.map(l => ({
+        ...l, id: String(l.id).trim(), name: String(l.name || '').trim(), accountType: l.accountType || 'Expense', openingBalance: Number(l.openingBalance) || 0
+      }))));
     }
     if (Array.isArray(partial.accountingEntries)) {
-      const normEntries = partial.accountingEntries.map(e => ({
-        ...e,
-        id: String(e.id).trim(),
-        ledgerId: String(e.ledgerId || '').trim(),
-        amount: Number(e.amount) || 0,
-        entrySide: e.entrySide === 'Cr' ? 'Cr' : 'Dr'
-      }));
-      localStorage.setItem(K.ACCOUNTING_ENTRIES, JSON.stringify(normEntries));
+      localStorage.setItem(K.ACCOUNTING_ENTRIES, JSON.stringify(partial.accountingEntries.map(e => ({
+        ...e, id: String(e.id).trim(), ledgerId: String(e.ledgerId || '').trim(), amount: Number(e.amount) || 0, entrySide: e.entrySide === 'Cr' ? 'Cr' : 'Dr'
+      }))));
+    }
+    if (Array.isArray(partial.inventory)) {
+      localStorage.setItem(K.INVENTORY, JSON.stringify(partial.inventory.map(inv => ({
+        ...inv,
+        id: String(inv.id).trim(),
+        name: String(inv.name || '').trim(),
+        unit: String(inv.unit || 'Kg').trim(),
+        currentStock: Number(inv.currentStock) || 0,
+        minStock: Number(inv.minStock) || 0,
+        unitCost: Number(inv.unitCost) || 0
+      }))));
+    }
+    if (Array.isArray(partial.suppliers)) {
+      localStorage.setItem(K.SUPPLIERS, JSON.stringify(partial.suppliers.map(sup => ({
+        ...sup,
+        id: String(sup.id).trim(),
+        name: String(sup.name || '').trim(),
+        phone: String(sup.phone || '').trim(),
+        category: String(sup.category || 'General').trim(),
+        balanceDue: Number(sup.balanceDue) || 0
+      }))));
+    }
+    if (Array.isArray(partial.cashClosings)) {
+      localStorage.setItem(K.CASH_CLOSINGS, JSON.stringify(partial.cashClosings));
     }
     if (partial.settings && typeof partial.settings === 'object' && Object.keys(partial.settings).length > 0) {
       const currentSettings = JSON.parse(localStorage.getItem(K.SETTINGS) || '{}');
@@ -276,13 +292,7 @@
   }
 
   function resetDemoData() {
-    localStorage.removeItem(K.CATEGORIES);
-    localStorage.removeItem(K.ITEMS);
-    localStorage.removeItem(K.ORDERS);
-    localStorage.removeItem(K.ADMINS);
-    localStorage.removeItem(K.LEDGERS);
-    localStorage.removeItem(K.ACCOUNTING_ENTRIES);
-    localStorage.removeItem(K.SETTINGS);
+    [K.CATEGORIES, K.ITEMS, K.ORDERS, K.ADMINS, K.LEDGERS, K.ACCOUNTING_ENTRIES, K.INVENTORY, K.SUPPLIERS, K.CASH_CLOSINGS, K.SETTINGS].forEach(k => localStorage.removeItem(k));
     ensureLocalDefaults();
     if (typeof onStateUpdatedCallback === 'function') {
       onStateUpdatedCallback(getState(), { source: 'reset' });
@@ -415,6 +425,30 @@
     }
   }
 
+  function applyLocalOrderSaleToAccounting(st, orderObj, now) {
+    if (orderObj.status !== 'Completed' && orderObj.status !== 'Delivered') return;
+    const amt = Number(orderObj.totalAmount || 0);
+    if (amt <= 0) return;
+    const autoId = 'VCH-SALE-' + String(orderObj.id).trim();
+    if (st.accountingEntries.some(e => String(e.id) === autoId)) return;
+
+    st.accountingEntries.unshift({
+      id: autoId,
+      date: orderObj.date || getLocalISODate(0),
+      voucherNo: 'SALE-#' + (orderObj.token || ''),
+      ledgerId: 'LDG-4',
+      ledgerName: 'Counter & B2B Sales Income',
+      accountType: 'Income',
+      entrySide: 'Cr',
+      amount: amt,
+      paymentMode: orderObj.paymentMethod || 'UPI',
+      narration: `Auto-posted ${orderObj.source || 'Online'} Order #${orderObj.token} (${orderObj.buyerName || 'Guest'})`,
+      createdBy: orderObj.processedBy || 'Auto-POS',
+      updatedAt: now
+    });
+    localStorage.setItem(K.ACCOUNTING_ENTRIES, JSON.stringify(st.accountingEntries));
+  }
+
   function applyOptimisticLocalMutation(action, payload) {
     const st = getState();
     const now = new Date().toISOString();
@@ -431,6 +465,7 @@
       st.orders.push(newOrder);
       localStorage.setItem(K.ORDERS, JSON.stringify(st.orders));
       localStorage.setItem(K.SETTINGS, JSON.stringify(st.settings));
+      applyLocalOrderSaleToAccounting(st, newOrder, now);
       return newOrder;
     }
 
@@ -442,6 +477,7 @@
         if (payload.processedBy) st.orders[idx].processedBy = payload.processedBy;
         st.orders[idx].updatedAt = now;
         localStorage.setItem(K.ORDERS, JSON.stringify(st.orders));
+        applyLocalOrderSaleToAccounting(st, st.orders[idx], now);
         return st.orders[idx];
       }
     }
@@ -591,6 +627,110 @@
       return { deleted: payload.entryId };
     }
 
+    if (action === 'saveInventoryItem') {
+      const inv = {
+        ...payload.item,
+        id: String(payload.item.id || ('INV-' + Date.now().toString().slice(-5))).trim(),
+        name: String(payload.item.name || '').trim(),
+        unit: String(payload.item.unit || 'Kg').trim(),
+        currentStock: Number(payload.item.currentStock) || 0,
+        minStock: Number(payload.item.minStock) || 0,
+        unitCost: Number(payload.item.unitCost) || 0,
+        updatedAt: now
+      };
+      const idx = st.inventory.findIndex(i => String(i.id) === inv.id);
+      if (idx !== -1) st.inventory[idx] = inv;
+      else st.inventory.push(inv);
+      localStorage.setItem(K.INVENTORY, JSON.stringify(st.inventory));
+      return inv;
+    }
+
+    if (action === 'adjustInventoryStock') {
+      const idx = st.inventory.findIndex(i => String(i.id) === String(payload.itemId));
+      if (idx !== -1) {
+        st.inventory[idx].currentStock = Math.max(0, Number(st.inventory[idx].currentStock || 0) + Number(payload.delta || 0));
+        st.inventory[idx].updatedAt = now;
+        localStorage.setItem(K.INVENTORY, JSON.stringify(st.inventory));
+        return st.inventory[idx];
+      }
+    }
+
+    if (action === 'deleteInventoryItem') {
+      st.inventory = st.inventory.filter(i => String(i.id) !== String(payload.itemId));
+      localStorage.setItem(K.INVENTORY, JSON.stringify(st.inventory));
+      return { deleted: payload.itemId };
+    }
+
+    if (action === 'saveSupplier') {
+      const sup = {
+        ...payload.supplier,
+        id: String(payload.supplier.id || ('SUP-' + Date.now().toString().slice(-5))).trim(),
+        name: String(payload.supplier.name || '').trim(),
+        phone: String(payload.supplier.phone || '').trim(),
+        category: String(payload.supplier.category || 'General').trim(),
+        balanceDue: Number(payload.supplier.balanceDue) || 0,
+        updatedAt: now
+      };
+      const idx = st.suppliers.findIndex(s => String(s.id) === sup.id);
+      if (idx !== -1) st.suppliers[idx] = sup;
+      else st.suppliers.push(sup);
+      localStorage.setItem(K.SUPPLIERS, JSON.stringify(st.suppliers));
+      return sup;
+    }
+
+    if (action === 'recordSupplierTransaction') {
+      const amt = Number(payload.amount || 0);
+      const idx = st.suppliers.findIndex(s => String(s.id) === String(payload.supplierId));
+      const supName = idx !== -1 ? st.suppliers[idx].name : (payload.supplierName || 'Vendor');
+      if (idx !== -1) {
+        const cur = Number(st.suppliers[idx].balanceDue || 0);
+        st.suppliers[idx].balanceDue = payload.txType === 'CreditPurchase' ? (cur + amt) : Math.max(0, cur - amt);
+        st.suppliers[idx].updatedAt = now;
+        localStorage.setItem(K.SUPPLIERS, JSON.stringify(st.suppliers));
+      }
+      st.accountingEntries.unshift({
+        id: 'VCH-SUP-' + Date.now().toString().slice(-6),
+        date: payload.date || getLocalISODate(0),
+        voucherNo: 'SUP-' + Date.now().toString().slice(-5),
+        ledgerId: payload.txType === 'CreditPurchase' ? 'LDG-7' : 'LDG-1',
+        ledgerName: payload.txType === 'CreditPurchase' ? 'Vendor Payables & Dues' : 'Milk, Tea & Raw Materials',
+        accountType: payload.txType === 'CreditPurchase' ? 'Liability' : 'Expense',
+        entrySide: payload.txType === 'CreditPurchase' ? 'Cr' : 'Dr',
+        amount: amt,
+        paymentMode: payload.txType === 'CreditPurchase' ? 'Credit' : (payload.paymentMode || 'Cash'),
+        narration: `${payload.txType === 'CreditPurchase' ? 'Credit Purchase from' : 'Paid Vendor'} ${supName}${payload.notes ? ' — ' + payload.notes : ''}`,
+        createdBy: payload.createdBy || 'Owner',
+        updatedAt: now
+      });
+      localStorage.setItem(K.ACCOUNTING_ENTRIES, JSON.stringify(st.accountingEntries));
+      return { ok: true };
+    }
+
+    if (action === 'saveDailyCashClosing') {
+      const c = payload.closing;
+      const expectedCash = Number((Number(c.openingCash || 0) + Number(c.cashSales || 0) - Number(c.cashExpenses || 0)).toFixed(2));
+      const actualCash = Number(c.actualCash || 0);
+      const difference = Number((actualCash - expectedCash).toFixed(2));
+      const row = {
+        id: 'CLS-' + Date.now().toString().slice(-6),
+        date: c.date || getLocalISODate(0),
+        shift: c.shift || 'Full Day',
+        openingCash: Number(c.openingCash || 0),
+        cashSales: Number(c.cashSales || 0),
+        cashExpenses: Number(c.cashExpenses || 0),
+        expectedCash,
+        actualCash,
+        difference,
+        status: difference === 0 ? 'Matched' : (difference > 0 ? 'Excess' : 'Short'),
+        closedBy: c.closedBy || 'Owner',
+        notes: c.notes || '',
+        updatedAt: now
+      };
+      st.cashClosings.unshift(row);
+      localStorage.setItem(K.CASH_CLOSINGS, JSON.stringify(st.cashClosings));
+      return row;
+    }
+
     return null;
   }
 
@@ -629,23 +769,20 @@
 
   function setAutoSyncEnabled(enabled, role = 'syncAll') {
     localStorage.setItem(K.AUTO_SYNC_ENABLED, enabled ? 'true' : 'false');
-    if (enabled) {
-      pullFromCloud(role);
-    } else {
-      emitSyncStatus('paused', 'Sync Paused');
-    }
+    if (enabled) pullFromCloud(role);
+    else emitSyncStatus('paused', 'Sync Paused');
   }
 
   function normalizeGPhotoUrl(url) {
     if (!url) return '';
     const clean = String(url).trim();
     const driveMatch = clean.match(/drive\.google\.com\/file\/d\/([a-zA-Z0-9_-]+)/);
-    if (driveMatch && driveMatch[1]) {
-      return `https://lh3.googleusercontent.com/d/${driveMatch[1]}=w1200`;
-    }
-    const driveOpenMatch = clean.match(/drive\.google\.com\/open\?id=([a-zA-Z0-9_-]+)/);
-    if (driveOpenMatch && driveOpenMatch[1]) {
-      return `https://lh3.googleusercontent.com/d/${driveOpenMatch[1]}=w1200`;
+    if (driveMatch && driveMatch[1]) return `https://lh3.googleusercontent.com/d/${driveMatch[1]}=w1200`;
+    const driveIdMatch = clean.match(/drive\.google\.com\/(?:open|uc)\?(?:.*&)?id=([a-zA-Z0-9_-]+)/);
+    if (driveIdMatch && driveIdMatch[1]) return `https://lh3.googleusercontent.com/d/${driveIdMatch[1]}=w1200`;
+    if (/lh3\.googleusercontent\.com\//i.test(clean)) {
+      if (/=w\d+/i.test(clean) || /=s\d+/i.test(clean)) return clean;
+      return clean.includes('=') ? `${clean}-w1200` : `${clean}=w1200`;
     }
     return clean;
   }

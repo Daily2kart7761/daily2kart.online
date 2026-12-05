@@ -108,20 +108,24 @@
       </div>
     </div>
 
-    <nav class="max-w-7xl mx-auto px-3 sm:px-6 flex items-center gap-1 overflow-x-auto no-scrollbar border-t border-white/10">
-      <button onclick="switchAdminModule('dashboard')" id="nav-dashboard" class="admin-nav-tab px-3.5 py-2.5 text-xs sm:text-sm font-bold border-b-2 border-amber-400 text-amber-300 whitespace-nowrap">📊 1. Dashboard</button>
-      <button onclick="switchAdminModule('inhouse')" id="nav-inhouse" class="admin-nav-tab px-3.5 py-2.5 text-xs sm:text-sm font-semibold border-b-2 border-transparent text-stone-300 hover:text-white whitespace-nowrap">🖥️ 2. Inhouse Sales POS</button>
-      <button onclick="switchAdminModule('orders')" id="nav-orders" class="admin-nav-tab px-3.5 py-2.5 text-xs sm:text-sm font-semibold border-b-2 border-transparent text-stone-300 hover:text-white whitespace-nowrap flex items-center gap-1.5">
-        <span>📋 3. All Orders</span>
+    <div class="max-w-7xl mx-auto px-2 sm:px-6 flex items-center gap-1 border-t border-white/10">
+      <button type="button" onclick="scrollAdminNav(-220)" title="Scroll Left" class="hidden md:flex w-7 h-8 rounded-lg bg-white/10 hover:bg-white/20 text-amber-200 items-center justify-center text-xs font-extrabold shrink-0">‹</button>
+      <nav id="admin-main-nav" class="admin-nav-scroll flex-1 flex items-center justify-between gap-0.5 overflow-x-auto">
+      <button onclick="switchAdminModule('dashboard')" id="nav-dashboard" class="admin-nav-tab px-2 xl:px-2.5 py-2.5 text-xs font-bold border-b-2 border-amber-400 text-amber-300 whitespace-nowrap">📊 1. Dashboard</button>
+      <button onclick="switchAdminModule('inhouse')" id="nav-inhouse" class="admin-nav-tab px-2 xl:px-2.5 py-2.5 text-xs font-semibold border-b-2 border-transparent text-stone-300 hover:text-white whitespace-nowrap">🖥️ 2. POS</button>
+      <button onclick="switchAdminModule('orders')" id="nav-orders" class="admin-nav-tab px-2 xl:px-2.5 py-2.5 text-xs font-semibold border-b-2 border-transparent text-stone-300 hover:text-white whitespace-nowrap flex items-center gap-1">
+        <span>📋 3. Orders</span>
         <span id="nav-pending-badge" class="hidden px-1.5 py-0.2 rounded-full bg-rose-500 text-white font-mono text-[10px] font-extrabold">0</span>
       </button>
-      <button onclick="switchAdminModule('catalog')" id="nav-catalog" class="admin-nav-tab px-3.5 py-2.5 text-xs sm:text-sm font-semibold border-b-2 border-transparent text-stone-300 hover:text-white whitespace-nowrap">🍽️ 4. Items &amp; Categories</button>
-      <button onclick="switchAdminModule('reports')" id="nav-reports" class="admin-nav-tab px-3.5 py-2.5 text-xs sm:text-sm font-semibold border-b-2 border-transparent text-stone-300 hover:text-white whitespace-nowrap">📈 5. Reports</button>
-      <button onclick="switchAdminModule('settings')" id="nav-settings" class="admin-nav-tab px-3.5 py-2.5 text-xs sm:text-sm font-semibold border-b-2 border-transparent text-stone-300 hover:text-white whitespace-nowrap">⚙️ 6. Settings &amp; CMS</button>
-      <button onclick="switchAdminModule('accounting')" id="nav-accounting" class="admin-nav-tab px-3.5 py-2.5 text-xs sm:text-sm font-semibold border-b-2 border-transparent text-stone-300 hover:text-white whitespace-nowrap">📒 7. Accounting Book</button>
-      <button onclick="switchAdminModule('inventory')" id="nav-inventory" class="admin-nav-tab px-3.5 py-2.5 text-xs sm:text-sm font-semibold border-b-2 border-transparent text-stone-300 hover:text-white whitespace-nowrap">📦 8. Inventory &amp; Vendors</button>
-      <button onclick="switchAdminModule('cashclosing')" id="nav-cashclosing" class="admin-nav-tab px-3.5 py-2.5 text-xs sm:text-sm font-semibold border-b-2 border-transparent text-stone-300 hover:text-white whitespace-nowrap">💰 9. Daily Cash Closing</button>
-    </nav>
+      <button onclick="switchAdminModule('catalog')" id="nav-catalog" class="admin-nav-tab px-2 xl:px-2.5 py-2.5 text-xs font-semibold border-b-2 border-transparent text-stone-300 hover:text-white whitespace-nowrap">🍽️ 4. Catalog</button>
+      <button onclick="switchAdminModule('reports')" id="nav-reports" class="admin-nav-tab px-2 xl:px-2.5 py-2.5 text-xs font-semibold border-b-2 border-transparent text-stone-300 hover:text-white whitespace-nowrap">📈 5. Reports</button>
+      <button onclick="switchAdminModule('settings')" id="nav-settings" class="admin-nav-tab px-2 xl:px-2.5 py-2.5 text-xs font-semibold border-b-2 border-transparent text-stone-300 hover:text-white whitespace-nowrap">⚙️ 6. Settings</button>
+      <button onclick="switchAdminModule('accounting')" id="nav-accounting" class="admin-nav-tab px-2 xl:px-2.5 py-2.5 text-xs font-semibold border-b-2 border-transparent text-stone-300 hover:text-white whitespace-nowrap">📒 7. Accounts</button>
+      <button onclick="switchAdminModule('inventory')" id="nav-inventory" class="admin-nav-tab px-2 xl:px-2.5 py-2.5 text-xs font-semibold border-b-2 border-transparent text-stone-300 hover:text-white whitespace-nowrap">📦 8. Inventory</button>
+      <button onclick="switchAdminModule('cashclosing')" id="nav-cashclosing" class="admin-nav-tab px-2 xl:px-2.5 py-2.5 text-xs font-semibold border-b-2 border-transparent text-stone-300 hover:text-white whitespace-nowrap">💰 9. Cash Closing</button>
+      </nav>
+      <button type="button" onclick="scrollAdminNav(220)" title="Scroll Right" class="hidden md:flex w-7 h-8 rounded-lg bg-white/10 hover:bg-white/20 text-amber-200 items-center justify-center text-xs font-extrabold shrink-0">›</button>
+    </div>
   </header>
 
   <main class="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 py-5 space-y-6">
