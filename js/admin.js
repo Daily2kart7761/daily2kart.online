@@ -236,7 +236,44 @@
     renderAllModules();
   };
 
+  function renderAdminHeaderBranding() {
+    const st = API.getState();
+    const ah = st.settings.admin_header_cms || {};
+    const title = ah.erpTitle || 'Chai & Crumb ERP';
+    const titleEl = document.getElementById('admin-header-title');
+    if (titleEl) titleEl.textContent = title;
+    document.title = `${title} — Admin & Counter POS`;
+
+    const logoBox = document.getElementById('admin-header-logo');
+    if (logoBox) {
+      const logoNorm = API.normalizeGPhotoUrl(ah.logoUrl);
+      if (API.isImageUrl(logoNorm)) {
+        logoBox.innerHTML = `<img referrerpolicy="no-referrer" src="${API.escapeHTML(logoNorm)}" alt="${API.escapeHTML(title)}" class="img-fit-square" onerror="this.outerHTML='☕'" />`;
+      } else {
+        logoBox.textContent = logoNorm || '☕';
+      }
+    }
+  }
+
+  window.previewAdminHeaderLogo = function () {
+    const raw = document.getElementById('cms-admin-logo-url').value.trim();
+    const titleVal = document.getElementById('cms-admin-title').value.trim() || 'Chai & Crumb ERP';
+    document.getElementById('cms-admin-logo-preview').innerHTML = raw ? renderMediaThumb(raw) : '☕';
+    const tp = document.getElementById('cms-admin-title-preview');
+    if (tp) tp.textContent = titleVal;
+  };
+
+  window.saveAdminHeaderCmsSettings = async function () {
+    const erpTitle = document.getElementById('cms-admin-title').value.trim() || 'Chai & Crumb ERP';
+    const rawLogo = document.getElementById('cms-admin-logo-url').value.trim();
+    const logoUrl = API.isImageUrl(rawLogo) ? API.normalizeGPhotoUrl(rawLogo) : rawLogo;
+    await API.pushMutation('saveSetting', { key: 'admin_header_cms', value: { erpTitle, logoUrl } });
+    renderAdminHeaderBranding();
+    showToast('✅ Admin Header Logo & Title synced to Sheet!', 'success');
+  };
+
   function renderAllModules() {
+    renderAdminHeaderBranding();
     const st = API.getState();
     const pendingCount = st.orders.filter(o => o.status === 'Pending').length;
     const badge = document.getElementById('nav-pending-badge');
@@ -905,7 +942,10 @@
     document.getElementById('catalog-items-grid').innerHTML = items.map(item => `
       <div class="bg-white rounded-2xl border border-stone-200 p-4 shadow-sm flex flex-col justify-between gap-3">
         <div class="flex items-start gap-3">
-          <div class="w-14 h-14 rounded-2xl bg-amber-50 border border-amber-200 flex items-center justify-center text-2xl overflow-hidden shrink-0">${renderMediaThumb(item.icon)}</div>
+          <div class="relative w-14 h-14 rounded-2xl bg-amber-50 border border-amber-200 flex items-center justify-center text-2xl overflow-hidden shrink-0">
+            ${renderMediaThumb(item.icon)}
+            ${API.parseItemPhotos(item.icon).length > 1 ? `<span class="absolute bottom-0.5 right-0.5 px-1 rounded bg-stone-900/85 text-white font-mono text-[9px] font-bold">${API.parseItemPhotos(item.icon).length}📷</span>` : ''}
+          </div>
           <div class="min-w-0 flex-1">
             <div class="flex items-center justify-between gap-1">
               <h4 class="font-bold text-sm text-stone-900 truncate">${API.escapeHTML(item.name)}</h4>
@@ -946,7 +986,10 @@
       document.getElementById('item-edit-price').value = item.price;
       document.getElementById('item-edit-tag').value = item.tag || 'Veg';
       document.getElementById('item-edit-stock').value = item.stock || 'in_stock';
-      document.getElementById('item-edit-icon').value = item.icon || '🍽️';
+      const photos = API.parseItemPhotos(item.icon);
+      document.getElementById('item-edit-icon-1').value = photos[0] || '🍽️';
+      document.getElementById('item-edit-icon-2').value = photos[1] || '';
+      document.getElementById('item-edit-icon-3').value = photos[2] || '';
       document.getElementById('item-edit-desc').value = item.desc || '';
     } else {
       document.getElementById('item-modal-heading').textContent = 'Add Menu Item';
@@ -955,7 +998,9 @@
       document.getElementById('item-edit-price').value = '';
       document.getElementById('item-edit-tag').value = 'Veg';
       document.getElementById('item-edit-stock').value = 'in_stock';
-      document.getElementById('item-edit-icon').value = '☕';
+      document.getElementById('item-edit-icon-1').value = '☕';
+      document.getElementById('item-edit-icon-2').value = '';
+      document.getElementById('item-edit-icon-3').value = '';
       document.getElementById('item-edit-desc').value = '';
     }
     updateItemPhotoPreview();
@@ -963,8 +1008,12 @@
   };
 
   window.updateItemPhotoPreview = function () {
-    const raw = document.getElementById('item-edit-icon').value.trim();
-    document.getElementById('item-photo-preview').innerHTML = renderMediaThumb(raw || '🍽️');
+    const p1 = document.getElementById('item-edit-icon-1').value.trim();
+    const p2 = document.getElementById('item-edit-icon-2').value.trim();
+    const p3 = document.getElementById('item-edit-icon-3').value.trim();
+    document.getElementById('item-photo-preview-1').innerHTML = renderMediaThumb(p1 || '🍽️');
+    document.getElementById('item-photo-preview-2').innerHTML = p2 ? renderMediaThumb(p2) : '2';
+    document.getElementById('item-photo-preview-3').innerHTML = p3 ? renderMediaThumb(p3) : '3';
   };
 
   window.saveItemForm = async function () {
@@ -974,7 +1023,12 @@
     const price = Number(document.getElementById('item-edit-price').value);
     const tag = document.getElementById('item-edit-tag').value;
     const stock = document.getElementById('item-edit-stock').value;
-    const icon = API.normalizeGPhotoUrl(document.getElementById('item-edit-icon').value.trim()) || '🍽️';
+    const rawList = [
+      document.getElementById('item-edit-icon-1').value.trim(),
+      document.getElementById('item-edit-icon-2').value.trim(),
+      document.getElementById('item-edit-icon-3').value.trim()
+    ].map(u => API.normalizeGPhotoUrl(u)).filter(Boolean);
+    const icon = rawList.length ? rawList.join(' | ') : '🍽️';
     const desc = document.getElementById('item-edit-desc').value.trim();
 
     if (!name || !categoryId || !price || price <= 0) {
@@ -1230,7 +1284,7 @@
 
   window.switchSettingsSubTab = function (tab) {
     settingsSubTab = tab;
-    ['admins', 'header', 'footer', 'ops'].forEach(t => {
+    ['admins', 'header', 'footer', 'ops', 'adminheader', 'pairings'].forEach(t => {
       document.getElementById(`settings-panel-${t}`).classList.toggle('hidden', t !== tab);
       document.getElementById(`set-tab-${t}`).className = t === tab
         ? 'px-3.5 py-2 rounded-xl text-xs font-extrabold bg-stone-900 text-white'
@@ -1263,6 +1317,7 @@
     }).join('');
 
     renderCouponsList();
+    renderSignaturePairingsAdmin();
 
     const activeTag = document.activeElement ? document.activeElement.tagName : '';
     if (!forcePopulateInputs && (activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT')) return;
@@ -1297,7 +1352,141 @@
     const u = st.settings.upi_config || {};
     document.getElementById('ops-upi-id').value = u.upiId || '';
     document.getElementById('ops-upi-name').value = u.payeeName || '';
+
+    const ah = st.settings.admin_header_cms || {};
+    const admTitleInp = document.getElementById('cms-admin-title');
+    const admLogoInp = document.getElementById('cms-admin-logo-url');
+    if (admTitleInp) admTitleInp.value = ah.erpTitle || 'Chai & Crumb ERP';
+    if (admLogoInp) admLogoInp.value = ah.logoUrl || '';
+    previewAdminHeaderLogo();
   }
+
+  function renderSignaturePairingsAdmin() {
+    const st = API.getState();
+    const items = st.items || [];
+    const itemMap = Object.fromEntries(items.map(i => [String(i.id), i]));
+    const pairings = Array.isArray(st.settings.signature_pairings) ? st.settings.signature_pairings : [];
+
+    const optsHtml = items.map(i => `<option value="${API.escapeHTML(String(i.id))}">${API.escapeHTML(i.name)} (₹${i.price})</option>`).join('');
+    ['pair-item-1', 'pair-item-2', 'pair-item-3'].forEach((selId, idx) => {
+      const el = document.getElementById(selId);
+      if (!el) return;
+      const prev = el.value;
+      el.innerHTML = (idx === 2 ? `<option value="">-- None (2-Item Combo) --</option>` : `<option value="">-- Select Item ${idx + 1} --</option>`) + optsHtml;
+      if (prev) el.value = prev;
+    });
+    updatePairingPricePreview();
+
+    const listEl = document.getElementById('settings-pairings-list');
+    if (!listEl) return;
+    if (!pairings.length) {
+      listEl.innerHTML = `<div class="md:col-span-2 p-6 rounded-2xl bg-stone-50 border border-stone-200 text-center text-xs text-stone-500">No signature pairings configured yet. Use the form above to add one!</div>`;
+      return;
+    }
+
+    listEl.innerHTML = pairings.map(p => {
+      const resolved = (p.itemIds || []).map(id => itemMap[String(id)]).filter(Boolean);
+      const regSum = resolved.reduce((s, it) => s + Number(it.price || 0), 0);
+      const finalPrice = (p.comboPrice && Number(p.comboPrice) > 0 && Number(p.comboPrice) < regSum) ? Number(p.comboPrice) : regSum;
+      const savings = Math.max(0, regSum - finalPrice);
+      const hasSoldOut = resolved.some(it => it.stock === 'sold_out');
+
+      return `
+        <div class="p-4 rounded-2xl border border-stone-200 bg-stone-50 flex flex-col justify-between gap-2.5">
+          <div class="space-y-1">
+            <div class="flex items-start justify-between gap-2">
+              <div class="font-extrabold text-sm text-stone-900">${API.escapeHTML(p.title)}</div>
+              <div class="flex items-center gap-1 shrink-0">
+                ${hasSoldOut ? `<span class="px-2 py-0.5 rounded bg-rose-100 text-rose-700 text-[10px] font-extrabold">Item Sold Out</span>` : ''}
+                <span class="px-2 py-0.5 rounded text-[10px] font-bold ${p.active !== false ? 'bg-emerald-100 text-emerald-700' : 'bg-stone-200 text-stone-600'}">${p.active !== false ? 'Active' : 'Hidden'}</span>
+              </div>
+            </div>
+            <div class="text-xs text-stone-600">${resolved.map(it => API.escapeHTML(it.name)).join(' + ') || 'Missing items'}</div>
+            <div class="text-xs font-mono pt-1">
+              <strong class="text-amber-800">Combo: ₹${finalPrice}</strong>
+              ${savings > 0 ? `<span class="text-stone-400 line-through ml-1">₹${regSum}</span> <span class="ml-1 px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-extrabold">Save ₹${savings}</span>` : ''}
+            </div>
+          </div>
+          <div class="flex justify-end gap-2 pt-2 border-t border-stone-200/70">
+            <button type="button" onclick="editSignaturePairing('${API.escapeHTML(String(p.id))}')" class="px-3 py-1 rounded-lg bg-white border border-stone-300 text-xs font-bold">✏️ Edit</button>
+            <button type="button" onclick="deleteSignaturePairing('${API.escapeHTML(String(p.id))}')" class="px-3 py-1 rounded-lg bg-rose-50 text-rose-700 text-xs font-bold">🗑️</button>
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  window.updatePairingPricePreview = function () {
+    const items = API.getState().items || [];
+    const ids = ['pair-item-1', 'pair-item-2', 'pair-item-3'].map(id => document.getElementById(id)?.value).filter(Boolean);
+    const regSum = ids.reduce((s, id) => {
+      const it = items.find(x => String(x.id) === String(id));
+      return s + (it ? Number(it.price || 0) : 0);
+    }, 0);
+    const customVal = Number(document.getElementById('pair-combo-price')?.value || 0);
+    const finalPrice = (customVal > 0 && customVal < regSum) ? customVal : regSum;
+    const savings = Math.max(0, regSum - finalPrice);
+    const box = document.getElementById('pair-price-preview');
+    if (box) box.textContent = `Regular: ₹${regSum} • Final: ₹${finalPrice}${savings > 0 ? ` (Save ₹${savings})` : ''}`;
+  };
+
+  window.resetPairingForm = function () {
+    document.getElementById('pair-edit-id').value = '';
+    document.getElementById('pair-title').value = '';
+    document.getElementById('pair-combo-price').value = '';
+    document.getElementById('pair-item-1').value = '';
+    document.getElementById('pair-item-2').value = '';
+    document.getElementById('pair-item-3').value = '';
+    document.getElementById('pair-active').checked = true;
+    updatePairingPricePreview();
+  };
+
+  window.editSignaturePairing = function (pairId) {
+    const pairings = API.getState().settings.signature_pairings || [];
+    const p = pairings.find(x => String(x.id) === String(pairId));
+    if (!p) return;
+    document.getElementById('pair-edit-id').value = p.id;
+    document.getElementById('pair-title').value = p.title || '';
+    document.getElementById('pair-combo-price').value = p.comboPrice || '';
+    document.getElementById('pair-item-1').value = (p.itemIds && p.itemIds[0]) || '';
+    document.getElementById('pair-item-2').value = (p.itemIds && p.itemIds[1]) || '';
+    document.getElementById('pair-item-3').value = (p.itemIds && p.itemIds[2]) || '';
+    document.getElementById('pair-active').checked = p.active !== false;
+    updatePairingPricePreview();
+  };
+
+  window.saveSignaturePairingForm = async function () {
+    const id = document.getElementById('pair-edit-id').value.trim() || ('pair-' + Date.now());
+    const title = document.getElementById('pair-title').value.trim();
+    const itemIds = ['pair-item-1', 'pair-item-2', 'pair-item-3']
+      .map(elId => document.getElementById(elId).value.trim())
+      .filter(Boolean);
+    const comboPrice = Number(document.getElementById('pair-combo-price').value) || 0;
+    const active = document.getElementById('pair-active').checked;
+
+    if (!title || itemIds.length < 2) {
+      showToast('Enter a Combo Title and select at least 2 menu items', 'error');
+      return;
+    }
+
+    const existing = [...(API.getState().settings.signature_pairings || [])];
+    const obj = { id, title, itemIds, comboPrice, active };
+    const idx = existing.findIndex(x => String(x.id) === String(id));
+    if (idx !== -1) existing[idx] = obj;
+    else existing.push(obj);
+
+    await API.pushMutation('saveSetting', { key: 'signature_pairings', value: existing });
+    resetPairingForm();
+    renderSignaturePairingsAdmin();
+    showToast('⚡ Signature Pairing saved & synced to Buyer Portal!', 'success');
+  };
+
+  window.deleteSignaturePairing = async function (pairId) {
+    const filtered = (API.getState().settings.signature_pairings || []).filter(x => String(x.id) !== String(pairId));
+    await API.pushMutation('saveSetting', { key: 'signature_pairings', value: filtered });
+    renderSignaturePairingsAdmin();
+    showToast('Signature Pairing removed', 'info');
+  };
 
   function renderCouponsList() {
     const coupons = API.getState().settings.coupons || [];
@@ -1322,6 +1511,7 @@
     document.getElementById('new-coupon-code').value = '';
     document.getElementById('new-coupon-val').value = '';
     renderCouponsList();
+    renderSignaturePairingsAdmin();
     showToast(`Coupon ${code} saved!`, 'success');
   };
 
@@ -1330,6 +1520,7 @@
     coupons.splice(idx, 1);
     await API.pushMutation('saveSetting', { key: 'coupons', value: coupons });
     renderCouponsList();
+    renderSignaturePairingsAdmin();
     showToast('Coupon removed', 'info');
   };
 
@@ -1471,9 +1662,10 @@
   };
 
   function renderMediaThumb(iconOrUrl) {
-    const norm = API.normalizeGPhotoUrl(iconOrUrl);
-    if (API.isImageUrl(norm)) return `<img referrerpolicy="no-referrer" loading="lazy" src="${API.escapeHTML(norm)}" alt="" class="img-fit-square" onerror="this.outerHTML='🍽️'" />`;
-    return API.escapeHTML(iconOrUrl || '🍽️');
+    const photos = API.parseItemPhotos(iconOrUrl);
+    const first = photos[0] || '';
+    if (API.isImageUrl(first)) return `<img referrerpolicy="no-referrer" loading="lazy" src="${API.escapeHTML(first)}" alt="" class="img-fit-square" onerror="this.outerHTML='🍽️'" />`;
+    return API.escapeHTML(first || '🍽️');
   }
 
   function renderStatusBadge(status) {

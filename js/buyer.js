@@ -124,7 +124,7 @@
     const h = st.settings.header_cms || {};
     const wait = st.settings.wait_settings || { estimate: '10–15 mins', highRush: false };
 
-    const cafeName = h.cafeName || 'Chai & Crumb';
+    const cafeName = h.cafeName || 'DAILY2KART';
     document.title = `${cafeName} — Order Online & Live Token Tracker`;
     document.getElementById('buyer-header-name').textContent = cafeName;
 
@@ -188,7 +188,7 @@
     const st = API.getState();
     const h = st.settings.header_cms || {};
     const f = st.settings.footer_cms || {};
-    const cafeName = h.cafeName || 'Chai & Crumb';
+    const cafeName = h.cafeName || 'DAILY2KART';
 
     document.getElementById('footer-brand-title').textContent = cafeName;
     document.getElementById('footer-copyright-name').textContent = cafeName;
@@ -336,35 +336,69 @@
     `;
   };
 
+  let activeComboOffer = null;
+
   function renderSignatureCombos() {
-    const items = API.getState().items;
+    const st = API.getState();
+    const items = st.items || [];
     const row = document.getElementById('signature-combos-row');
-    if (!row || items.length < 2) return;
+    if (!row) return;
 
-    const pairs = [
-      { title: '☕ + 🥠 Chai & Samosa', ids: [items[0]?.id, items.find(i => i.id !== items[0]?.id)?.id] },
-      { title: '🥤 + 🍫 Cold Coffee & Brownie', ids: [items[2]?.id, items[7]?.id] }
-    ].filter(p => p.ids[0] && p.ids[1]);
+    const configured = Array.isArray(st.settings.signature_pairings) ? st.settings.signature_pairings : [];
+    const activePairs = configured.filter(p => p && p.active !== false && Array.isArray(p.itemIds) && p.itemIds.length >= 2);
+    const stripWrapper = row.parentElement;
 
-    row.innerHTML = pairs.map(p => {
-      const resolved = p.ids.map(id => items.find(i => String(i.id) === String(id))).filter(Boolean);
-      const total = resolved.reduce((s, i) => s + Number(i.price), 0);
+    if (!activePairs.length) {
+      if (stripWrapper) stripWrapper.classList.add('hidden');
+      return;
+    }
+    if (stripWrapper) stripWrapper.classList.remove('hidden');
+
+    row.innerHTML = activePairs.map(p => {
+      const resolved = p.itemIds.map(id => items.find(i => String(i.id) === String(id))).filter(Boolean);
+      if (resolved.length < 2) return '';
+      const regSum = resolved.reduce((s, i) => s + Number(i.price || 0), 0);
+      const customPrice = Number(p.comboPrice || 0);
+      const finalPrice = (customPrice > 0 && customPrice < regSum) ? customPrice : regSum;
+      const savings = Math.max(0, regSum - finalPrice);
       const soldOut = resolved.some(i => i.stock === 'sold_out');
+
       return `
-        <button type="button" ${soldOut ? 'disabled' : ''} onclick='addSignatureCombo(${JSON.stringify(p.ids)})'
-          class="px-3.5 py-2 rounded-xl border text-xs font-bold whitespace-nowrap transition flex items-center gap-2 shrink-0 ${soldOut ? 'bg-stone-100 text-stone-400 border-stone-200' : 'bg-white hover:bg-amber-50 border-amber-300 text-stone-900 shadow-sm'}">
-          <span>${p.title}</span>
-          <span class="font-mono text-amber-800">₹${total}</span>
+        <button type="button" ${soldOut ? 'disabled' : ''} onclick="addSignatureCombo('${API.escapeHTML(String(p.id))}')"
+          class="px-3.5 py-2 rounded-xl border text-xs font-bold whitespace-nowrap transition flex items-center gap-2 shrink-0 ${soldOut ? 'bg-stone-100 text-stone-400 border-stone-200 cursor-not-allowed' : 'bg-white hover:bg-amber-50 active:scale-95 border-amber-300 text-stone-900 shadow-sm'}">
+          <span>${API.escapeHTML(p.title)}</span>
+          ${savings > 0 ? `<span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-extrabold">Save ₹${savings}</span>` : ''}
+          <span class="font-mono text-amber-800">₹${finalPrice}</span>
+          ${soldOut ? `<span class="text-[10px] text-rose-600 font-extrabold">(Out)</span>` : ''}
         </button>
       `;
     }).join('');
   }
 
-  window.addSignatureCombo = function (ids) {
-    ids.forEach(id => { if (id) addToCart(id, true); });
+  window.addSignatureCombo = function (pairId) {
+    const st = API.getState();
+    const pairings = Array.isArray(st.settings.signature_pairings) ? st.settings.signature_pairings : [];
+    const combo = pairings.find(p => String(p.id) === String(pairId));
+    if (!combo) return;
+
+    const resolved = (combo.itemIds || []).map(id => st.items.find(i => String(i.id) === String(id))).filter(Boolean);
+    if (resolved.length < 2 || resolved.some(i => i.stock === 'sold_out')) {
+      showToast('One or more items in this combo are currently sold out', 'error');
+      return;
+    }
+
+    resolved.forEach(it => addToCart(it.id, true));
+
+    const regSum = resolved.reduce((s, it) => s + Number(it.price || 0), 0);
+    const customPrice = Number(combo.comboPrice || 0);
+    const savings = (customPrice > 0 && customPrice < regSum) ? Number((regSum - customPrice).toFixed(2)) : 0;
+    if (savings > 0) {
+      activeComboOffer = { title: combo.title, itemIds: combo.itemIds.map(String), savings };
+    }
+
     renderBuyerMenu();
     renderCart();
-    showToast('Signature combo added to tray!', 'success');
+    showToast(savings > 0 ? `${combo.title} added (₹${savings} combo savings applied)!` : `${combo.title} added to tray!`, 'success');
   };
 
   function renderDietaryFilters() {
@@ -392,6 +426,68 @@
 
   window.setCategoryFilter = function (catId) { selectedCategory = catId; renderCategoryTabs(); renderBuyerMenu(); };
 
+  const itemSlideIndexMap = {};
+  let touchStartX = 0;
+
+  function getTagBadgeStyle(tag) {
+    const t = String(tag || 'Veg').toLowerCase();
+    if (t === 'veg') return 'bg-emerald-600/95 text-white border-emerald-400/50';
+    if (t === 'non-veg') return 'bg-rose-600/95 text-white border-rose-400/50';
+    if (t === 'spicy') return 'bg-orange-600/95 text-white border-orange-400/50';
+    return 'bg-amber-500/95 text-stone-950 border-amber-300/60';
+  }
+
+  window.stepProductCardPhoto = function (itemId, delta, e) {
+    if (e) e.stopPropagation();
+    const item = API.getState().items.find(i => String(i.id) === String(itemId));
+    if (!item) return;
+    const photos = API.parseItemPhotos(item.icon);
+    if (photos.length <= 1) return;
+    const cur = itemSlideIndexMap[itemId] || 0;
+    itemSlideIndexMap[itemId] = (cur + delta + photos.length) % photos.length;
+    renderBuyerMenu();
+  };
+
+  window.setProductCardPhoto = function (itemId, idx, e) {
+    if (e) e.stopPropagation();
+    itemSlideIndexMap[itemId] = idx;
+    renderBuyerMenu();
+  };
+
+  window.handleCardTouchStart = function (e) {
+    if (e && e.touches && e.touches[0]) touchStartX = e.touches[0].clientX;
+  };
+
+  window.handleCardTouchEnd = function (itemId, e) {
+    if (!e || !e.changedTouches || !e.changedTouches[0]) return;
+    const dx = e.changedTouches[0].clientX - touchStartX;
+    if (Math.abs(dx) > 32) {
+      stepProductCardPhoto(itemId, dx < 0 ? 1 : -1, e);
+    }
+  };
+
+  window.openProductGalleryModal = function (itemId) {
+    const item = API.getState().items.find(i => String(i.id) === String(itemId));
+    if (!item) return;
+    const photos = API.parseItemPhotos(item.icon);
+    if (!photos.length || !API.isImageUrl(photos[0])) return;
+    const idx = Math.min(itemSlideIndexMap[itemId] || 0, photos.length - 1);
+    document.getElementById('gallery-modal-title').textContent = item.name;
+    document.getElementById('gallery-modal-sub').textContent = `₹${item.price} • ${item.tag || 'Veg'}${item.desc ? ' • ' + item.desc : ''}`;
+    document.getElementById('gallery-modal-stage').innerHTML = `
+      <img referrerpolicy="no-referrer" src="${API.escapeHTML(photos[idx])}" alt="${API.escapeHTML(item.name)}" class="w-full h-full object-cover object-center" />
+    `;
+    document.getElementById('gallery-modal-thumbs').innerHTML = photos.length > 1
+      ? photos.map((u, i) => `
+          <button type="button" onclick="itemSlideIndexMap['${API.escapeHTML(String(item.id))}']=${i}; openProductGalleryModal('${API.escapeHTML(String(item.id))}')"
+            class="w-14 h-11 rounded-xl overflow-hidden border-2 ${i === idx ? 'border-amber-500 ring-2 ring-amber-200' : 'border-stone-200 opacity-70'}">
+            <img referrerpolicy="no-referrer" src="${API.escapeHTML(u)}" class="w-full h-full object-cover" />
+          </button>
+        `).join('')
+      : '';
+    openModal('modal-product-gallery');
+  };
+
   window.renderBuyerMenu = function () {
     const st = API.getState();
     const hiddenCatIds = new Set(st.categories.filter(c => c.visible === false).map(c => String(c.id).trim()));
@@ -412,7 +508,7 @@
 
     const grid = document.getElementById('buyer-menu-grid');
     if (!items.length) {
-      grid.innerHTML = `<div class="sm:col-span-2 bg-white rounded-2xl border border-stone-200 p-10 text-center text-xs text-stone-500">No items match your current filter.</div>`;
+      grid.innerHTML = `<div class="col-span-2 xl:col-span-3 bg-white rounded-2xl border border-stone-200 p-10 text-center text-xs text-stone-500">No items match your current filter.</div>`;
       return;
     }
 
@@ -421,42 +517,73 @@
       const isLow = item.stock === 'low_stock';
       const inCart = cart.find(c => String(c.itemId) === String(item.id));
       const isFav = favSet.has(String(item.id));
-      const normUrl = API.normalizeGPhotoUrl(item.icon);
+      const photos = API.parseItemPhotos(item.icon);
+      const activeSlide = Math.min(itemSlideIndexMap[item.id] || 0, Math.max(0, photos.length - 1));
+      const activeMedia = photos[activeSlide] || '🍽️';
+      const hasMulti = photos.length > 1;
       const rObj = ratings[item.id];
       const avgRating = rObj && rObj.count > 0 ? (Number(rObj.sum) / Number(rObj.count)).toFixed(1) : null;
+      const cleanName = String(item.name || '').trim();
+      const cleanDesc = String(item.desc || '').trim();
+      const showDesc = cleanDesc && cleanDesc.toLowerCase() !== cleanName.toLowerCase() && cleanDesc.toLowerCase() !== (cleanName + ' sweet').toLowerCase();
+      const tagStyle = getTagBadgeStyle(item.tag);
 
       return `
-        <div class="bg-white rounded-2xl border ${isSoldOut ? 'border-stone-200 opacity-75' : 'border-stone-200 hover:border-amber-300'} p-4 shadow-sm flex flex-col justify-between gap-3">
-          <div class="flex items-start justify-between gap-3">
-            <div class="space-y-1 min-w-0">
-              <div class="flex items-center gap-1.5 flex-wrap">
-                <span class="px-1.5 py-0.5 rounded border text-[10px] font-bold bg-amber-50 text-amber-900 border-amber-200">${API.escapeHTML(item.tag || 'Veg')}</span>
-                ${avgRating ? `<span class="px-1.5 py-0.5 rounded bg-yellow-100 text-yellow-900 text-[10px] font-extrabold">★ ${avgRating}</span>` : ''}
-                ${isSoldOut ? `<span class="px-2 py-0.5 rounded bg-rose-100 text-rose-700 text-[10px] font-extrabold uppercase">Sold Out</span>` : ''}
-                ${isLow ? `<span class="px-2 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold">Only a few left</span>` : ''}
+        <div class="bg-white rounded-2xl border ${isSoldOut ? 'border-stone-200 opacity-75' : 'border-stone-200/90 hover:border-amber-400'} p-2.5 sm:p-3.5 shadow-sm flex flex-col justify-between gap-2.5">
+          <div class="space-y-2">
+            <!-- Top 4:3 Media Box with 3-Photo Carousel, Swipe, Floating Tag & Heart -->
+            <div onclick="openProductGalleryModal('${item.id}')"
+              ontouchstart="handleCardTouchStart(event)"
+              ontouchend="handleCardTouchEnd('${item.id}', event)"
+              class="relative w-full aspect-[4/3] rounded-xl bg-amber-50/90 border border-amber-200/60 overflow-hidden flex items-center justify-center text-3xl sm:text-4xl ${API.isImageUrl(activeMedia) ? 'cursor-zoom-in' : ''}">
+              ${API.isImageUrl(activeMedia)
+                ? `<img referrerpolicy="no-referrer" loading="lazy" src="${API.escapeHTML(activeMedia)}" alt="${API.escapeHTML(cleanName)}" class="w-full h-full object-cover object-center transition-opacity duration-200" onerror="this.outerHTML='🍽️'" />`
+                : `<span>${API.escapeHTML(activeMedia)}</span>`}
+
+              <div class="absolute top-1.5 left-1.5 flex items-center gap-1 flex-wrap max-w-[75%]">
+                <span class="px-1.5 py-0.5 rounded-md border text-[9px] sm:text-[10px] font-extrabold shadow-sm ${tagStyle}">${API.escapeHTML(item.tag || 'Veg')}</span>
+                ${avgRating ? `<span class="px-1.5 py-0.5 rounded-md bg-stone-900/85 text-amber-300 text-[9px] sm:text-[10px] font-extrabold">★ ${avgRating}</span>` : ''}
               </div>
-              <h3 class="font-bold text-sm sm:text-base text-stone-900 leading-snug">${API.escapeHTML(item.name)}</h3>
-              <p class="text-xs text-stone-500 line-clamp-2">${API.escapeHTML(item.desc || '')}</p>
+
+              <button type="button" onclick="event.stopPropagation(); toggleFavorite('${item.id}')" aria-label="Favorite"
+                class="absolute top-1.5 right-1.5 w-7 h-7 rounded-full bg-white/95 hover:bg-white border border-stone-200/90 shadow-sm flex items-center justify-center text-xs transition active:scale-90">${isFav ? '❤️' : '🤍'}</button>
+
+              ${hasMulti ? `
+                <button type="button" onclick="stepProductCardPhoto('${item.id}', -1, event)" aria-label="Previous photo"
+                  class="absolute left-1.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-black/50 hover:bg-black/70 text-white text-xs font-extrabold flex items-center justify-center">‹</button>
+                <button type="button" onclick="stepProductCardPhoto('${item.id}', 1, event)" aria-label="Next photo"
+                  class="absolute right-1.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-black/50 hover:bg-black/70 text-white text-xs font-extrabold flex items-center justify-center">›</button>
+                <div class="absolute bottom-1.5 left-1/2 -translate-x-1/2 flex items-center gap-1 px-2 py-0.5 rounded-full bg-black/45">
+                  ${photos.map((_, idx) => `
+                    <button type="button" onclick="setProductCardPhoto('${item.id}', ${idx}, event)"
+                      class="h-1.5 rounded-full transition-all ${idx === activeSlide ? 'w-3.5 bg-amber-400' : 'w-1.5 bg-white/70'}"></button>
+                  `).join('')}
+                </div>
+              ` : ''}
+
+              ${isSoldOut ? `<div class="absolute inset-0 bg-stone-950/55 flex items-center justify-center"><span class="px-2.5 py-1 rounded-lg bg-rose-600 text-white text-[10px] font-extrabold uppercase tracking-wider">Sold Out</span></div>` : ''}
             </div>
-            <div class="flex flex-col items-end gap-1.5 shrink-0">
-              <button onclick="toggleFavorite('${item.id}')" class="w-7 h-7 rounded-lg bg-stone-50 border border-stone-200 flex items-center justify-center text-xs">${isFav ? '❤️' : '🤍'}</button>
-              <div class="w-16 h-16 rounded-2xl bg-amber-50 border border-amber-100 flex items-center justify-center text-2xl overflow-hidden">
-                ${API.isImageUrl(normUrl) ? `<img referrerpolicy="no-referrer" loading="lazy" src="${API.escapeHTML(normUrl)}" alt="${API.escapeHTML(item.name)}" class="img-fit-square" onerror="this.outerHTML='🍽️'" />` : API.escapeHTML(item.icon || '🍽️')}
-              </div>
+
+            <!-- Title & Non-Duplicate Description -->
+            <div class="space-y-0.5 min-w-0">
+              <h3 class="font-bold text-xs sm:text-sm text-stone-900 leading-snug line-clamp-2">${API.escapeHTML(cleanName)}</h3>
+              ${isLow && !isSoldOut ? `<div class="text-[10px] font-bold text-amber-700">⚠️ Only a few left</div>` : ''}
+              ${showDesc ? `<p class="text-[11px] text-stone-500 line-clamp-2 leading-tight">${API.escapeHTML(cleanDesc)}</p>` : ''}
             </div>
           </div>
 
-          <div class="flex items-center justify-between pt-2 border-t border-stone-100">
-            <span class="font-mono font-extrabold text-base text-stone-900">₹${item.price}</span>
-            ${isSoldOut ? `<span class="px-3 py-1 rounded-xl bg-stone-100 text-stone-400 text-xs font-bold">Sold Out</span>` :
+          <!-- Bottom Price + Thumb-Friendly + Add / Stepper -->
+          <div class="flex items-center justify-between gap-1.5 pt-2 border-t border-stone-100">
+            <span class="font-mono font-extrabold text-sm sm:text-base text-stone-900">₹${item.price}</span>
+            ${isSoldOut ? `<span class="px-2.5 py-1 rounded-lg bg-stone-100 text-stone-400 text-[10px] font-bold">Sold Out</span>` :
               inCart ? `
-                <div class="inline-flex items-center gap-2 bg-amber-50 border border-amber-300 rounded-xl px-2 py-1">
-                  <button onclick="updateCartQty('${item.id}', -1)" class="w-6 h-6 rounded-lg bg-white font-bold text-xs shadow-sm">−</button>
-                  <span class="font-mono font-bold text-xs">${inCart.qty}</span>
-                  <button onclick="updateCartQty('${item.id}', 1)" class="w-6 h-6 rounded-lg bg-amber-600 text-white font-bold text-xs shadow-sm">+</button>
+                <div class="inline-flex items-center gap-1.5 bg-amber-50 border border-amber-400 rounded-xl px-1.5 py-1">
+                  <button type="button" onclick="updateCartQty('${item.id}', -1)" class="w-6 h-6 rounded-lg bg-white border border-amber-200 font-extrabold text-xs shadow-sm active:scale-90">−</button>
+                  <span class="font-mono font-extrabold text-xs min-w-[14px] text-center">${inCart.qty}</span>
+                  <button type="button" onclick="updateCartQty('${item.id}', 1)" class="w-6 h-6 rounded-lg bg-amber-600 text-white font-extrabold text-xs shadow-sm active:scale-90">+</button>
                 </div>
               ` : `
-                <button onclick="addToCart('${item.id}')" class="px-4 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow-sm transition">+ Add</button>
+                <button type="button" onclick="addToCart('${item.id}')" class="px-3 sm:px-3.5 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 active:scale-95 text-white text-xs font-extrabold shadow-sm transition">+ Add</button>
               `}
           </div>
         </div>
@@ -482,7 +609,7 @@
     renderCart();
   };
 
-  window.clearCart = function () { cart = []; appliedCoupon = null; document.getElementById('cart-coupon-status').classList.add('hidden'); renderBuyerMenu(); renderCart(); };
+  window.clearCart = function () { cart = []; appliedCoupon = null; activeComboOffer = null; document.getElementById('cart-coupon-status').classList.add('hidden'); renderBuyerMenu(); renderCart(); };
 
   window.setCartMode = function (mode) {
     cartMode = mode;
@@ -538,10 +665,16 @@
 
   function computeTrayTotals(subtotal) {
     let discountAmount = 0;
-    if (appliedCoupon && subtotal > 0) {
-      if (appliedCoupon.type === 'percent') discountAmount = Number(((subtotal * Number(appliedCoupon.value)) / 100).toFixed(2));
-      else discountAmount = Math.min(subtotal, Number(appliedCoupon.value || 0));
+    if (activeComboOffer && subtotal > 0) {
+      const allComboItemsPresent = (activeComboOffer.itemIds || []).every(cid => cart.some(c => String(c.itemId) === String(cid) && c.qty >= 1));
+      if (allComboItemsPresent) discountAmount += Number(activeComboOffer.savings || 0);
+      else activeComboOffer = null;
     }
+    if (appliedCoupon && subtotal > 0) {
+      if (appliedCoupon.type === 'percent') discountAmount += Number(((subtotal * Number(appliedCoupon.value)) / 100).toFixed(2));
+      else discountAmount += Number(appliedCoupon.value || 0);
+    }
+    discountAmount = Math.min(subtotal, Number(discountAmount.toFixed(2)));
     const discountedSub = Math.max(0, Number((subtotal - discountAmount).toFixed(2)));
     const packagingFee = (cartMode === 'Takeaway' || cartMode === 'Delivery') ? Number((discountedSub * 0.05).toFixed(2)) : 0;
     const grandTotal = Number((discountedSub + packagingFee).toFixed(2));
@@ -655,7 +788,7 @@
       packagingFee,
       deliveryFee: 0,
       discountAmount,
-      couponCode: appliedCoupon ? appliedCoupon.code : '',
+      couponCode: [appliedCoupon ? appliedCoupon.code : '', activeComboOffer ? 'COMBO' : ''].filter(Boolean).join('+'),
       totalAmount: grandTotal,
       paymentMethod: cartPayment,
       status: 'Pending',
@@ -677,6 +810,7 @@
 
     cart = [];
     appliedCoupon = null;
+    activeComboOffer = null;
     document.getElementById('cart-coupon-input').value = '';
     document.getElementById('cart-coupon-status').classList.add('hidden');
     renderBuyerMenu();
@@ -689,7 +823,7 @@
   function openReceiptModal(order) {
     lastReceiptOrder = order;
     const st = API.getState();
-    const cafeName = st.settings.header_cms?.cafeName || 'CHAI & CRUMB CAFÉ';
+    const cafeName = st.settings.header_cms?.cafeName || 'DAILY2KART';
     const upi = st.settings.upi_config || { upiId: 'chaiandcrumb@upi', payeeName: cafeName };
     const upiLink = `upi://pay?pa=${encodeURIComponent(upi.upiId)}&pn=${encodeURIComponent(upi.payeeName || cafeName)}&am=${Number(order.totalAmount).toFixed(2)}&cu=INR`;
     const qrApiUrl = `https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=${encodeURIComponent(upiLink)}`;
@@ -740,7 +874,7 @@
   window.shareReceiptOnWhatsApp = function () {
     if (!lastReceiptOrder) return;
     const o = lastReceiptOrder;
-    const cafeName = API.getState().settings.header_cms?.cafeName || 'Chai & Crumb';
+    const cafeName = API.getState().settings.header_cms?.cafeName || 'DAILY2KART';
     const text = `*${cafeName}* — Token #${o.token}\nMode: ${o.mode}\nItems: ${(o.items || []).map(i => `${i.qty}x ${i.name}`).join(', ')}\nTotal: ₹${Number(o.totalAmount).toFixed(2)} (${o.paymentMethod})\nStatus: ${o.status}`;
     window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank', 'noopener');
   };

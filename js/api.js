@@ -123,15 +123,35 @@
         next_token_num: 103,
         wait_settings: { estimate: '10–15 mins', highRush: false },
         pinned_notice: { active: true, text: 'Fresh batch of hot samosas & steamed momos ready now! UPI & Cash accepted.', tone: 'Info' },
-        upi_config: { upiId: 'chaiandcrumb@upi', payeeName: 'Chai & Crumb Cafe' },
+        upi_config: { upiId: 'chaiandcrumb@upi', payeeName: 'DAILY2KART' },
         report_email: { email: '', enabled: false },
         coupons: [
           { code: 'WELCOME10', type: 'percent', value: 10, active: true },
           { code: 'CHAI20', type: 'flat', value: 20, active: true }
         ],
         item_ratings: {},
+        admin_header_cms: {
+          erpTitle: 'Chai & Crumb ERP',
+          logoUrl: ''
+        },
+        signature_pairings: [
+          {
+            id: 'pair-1',
+            title: '☕ + 🥠 Chai & Samosa',
+            itemIds: ['itm-1', 'itm-5'],
+            comboPrice: 65,
+            active: true
+          },
+          {
+            id: 'pair-2',
+            title: '🥤 + 🍫 Cold Coffee & Brownie',
+            itemIds: ['itm-3', 'itm-8'],
+            comboPrice: 150,
+            active: true
+          }
+        ],
         header_cms: {
-          cafeName: 'Chai & Crumb',
+          cafeName: 'DAILY2KART',
           tagline: 'Fresh Chai, Crisp Snacks & Warm Bakes',
           logoUrl: '',
           banners: [
@@ -331,16 +351,18 @@
 
       if (!json.ok) throw new Error(json.error || 'Pull failed');
 
+      const beforeSnap = JSON.stringify(getState());
       saveLocalState(json.data || {});
       const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
       localStorage.setItem(K.LAST_SYNC_TIME, timeStr);
       emitSyncStatus('synced', `Sheet Synced`);
 
       const newState = getState();
+      const afterSnap = JSON.stringify(newState);
       const newPendingCount = newState.orders.filter(o => o.status === 'Pending').length;
       const oldPendingCount = prevOrders.filter(o => o.status === 'Pending').length;
 
-      if (typeof onStateUpdatedCallback === 'function') {
+      if (typeof onStateUpdatedCallback === 'function' && (beforeSnap !== afterSnap || newPendingCount > oldPendingCount)) {
         onStateUpdatedCallback(newState, {
           source: 'cloud',
           hasNewPendingOrder: newPendingCount > oldPendingCount
@@ -787,6 +809,25 @@
     return clean;
   }
 
+  function parseItemPhotos(iconVal) {
+    if (!iconVal) return [];
+    if (Array.isArray(iconVal)) {
+      return iconVal.map(u => normalizeGPhotoUrl(u)).filter(Boolean).slice(0, 3);
+    }
+    const raw = String(iconVal).trim();
+    if (!raw) return [];
+    if (raw.startsWith('[') && raw.endsWith(']')) {
+      try {
+        const arr = JSON.parse(raw);
+        if (Array.isArray(arr)) return arr.map(u => normalizeGPhotoUrl(u)).filter(Boolean).slice(0, 3);
+      } catch (_) {}
+    }
+    if (raw.includes('|')) {
+      return raw.split('|').map(s => normalizeGPhotoUrl(s.trim())).filter(Boolean).slice(0, 3);
+    }
+    return [normalizeGPhotoUrl(raw)];
+  }
+
   function isImageUrl(val) {
     return /^https?:\/\//i.test(String(val || '').trim());
   }
@@ -826,6 +867,7 @@
     setAutoSyncEnabled,
     hasCloudEndpoint,
     normalizeGPhotoUrl,
+    parseItemPhotos,
     isImageUrl,
     getLocalISODate,
     escapeHTML

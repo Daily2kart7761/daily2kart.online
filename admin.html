@@ -59,10 +59,10 @@
   <header class="sticky top-0 z-30 bg-gradient-to-r from-[#23140e] via-[#341c13] to-[#1d110c] text-white border-b border-amber-500/20 shadow-lg">
     <div class="max-w-7xl mx-auto px-3 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-2">
       <div class="flex items-center gap-2.5 min-w-0">
-        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-amber-400 to-orange-500 text-stone-950 font-extrabold flex items-center justify-center text-lg shadow shrink-0">☕</div>
+        <div id="admin-header-logo" class="w-9 h-9 rounded-xl bg-gradient-to-br from-amber-400 to-orange-500 text-stone-950 font-extrabold flex items-center justify-center text-lg shadow overflow-hidden shrink-0">☕</div>
         <div class="min-w-0">
           <div class="flex items-center gap-2">
-            <span class="font-extrabold text-sm sm:text-base tracking-tight truncate">Chai &amp; Crumb ERP</span>
+            <span id="admin-header-title" class="font-extrabold text-sm sm:text-base tracking-tight truncate">Chai &amp; Crumb ERP</span>
             <span id="active-admin-badge" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">Owner</span>
           </div>
           <div class="text-[11px] text-amber-200/80">3s Real-Time Cloud Sync Active</div>
@@ -388,6 +388,8 @@
         <button type="button" onclick="switchSettingsSubTab('header')" id="set-tab-header" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-stone-100 text-stone-700 hover:bg-stone-200">🖼️ Buyer Header, Logo &amp; Banner Slides</button>
         <button type="button" onclick="switchSettingsSubTab('footer')" id="set-tab-footer" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-stone-100 text-stone-700 hover:bg-stone-200">📍 Buyer Footer, Location &amp; Policies</button>
         <button type="button" onclick="switchSettingsSubTab('ops')" id="set-tab-ops" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-stone-100 text-stone-700 hover:bg-stone-200">📌 Notice, UPI, Coupons &amp; Reset</button>
+        <button type="button" onclick="switchSettingsSubTab('adminheader')" id="set-tab-adminheader" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-stone-100 text-stone-700 hover:bg-stone-200">🏢 Admin Header &amp; Logo</button>
+        <button type="button" onclick="switchSettingsSubTab('pairings')" id="set-tab-pairings" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-stone-100 text-stone-700 hover:bg-stone-200">⚡ Signature Pairings</button>
       </div>
 
       <div id="settings-panel-admins" class="bg-white rounded-2xl border border-stone-200 p-5 shadow-sm space-y-4">
@@ -547,6 +549,96 @@
         </div>
       </div>
     </section>
+
+
+      <div id="settings-panel-adminheader" class="hidden bg-white rounded-2xl border border-stone-200 p-5 shadow-sm space-y-4">
+        <div class="pb-3 border-b border-stone-100">
+          <h3 class="font-extrabold text-base text-stone-900">🏢 Admin Header Logo &amp; ERP Title</h3>
+          <p class="text-xs text-stone-500">Update top-left Admin ERP Header Title &amp; Logo via Google Photos / Google Drive link (Auto-syncs with Google Sheet)</p>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div>
+            <label class="block text-xs font-bold text-stone-700 mb-1">Admin ERP Header Title *</label>
+            <input id="cms-admin-title" type="text" oninput="previewAdminHeaderLogo()" placeholder="e.g. Chai &amp; Crumb ERP" class="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm font-bold" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-stone-700 mb-1">Admin Header Logo URL (Google Photos / Drive Link or Emoji)</label>
+            <input id="cms-admin-logo-url" type="text" oninput="previewAdminHeaderLogo()" placeholder="Paste GPhoto/Drive link or emoji ☕" class="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs" />
+          </div>
+        </div>
+
+        <div class="flex items-center gap-3 p-3.5 rounded-xl bg-stone-50 border border-stone-200">
+          <div id="cms-admin-logo-preview" class="w-12 h-12 rounded-xl bg-amber-100 flex items-center justify-center text-xl overflow-hidden shrink-0">☕</div>
+          <div>
+            <div id="cms-admin-title-preview" class="text-sm font-extrabold text-stone-900">Chai &amp; Crumb ERP</div>
+            <div class="text-xs text-stone-500">Live Admin Header Preview (Square 1:1 auto-fit)</div>
+          </div>
+        </div>
+
+        <div class="flex justify-end pt-2">
+          <button type="button" onclick="saveAdminHeaderCmsSettings()" class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-extrabold shadow-sm">
+            💾 Save &amp; Sync Admin Header
+          </button>
+        </div>
+      </div>
+
+
+      <div id="settings-panel-pairings" class="hidden bg-white rounded-2xl border border-stone-200 p-5 shadow-sm space-y-5">
+        <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-stone-100">
+          <div>
+            <h3 class="font-extrabold text-base text-stone-900">⚡ Chef's Signature Pairings &amp; Combo Deals</h3>
+            <p class="text-xs text-stone-500">Create 1-Tap Combos (2–3 items) with optional special combo price • Auto-disables if any item is Sold Out</p>
+          </div>
+          <button type="button" onclick="resetPairingForm()" class="px-3 py-1.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-xs font-bold">+ New Combo Form</button>
+        </div>
+
+        <input type="hidden" id="pair-edit-id" />
+        <div class="p-4 rounded-2xl bg-amber-50/60 border border-amber-200/80 space-y-3">
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div>
+              <label class="block text-xs font-bold text-stone-700 mb-1">Combo Title *</label>
+              <input id="pair-title" type="text" placeholder="e.g. ☕ + 🥠 Chai &amp; Samosa" class="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white text-xs font-bold" />
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-stone-700 mb-1">Special Combo Price ₹ (Optional)</label>
+              <input id="pair-combo-price" type="number" min="1" oninput="updatePairingPricePreview()" placeholder="Leave blank for exact item sum" class="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white font-mono text-xs" />
+            </div>
+            <div class="flex items-end">
+              <div id="pair-price-preview" class="w-full px-3 py-2 rounded-xl bg-white border border-amber-200 text-xs font-mono text-stone-700">
+                Regular: ₹0 • Final: ₹0
+              </div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label class="block text-[11px] font-bold text-stone-600 mb-1">Item 1 *</label>
+              <select id="pair-item-1" onchange="updatePairingPricePreview()" class="w-full px-2.5 py-2 rounded-xl border border-stone-300 bg-white text-xs font-semibold"></select>
+            </div>
+            <div>
+              <label class="block text-[11px] font-bold text-stone-600 mb-1">Item 2 *</label>
+              <select id="pair-item-2" onchange="updatePairingPricePreview()" class="w-full px-2.5 py-2 rounded-xl border border-stone-300 bg-white text-xs font-semibold"></select>
+            </div>
+            <div>
+              <label class="block text-[11px] font-bold text-stone-600 mb-1">Item 3 (Optional)</label>
+              <select id="pair-item-3" onchange="updatePairingPricePreview()" class="w-full px-2.5 py-2 rounded-xl border border-stone-300 bg-white text-xs font-semibold"></select>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <label class="inline-flex items-center gap-2 text-xs font-bold text-stone-800 cursor-pointer">
+              <input id="pair-active" type="checkbox" checked class="accent-emerald-600 w-4 h-4" />
+              <span>Active on Buyer Storefront</span>
+            </label>
+            <button type="button" onclick="saveSignaturePairingForm()" class="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-sm">
+              💾 Save &amp; Sync Combo
+            </button>
+          </div>
+        </div>
+
+        <div id="settings-pairings-list" class="grid grid-cols-1 md:grid-cols-2 gap-3.5"></div>
+      </div>
 
     <!-- MODULE 7: ACCOUNTING BOOK (EXPENSES (DR.), INCOME (CR.), ASSETS, LIABILITY + LEDGER HEADS + CUSTOM DATE PDF REPORT) -->
     <section id="module-accounting" class="hidden space-y-5">
@@ -962,11 +1054,22 @@
             <option value="sold_out">⛔ Sold Out</option>
           </select>
         </div>
-        <div class="sm:col-span-2">
-          <label class="block text-xs font-bold text-stone-700 mb-1">Photo via Google Photos Link OR Emoji</label>
-          <div class="flex items-center gap-2.5">
-            <input id="item-edit-icon" type="text" oninput="updateItemPhotoPreview()" placeholder="Paste GPhoto/Drive link or emoji ☕" class="flex-1 px-3 py-2 rounded-xl border border-stone-300 text-xs" />
-            <div id="item-photo-preview" class="w-12 h-12 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-center text-xl overflow-hidden shrink-0">🍽️</div>
+        <div class="sm:col-span-2 space-y-2 bg-amber-50/50 p-3 rounded-2xl border border-amber-200/80">
+          <div class="flex items-center justify-between">
+            <label class="block text-xs font-extrabold text-stone-800">📸 Product Photos (Up to 3 Google Photos / Drive Links or Emoji)</label>
+            <span class="text-[10px] font-semibold text-amber-800">4:3 / 1:1 Auto-Fit</span>
+          </div>
+          <div class="flex items-center gap-2">
+            <input id="item-edit-icon-1" type="text" oninput="updateItemPhotoPreview()" placeholder="Photo 1 (Main GPhoto/Drive link or Emoji ☕) *" class="flex-1 px-3 py-2 rounded-xl border border-stone-300 bg-white text-xs" />
+            <div id="item-photo-preview-1" class="w-11 h-11 rounded-xl bg-white border border-amber-200 flex items-center justify-center text-lg overflow-hidden shrink-0">🍽️</div>
+          </div>
+          <div class="flex items-center gap-2">
+            <input id="item-edit-icon-2" type="text" oninput="updateItemPhotoPreview()" placeholder="Photo 2 (Optional Google Photos / Drive link)" class="flex-1 px-3 py-2 rounded-xl border border-stone-300 bg-white text-xs" />
+            <div id="item-photo-preview-2" class="w-11 h-11 rounded-xl bg-white border border-stone-200 flex items-center justify-center text-xs text-stone-400 overflow-hidden shrink-0">2</div>
+          </div>
+          <div class="flex items-center gap-2">
+            <input id="item-edit-icon-3" type="text" oninput="updateItemPhotoPreview()" placeholder="Photo 3 (Optional Google Photos / Drive link)" class="flex-1 px-3 py-2 rounded-xl border border-stone-300 bg-white text-xs" />
+            <div id="item-photo-preview-3" class="w-11 h-11 rounded-xl bg-white border border-stone-200 flex items-center justify-center text-xs text-stone-400 overflow-hidden shrink-0">3</div>
           </div>
         </div>
         <div class="sm:col-span-2">
