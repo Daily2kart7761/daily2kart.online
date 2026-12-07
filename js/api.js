@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.2 - LIVE)
+ * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.4 - LIVE)
  * ============================================================================
  */
 
@@ -143,8 +143,8 @@
           enabled: true,
           provider: 'Cashfree',
           mode: 'Live',
-          merchantId: '',
-          checkoutUrl: '',
+          merchantId: '890403b7b32bf08b6a35629cd9304098',
+          checkoutUrl: 'https://cfpe.me/nirmalkumarparida',
           buttonLabel: 'Pay Online via Gateway',
           ...(CFG.PAYMENT_GATEWAY || {})
         },
@@ -278,21 +278,13 @@
           etaPresets: ['5 min', '10 min', '15 min', 'Arriving Now']
         },
         buyer_payment_methods: { upi: true, cash: true },
-        payment_gateway_config: {
-          enabled: false,
-          provider: 'Direct UPI Only',
-          merchantId: '',
-          mode: 'Live',
-          checkoutUrl: '',
-          buttonLabel: 'Pay Online via Gateway'
-        },
         ...rawSettings,
         payment_gateway_config: {
           enabled: true,
           provider: 'Cashfree',
           mode: 'Live',
-          merchantId: '',
-          checkoutUrl: '',
+          merchantId: '890403b7b32bf08b6a35629cd9304098',
+          checkoutUrl: 'https://cfpe.me/nirmalkumarparida',
           buttonLabel: 'Pay Online via Gateway',
           ...(CFG.PAYMENT_GATEWAY || {})
         },

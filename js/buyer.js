@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/buyer.js — LUXURY BUYER PORTAL + CASHFREE PG SDK CHECKOUT & REDIRECT (V6.20.2 - LIVE)
+ * js/buyer.js — LUXURY BUYER PORTAL + CASHFREE PG SDK CHECKOUT & REDIRECT (V6.20.4 - LIVE)
  * ============================================================================
  */
 
@@ -1452,24 +1452,10 @@
           cfOrderId: String(payload.cfOrderId || '')
         }));
 
-        if (typeof window.Cashfree === 'function') {
-          const cfMode = 'production';
-          const cashfree = window.Cashfree({ mode: cfMode });
-          const checkoutResult = await cashfree.checkout({
-            paymentSessionId: payload.paymentSessionId,
-            redirectTarget: '_modal'
-          });
-
-          if (checkoutResult && checkoutResult.error) {
-            showToast(checkoutResult.error.message || 'Cashfree payment cancelled or failed', 'error');
-          } else if (checkoutResult && checkoutResult.paymentDetails) {
-            triggerPaymentSuccessRedirect(order.id, order.token || '');
-          }
-          return;
-        } else {
-          showToast('Cashfree JS SDK not loaded — check internet connection', 'error');
-          return;
-        }
+        const directLiveUrl = payload.redirectUrl || payload.checkoutUrl || gw.checkoutUrl || 'https://cfpe.me/nirmalkumarparida';
+        showToast('Opening Cashfree Payment Page (₹' + Number(order.totalAmount || 0).toFixed(2) + ')...', 'info');
+        window.open(directLiveUrl, '_blank', 'noopener');
+        return;
       }
 
       const targetCheckoutUrl = payload.redirectUrl || payload.checkoutUrl || gw.checkoutUrl || 'https://cfpe.me/nirmalkumarparida';
