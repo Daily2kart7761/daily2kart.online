@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/api.js — SHARED 3s AUTO-SYNC ENGINE + ACCOUNTING + INVENTORY + CASHBOOK (V6.3)
+ * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.2 - LIVE)
  * ============================================================================
  */
 
@@ -118,10 +118,36 @@
       localStorage.setItem(K.CASH_CLOSINGS, JSON.stringify([]));
     }
 
+    if (!localStorage.getItem(K.DELIVERY_RIDERS)) {
+      localStorage.setItem(K.DELIVERY_RIDERS, JSON.stringify([
+        { id: 'RDR-1', name: 'Deepak Delivery', phone: '9876511101', vehicle: 'Bike', active: true, updatedAt: now },
+        { id: 'RDR-2', name: 'Suresh Rider', phone: '9876511102', vehicle: 'Scooter', active: true, updatedAt: now }
+      ]));
+    }
+
     if (!localStorage.getItem(K.SETTINGS)) {
       localStorage.setItem(K.SETTINGS, JSON.stringify({
         next_token_num: 103,
         wait_settings: { estimate: '10–15 mins', highRush: false },
+        delivery_config: {
+          feeAmount: 25,
+          freeAboveAmount: 299,
+          stages: ['Waiting for Pickup', 'Pickup Done', 'On the Way', 'Nearby Your Location', 'Delivered'],
+          etaPresets: ['5 min', '10 min', '15 min', 'Arriving Now']
+        },
+        buyer_payment_methods: {
+          upi: true,
+          cash: true
+        },
+        payment_gateway_config: {
+          enabled: true,
+          provider: 'Cashfree',
+          mode: 'Live',
+          merchantId: '',
+          checkoutUrl: '',
+          buttonLabel: 'Pay Online via Gateway',
+          ...(CFG.PAYMENT_GATEWAY || {})
+        },
         pinned_notice: { active: true, text: 'Fresh batch of hot samosas & steamed momos ready now! UPI & Cash accepted.', tone: 'Info' },
         upi_config: { upiId: 'chaiandcrumb@upi', payeeName: 'DAILY2KART' },
         report_email: { email: '', enabled: false },
@@ -243,7 +269,38 @@
       inventory: JSON.parse(localStorage.getItem(K.INVENTORY) || '[]'),
       suppliers: JSON.parse(localStorage.getItem(K.SUPPLIERS) || '[]'),
       cashClosings: JSON.parse(localStorage.getItem(K.CASH_CLOSINGS) || '[]'),
-      settings: rawSettings
+      deliveryRiders: JSON.parse(localStorage.getItem(K.DELIVERY_RIDERS) || '[]'),
+      settings: {
+        delivery_config: {
+          feeAmount: 25,
+          freeAboveAmount: 299,
+          stages: ['Waiting for Pickup', 'Pickup Done', 'On the Way', 'Nearby Your Location', 'Delivered'],
+          etaPresets: ['5 min', '10 min', '15 min', 'Arriving Now']
+        },
+        buyer_payment_methods: { upi: true, cash: true },
+        payment_gateway_config: {
+          enabled: false,
+          provider: 'Direct UPI Only',
+          merchantId: '',
+          mode: 'Live',
+          checkoutUrl: '',
+          buttonLabel: 'Pay Online via Gateway'
+        },
+        ...rawSettings,
+        payment_gateway_config: {
+          enabled: true,
+          provider: 'Cashfree',
+          mode: 'Live',
+          merchantId: '',
+          checkoutUrl: '',
+          buttonLabel: 'Pay Online via Gateway',
+          ...(CFG.PAYMENT_GATEWAY || {})
+        },
+        buyer_payment_methods: {
+          upi: true,
+          cash: rawSettings.buyer_payment_methods ? rawSettings.buyer_payment_methods.cash !== false : true
+        }
+      }
     };
   }
 
@@ -305,6 +362,16 @@
     if (Array.isArray(partial.cashClosings)) {
       localStorage.setItem(K.CASH_CLOSINGS, JSON.stringify(partial.cashClosings));
     }
+    if (Array.isArray(partial.deliveryRiders)) {
+      localStorage.setItem(K.DELIVERY_RIDERS, JSON.stringify(partial.deliveryRiders.map(r => ({
+        ...r,
+        id: String(r.id || '').trim(),
+        name: String(r.name || '').trim(),
+        phone: String(r.phone || '').trim(),
+        vehicle: String(r.vehicle || 'Bike').trim(),
+        active: r.active === true || String(r.active).toLowerCase() === 'true'
+      }))));
+    }
     if (partial.settings && typeof partial.settings === 'object' && Object.keys(partial.settings).length > 0) {
       const currentSettings = JSON.parse(localStorage.getItem(K.SETTINGS) || '{}');
       localStorage.setItem(K.SETTINGS, JSON.stringify({ ...currentSettings, ...partial.settings }));
@@ -312,7 +379,7 @@
   }
 
   function resetDemoData() {
-    [K.CATEGORIES, K.ITEMS, K.ORDERS, K.ADMINS, K.LEDGERS, K.ACCOUNTING_ENTRIES, K.INVENTORY, K.SUPPLIERS, K.CASH_CLOSINGS, K.SETTINGS].forEach(k => localStorage.removeItem(k));
+    [K.CATEGORIES, K.ITEMS, K.ORDERS, K.ADMINS, K.LEDGERS, K.ACCOUNTING_ENTRIES, K.INVENTORY, K.SUPPLIERS, K.CASH_CLOSINGS, K.DELIVERY_RIDERS, K.SETTINGS].forEach(k => localStorage.removeItem(k));
     ensureLocalDefaults();
     if (typeof onStateUpdatedCallback === 'function') {
       onStateUpdatedCallback(getState(), { source: 'reset' });
@@ -422,6 +489,22 @@
       emitSyncStatus('offline', 'Saved Offline');
       return { ok: false, offline: true, result: localResult };
     }
+  }
+
+
+  function pushMutationBackground(action, payload = {}) {
+    const localResult = applyOptimisticLocalMutation(action, payload);
+    if (typeof onStateUpdatedCallback === 'function') {
+      onStateUpdatedCallback(getState(), { source: 'optimistic' });
+    }
+    if (hasCloudEndpoint()) {
+      setTimeout(() => {
+        pushMutation(action, payload).catch(() => {});
+      }, 10);
+    } else {
+      emitSyncStatus('local', 'Local Mode');
+    }
+    return { ok: true, result: localResult };
   }
 
   async function pushAllToCloud() {
@@ -592,6 +675,19 @@
       return payload.value;
     }
 
+    if (action === 'saveGatewaySecret') {
+      const prov = String(payload.provider || 'Direct UPI Only').trim();
+      const hasSecret = Boolean(String(payload.secretKey || '').trim());
+      const statusMap = JSON.parse(localStorage.getItem('cc_erp_gw_secret_status_v6') || '{}');
+      if (hasSecret) {
+        statusMap[prov] = true;
+      } else if (statusMap[prov] === undefined) {
+        statusMap[prov] = false;
+      }
+      localStorage.setItem('cc_erp_gw_secret_status_v6', JSON.stringify(statusMap));
+      return { provider: prov, hasSecret: Boolean(statusMap[prov]) };
+    }
+
     if (action === 'resetDailyToken') {
       st.settings.next_token_num = 101;
       localStorage.setItem(K.SETTINGS, JSON.stringify(st.settings));
@@ -753,6 +849,51 @@
       return row;
     }
 
+    if (action === 'saveDeliveryRider') {
+      const r = {
+        id: String(payload.rider.id || ('RDR-' + Date.now().toString().slice(-4))).trim(),
+        name: String(payload.rider.name || '').trim(),
+        phone: String(payload.rider.phone || '').trim(),
+        vehicle: String(payload.rider.vehicle || 'Bike').trim(),
+        active: payload.rider.active !== false,
+        updatedAt: now
+      };
+      const idx = st.deliveryRiders.findIndex(x => String(x.id) === r.id);
+      if (idx !== -1) st.deliveryRiders[idx] = r;
+      else st.deliveryRiders.push(r);
+      localStorage.setItem(K.DELIVERY_RIDERS, JSON.stringify(st.deliveryRiders));
+      return r;
+    }
+
+    if (action === 'deleteDeliveryRider') {
+      st.deliveryRiders = st.deliveryRiders.filter(x => String(x.id) !== String(payload.riderId));
+      localStorage.setItem(K.DELIVERY_RIDERS, JSON.stringify(st.deliveryRiders));
+      return { deleted: payload.riderId };
+    }
+
+    if (action === 'syncDeliveryDispatch') {
+      const idx = st.orders.findIndex(o => String(o.id) === String(payload.orderId));
+      if (idx !== -1) {
+        if (String(st.orders[idx].mode || '').trim() !== 'Delivery') return st.orders[idx];
+        if (payload.deliveryBoyName !== undefined) st.orders[idx].deliveryBoyName = payload.deliveryBoyName;
+        if (payload.deliveryBoyPhone !== undefined) st.orders[idx].deliveryBoyPhone = payload.deliveryBoyPhone;
+        if (payload.deliveryStage !== undefined) {
+          st.orders[idx].deliveryStage = payload.deliveryStage;
+          if (payload.deliveryStage === 'Delivered') st.orders[idx].status = 'Delivered';
+          else if (['Pickup Done', 'On the Way', 'Nearby Your Location'].includes(payload.deliveryStage)) {
+            if (st.orders[idx].status === 'Pending' || st.orders[idx].status === 'Preparing') {
+              st.orders[idx].status = 'Out for Delivery';
+            }
+          }
+        }
+        if (payload.deliveryEta !== undefined) st.orders[idx].deliveryEta = payload.deliveryEta;
+        st.orders[idx].updatedAt = now;
+        localStorage.setItem(K.ORDERS, JSON.stringify(st.orders));
+        applyLocalOrderSaleToAccounting(st, st.orders[idx], now);
+        return st.orders[idx];
+      }
+    }
+
     return null;
   }
 
@@ -861,6 +1002,7 @@
     setSheetUrl,
     pullFromCloud,
     pushMutation,
+    pushMutationBackground,
     pushAllToCloud,
     startAutoSync,
     isAutoSyncEnabled,

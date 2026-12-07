@@ -1,11 +1,21 @@
 /**
  * ============================================================================
- * js/config.js — CENTRAL CONFIGURATION FOR BUYER & ADMIN PORTALS (V6.3)
+ * js/config.js — CENTRAL CONFIGURATION FOR BUYER & ADMIN PORTALS (V6.20.2 - LIVE)
  * ============================================================================
  */
 window.POS_CONFIG = {
+  // Code-Locked Payment Gateway Configuration (V6.19 — Managed in code, not Admin UI)
+  PAYMENT_GATEWAY: {
+    enabled: true,
+    provider: 'Cashfree',
+    mode: 'Live',
+    merchantId: '890403b7b32bf08b6a35629cd9304098',
+    checkoutUrl: 'https://cfpe.me/nirmalkumarparida',
+    buttonLabel: 'Pay Online via Gateway'
+  },
+
   // Deployed Google Apps Script Web App URL
-  DEFAULT_GAS_URL: 'https://script.google.com/macros/s/AKfycbynbEdmgU72ARG0--CF7aTh_GvqRcielKq0HrwkEEec8uuoQBmliEAEz8FDx3SqZ7EL/exec',
+  DEFAULT_GAS_URL: 'https://script.google.com/macros/s/AKfycbyWRrA1LMVQojz6btRqW4OR-IB0eprRGBgsuD_OAqDu0kC_AshMGGcYC8-_4-S0cmYT/exec',
 
   // Optional direct Google Sheet URL for quick-open button
   DEFAULT_SHEET_URL: 'https://docs.google.com/spreadsheets/d/17qZTXGvpJeq73e_a0KMsFYdJyxcuyM6qcEt77CDBWLg/edit',
@@ -31,6 +41,7 @@ window.POS_CONFIG = {
     INVENTORY: 'cc_erp_inventory_v6',
     SUPPLIERS: 'cc_erp_suppliers_v6',
     CASH_CLOSINGS: 'cc_erp_cash_closings_v6',
+    DELIVERY_RIDERS: 'cc_erp_delivery_riders_v6',
     ACTIVE_ADMIN_SESSION: 'cc_erp_active_admin_v6',
     AUTO_SYNC_ENABLED: 'cc_erp_autosync_on_v6',
     LAST_SYNC_TIME: 'cc_erp_last_sync_v6',

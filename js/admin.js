@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V5)
+ * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.2 - LIVE)
  * ============================================================================
  */
 
@@ -295,6 +295,7 @@
   // MODULE 7: ACCOUNTING BOOK (EXPENSES (DR.), INCOME (CR.), ASSETS, LIABILITY)
   // --------------------------------------------------------------------------
   function renderAccountingModule() {
+    renderAccountingExtras();
     const st = API.getState();
     const ledgers = st.ledgers || [];
     const entries = st.accountingEntries || [];
@@ -520,6 +521,212 @@
     openModal('modal-ledger-pdf');
   };
 
+
+
+  function formatCleanOrderDate(rawDate) {
+    const s = String(rawDate || '').trim();
+    if (!s) return '';
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+    const d = new Date(s);
+    if (!isNaN(d.getTime())) {
+      const yyyy = d.getFullYear();
+      const mm = String(d.getMonth() + 1).padStart(2, '0');
+      const dd = String(d.getDate()).padStart(2, '0');
+      return `${yyyy}-${mm}-${dd}`;
+    }
+    return s;
+  }
+
+  function formatCleanOrderTime(rawTime) {
+    const s = String(rawTime || '').trim();
+    if (!s) return '';
+    if (/^\d{1,2}:\d{2}(\s?(AM|PM))?$/i.test(s)) return s;
+    const d = new Date(s);
+    if (!isNaN(d.getTime())) {
+      return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true });
+    }
+    return s;
+  }
+
+  function renderOrderDeliveryDispatchBlock(o, st) {
+    if (o.mode !== 'Delivery') return '';
+    if (o.status === 'Cancelled' || o.status === 'Returned') return '';
+    const riders = (st.deliveryRiders || []).filter(r => r.active !== false);
+    const dCfg = st.settings.delivery_config || {};
+    const stages = Array.isArray(dCfg.stages) && dCfg.stages.length
+      ? dCfg.stages
+      : ['Waiting for Pickup', 'Pickup Done', 'On the Way', 'Nearby Your Location', 'Delivered'];
+    const etas = Array.isArray(dCfg.etaPresets) && dCfg.etaPresets.length
+      ? dCfg.etaPresets
+      : ['5 min', '10 min', '15 min', 'Arriving Now'];
+
+    const curRiderName = o.deliveryBoyName || '';
+    const curRiderPhone = o.deliveryBoyPhone || '';
+    const curStage = o.deliveryStage || 'Waiting for Pickup';
+    const curEta = o.deliveryEta || '';
+
+    const riderOptions = riders.map(r => {
+      const sel = (r.name === curRiderName && String(r.phone || '') === String(curRiderPhone || '')) ? 'selected' : '';
+      return `<option value="${API.escapeHTML(r.name)}|${API.escapeHTML(r.phone || '')}" ${sel}>${API.escapeHTML(r.name)} ${r.phone ? `(${API.escapeHTML(r.phone)})` : ''}</option>`;
+    }).join('');
+
+    return `
+      <div class="bg-sky-50/80 border border-sky-200 rounded-xl p-2.5 text-xs space-y-2">
+        <div class="flex items-center justify-between gap-1">
+          <span class="font-extrabold text-sky-950">🛵 Delivery Boy Dispatch</span>
+          <span class="text-[10px] font-bold px-2 py-0.5 rounded bg-white border border-sky-200 text-sky-800">
+            ${API.escapeHTML(curStage)}${curEta ? ` • ${API.escapeHTML(curEta)}` : ''}
+          </span>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+          <select onchange="assignDeliveryRiderFromSelect('${API.escapeHTML(o.id)}', this.value)"
+            class="px-2 py-1.5 rounded-lg border border-sky-300 bg-white text-[11px] font-bold">
+            <option value="">-- Select Delivery Boy --</option>
+            ${riderOptions}
+          </select>
+          <input type="text" id="disp-rider-custom-${API.escapeHTML(o.id)}" value="${API.escapeHTML(curRiderName)}"
+            placeholder="Or Rider Name" class="px-2 py-1.5 rounded-lg border border-sky-300 bg-white text-[11px]" />
+        </div>
+
+        <div class="flex gap-1.5">
+          <input type="tel" id="disp-phone-custom-${API.escapeHTML(o.id)}" value="${API.escapeHTML(curRiderPhone)}"
+            placeholder="Rider Phone" class="flex-1 px-2 py-1 rounded-lg border border-sky-300 bg-white font-mono text-[11px]" />
+          <input type="text" id="disp-eta-custom-${API.escapeHTML(o.id)}" value="${API.escapeHTML(curEta)}"
+            placeholder="ETA (e.g. 5 min)" class="w-28 px-2 py-1 rounded-lg border border-sky-300 bg-white font-mono text-[11px]" />
+          <button type="button" onclick="saveOrderDispatchDetails('${API.escapeHTML(o.id)}')"
+            class="px-2.5 py-1 rounded-lg bg-sky-700 hover:bg-sky-800 text-white text-[11px] font-bold shrink-0">Save</button>
+        </div>
+
+        <div class="flex flex-wrap gap-1">
+          ${stages.map(stName => `
+            <button type="button" onclick="quickSetDeliveryStage('${API.escapeHTML(o.id)}', '${API.escapeHTML(stName)}')"
+              class="px-2 py-0.5 rounded-md border text-[10px] font-bold transition ${curStage === stName ? 'bg-sky-700 text-white border-sky-800' : 'bg-white text-sky-900 border-sky-200 hover:bg-sky-100'}">
+              ${API.escapeHTML(stName)}
+            </button>
+          `).join('')}
+        </div>
+
+        <div class="flex flex-wrap gap-1 pt-0.5">
+          ${etas.map(etaVal => `
+            <button type="button" onclick="quickSetDeliveryEta('${API.escapeHTML(o.id)}', '${API.escapeHTML(etaVal)}')"
+              class="px-2 py-0.5 rounded-md border text-[10px] font-mono font-bold transition ${curEta === etaVal ? 'bg-amber-600 text-white border-amber-700' : 'bg-white text-stone-700 border-stone-200 hover:bg-amber-50'}">
+              ⏱️ ${API.escapeHTML(etaVal)}
+            </button>
+          `).join('')}
+        </div>
+      </div>
+    `;
+  }
+
+  window.assignDeliveryRiderFromSelect = async function (orderId, val) {
+    const [namePart, phonePart] = String(val || '').split('|');
+    const order = API.getState().orders.find(o => String(o.id) === String(orderId));
+    const curStage = order?.deliveryStage || 'Pickup Done';
+    const curEta = order?.deliveryEta || '10 min';
+    await API.pushMutation('syncDeliveryDispatch', {
+      orderId,
+      deliveryBoyName: namePart || '',
+      deliveryBoyPhone: phonePart || '',
+      deliveryStage: namePart ? curStage : 'Waiting for Pickup',
+      deliveryEta: namePart ? curEta : ''
+    });
+    showToast(namePart ? `Assigned ${namePart}` : 'Delivery boy unassigned', 'success');
+  };
+
+  window.saveOrderDispatchDetails = async function (orderId) {
+    const nameEl = document.getElementById(`disp-rider-custom-${orderId}`);
+    const phoneEl = document.getElementById(`disp-phone-custom-${orderId}`);
+    const etaEl = document.getElementById(`disp-eta-custom-${orderId}`);
+    const deliveryBoyName = nameEl ? nameEl.value.trim() : '';
+    const deliveryBoyPhone = phoneEl ? phoneEl.value.trim() : '';
+    const deliveryEta = etaEl ? etaEl.value.trim() : '';
+    await API.pushMutation('syncDeliveryDispatch', {
+      orderId,
+      deliveryBoyName,
+      deliveryBoyPhone,
+      deliveryEta
+    });
+    showToast('Delivery dispatch details synced!', 'success');
+  };
+
+  window.quickSetDeliveryStage = async function (orderId, stageName) {
+    await API.pushMutation('syncDeliveryDispatch', {
+      orderId,
+      deliveryStage: stageName
+    });
+    showToast(`Delivery stage: ${stageName}`, 'success');
+  };
+
+  window.quickSetDeliveryEta = async function (orderId, etaVal) {
+    await API.pushMutation('syncDeliveryDispatch', {
+      orderId,
+      deliveryEta: etaVal
+    });
+    showToast(`Delivery ETA updated: ${etaVal}`, 'success');
+  };
+
+  window.resetDeliveryRiderForm = function () {
+    document.getElementById('rider-edit-id').value = '';
+    document.getElementById('rider-name-input').value = '';
+    document.getElementById('rider-phone-input').value = '';
+    document.getElementById('rider-vehicle-input').value = 'Bike';
+    document.getElementById('rider-active-check').checked = true;
+  };
+
+  window.editDeliveryRider = function (riderId) {
+    const r = (API.getState().deliveryRiders || []).find(x => String(x.id) === String(riderId));
+    if (!r) return;
+    document.getElementById('rider-edit-id').value = r.id;
+    document.getElementById('rider-name-input').value = r.name || '';
+    document.getElementById('rider-phone-input').value = r.phone || '';
+    document.getElementById('rider-vehicle-input').value = r.vehicle || 'Bike';
+    document.getElementById('rider-active-check').checked = r.active !== false;
+  };
+
+  window.saveDeliveryRiderForm = async function () {
+    const id = document.getElementById('rider-edit-id').value.trim();
+    const name = document.getElementById('rider-name-input').value.trim();
+    const phone = document.getElementById('rider-phone-input').value.trim();
+    const vehicle = document.getElementById('rider-vehicle-input').value.trim() || 'Bike';
+    const active = document.getElementById('rider-active-check').checked;
+    if (!name || !phone) {
+      showToast('Enter delivery boy name and phone', 'error');
+      return;
+    }
+    await API.pushMutation('saveDeliveryRider', { rider: { id, name, phone, vehicle, active } });
+    resetDeliveryRiderForm();
+    renderSettingsModule(true);
+    showToast('Delivery boy saved & synced!', 'success');
+  };
+
+  window.deleteDeliveryRiderAction = async function (riderId) {
+    await API.pushMutation('deleteDeliveryRider', { riderId });
+    renderSettingsModule(true);
+    showToast('Delivery boy removed', 'info');
+  };
+
+  window.saveDeliveryConfigForm = async function () {
+    const feeAmount = Math.max(0, Number(document.getElementById('del-fee-amount').value) || 0);
+    const freeAboveAmount = Math.max(0, Number(document.getElementById('del-free-above').value) || 0);
+    const stages = (document.getElementById('del-stages-input').value || '')
+      .split(',').map(s => s.trim()).filter(Boolean);
+    const etaPresets = (document.getElementById('del-eta-input').value || '')
+      .split(',').map(s => s.trim()).filter(Boolean);
+
+    await API.pushMutation('saveSetting', {
+      key: 'delivery_config',
+      value: {
+        feeAmount,
+        freeAboveAmount,
+        stages: stages.length ? stages : ['Waiting for Pickup', 'Pickup Done', 'On the Way', 'Nearby Your Location', 'Delivered'],
+        etaPresets: etaPresets.length ? etaPresets : ['5 min', '10 min', '15 min', 'Arriving Now']
+      }
+    });
+    showToast('Delivery fee, stages & ETA presets synced!', 'success');
+  };
+
+
   function renderDashboard() {
     const st = API.getState();
     const today = API.getLocalISODate(0);
@@ -597,7 +804,177 @@
     showToast('Wait time & rush status synced', 'success');
   };
 
+
+  let posPresetsLoaded = false;
+  function applyPosDefaultPresets() {
+    if (posPresetsLoaded) return;
+    const st = API.getState();
+    const pr = st.settings.pos_defaults || { mode: 'Dine-In', payment: 'Cash' };
+    const modeSel = document.getElementById('pos-order-mode');
+    const pModeSel = document.getElementById('pos-preset-mode');
+    const pPaySel = document.getElementById('pos-preset-pay');
+    if (pModeSel) pModeSel.value = pr.mode || 'Dine-In';
+    if (pPaySel) pPaySel.value = pr.payment || 'Cash';
+    if (modeSel && (pr.mode === 'Dine-In' || pr.mode === 'Takeaway')) modeSel.value = pr.mode;
+    if (pr.payment) setPosPayment(pr.payment);
+    posPresetsLoaded = true;
+  }
+
+  window.savePosPresets = async function () {
+    const mode = document.getElementById('pos-preset-mode')?.value || 'Dine-In';
+    const payment = document.getElementById('pos-preset-pay')?.value || 'Cash';
+    const modeSel = document.getElementById('pos-order-mode');
+    if (modeSel) modeSel.value = mode;
+    setPosPayment(payment);
+    renderInhouseCart();
+    await API.pushMutation('saveSetting', { key: 'pos_defaults', value: { mode, payment } });
+    showToast(`POS defaults saved (${mode} • ${payment})`, 'success');
+  };
+
+  function renderPosQuickCombosStrip() {
+    const strip = document.getElementById('pos-quick-combos-strip');
+    if (!strip) return;
+    const st = API.getState();
+    const items = st.items || [];
+    const pairings = Array.isArray(st.settings.signature_pairings) ? st.settings.signature_pairings : [];
+    const btns = [];
+
+    pairings.filter(p => p && p.active !== false && Array.isArray(p.itemIds) && p.itemIds.length >= 2).slice(0, 4).forEach(p => {
+      const resolved = p.itemIds.map(id => items.find(i => String(i.id) === String(id))).filter(Boolean);
+      if (resolved.length < 2) return;
+      const regSum = resolved.reduce((s, i) => s + Number(i.price || 0), 0);
+      const customPrice = Number(p.comboPrice || 0);
+      const finalPrice = (customPrice > 0 && customPrice < regSum) ? customPrice : regSum;
+      const soldOut = resolved.some(i => i.stock === 'sold_out');
+      btns.push(`
+        <button type="button" ${soldOut ? 'disabled' : ''} onclick="addPosComboToCart('${API.escapeHTML(String(p.id))}')"
+          class="px-3 py-1.5 rounded-xl border text-[11px] font-bold whitespace-nowrap shrink-0 ${soldOut ? 'bg-stone-100 text-stone-400 border-stone-200 cursor-not-allowed' : 'bg-amber-50 hover:bg-amber-100 text-amber-950 border-amber-300'}">
+          ⚡ ${API.escapeHTML(p.title)} <span class="font-mono">₹${finalPrice}</span>
+        </button>
+      `);
+    });
+
+    items.filter(i => i.stock !== 'sold_out').slice(0, 5).forEach(it => {
+      btns.push(`
+        <button type="button" onclick="addToPosCart('${API.escapeHTML(String(it.id))}')"
+          class="px-3 py-1.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-800 border border-stone-200 text-[11px] font-bold whitespace-nowrap shrink-0">
+          + ${API.escapeHTML(it.name)} <span class="font-mono text-amber-800">₹${Number(it.price || 0)}</span>
+        </button>
+      `);
+    });
+
+    strip.innerHTML = btns.join('') || `<span class="text-[11px] text-stone-400">No quick items available</span>`;
+  }
+
+  window.addPosComboToCart = function (pairId) {
+    const st = API.getState();
+    const combo = (st.settings.signature_pairings || []).find(p => String(p.id) === String(pairId));
+    if (!combo) return;
+    const resolved = (combo.itemIds || []).map(id => st.items.find(i => String(i.id) === String(id))).filter(Boolean);
+    if (resolved.length < 2 || resolved.some(i => i.stock === 'sold_out')) {
+      showToast('Combo item is sold out', 'error');
+      return;
+    }
+    resolved.forEach(it => addToPosCart(it.id));
+    showToast(`Added ${combo.title} to POS bill`, 'success');
+  };
+
+  window.updatePairingPhotoPreview = function () {
+    const p1 = API.normalizeGPhotoUrl((document.getElementById('pair-photo-1')?.value || '').trim());
+    const p2 = API.normalizeGPhotoUrl((document.getElementById('pair-photo-2')?.value || '').trim());
+    const prev1 = document.getElementById('pair-photo-preview-1');
+    const prev2 = document.getElementById('pair-photo-preview-2');
+    if (prev1) prev1.innerHTML = p1 && API.isImageUrl(p1) ? `<img referrerpolicy="no-referrer" src="${API.escapeHTML(p1)}" class="img-fit-square" onerror="this.outerHTML='1'" />` : '1';
+    if (prev2) prev2.innerHTML = p2 && API.isImageUrl(p2) ? `<img referrerpolicy="no-referrer" src="${API.escapeHTML(p2)}" class="img-fit-square" onerror="this.outerHTML='2'" />` : '2';
+  };
+
+  function renderAccountingExtras() {
+    const tplBox = document.getElementById('acc-quick-templates');
+    const sumBox = document.getElementById('acc-ek-click-summary');
+    if (!tplBox || !sumBox) return;
+
+    const templates = [
+      { label: '🥛 Milk / Dairy (Cash)', ledgerName: 'Milk, Tea & Raw Materials', mode: 'Cash', note: 'Daily milk & dairy purchase' },
+      { label: '📦 Packaging / Cups (UPI)', ledgerName: 'Packaging & Consumables', mode: 'UPI', note: 'Cups, carry bags & packaging' },
+      { label: '⚡ Rent / Electricity (Bank)', ledgerName: 'Shop Rent & Electricity', mode: 'Bank', note: 'Shop rent / electricity bill' }
+    ];
+
+    tplBox.innerHTML = templates.map((t, idx) => `
+      <button type="button" onclick="applyQuickExpenseTemplate(${idx})"
+        class="px-2.5 py-1 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-950 border border-amber-200 text-[11px] font-bold transition">
+        ${API.escapeHTML(t.label)}
+      </button>
+    `).join('');
+
+    window.applyQuickExpenseTemplate = function (idx) {
+      const tpl = templates[idx];
+      if (!tpl) return;
+      const st = API.getState();
+      const matchedLdg = (st.ledgers || []).find(l => String(l.name || '').toLowerCase().includes(tpl.ledgerName.split(' ')[0].toLowerCase()) && l.accountType === 'Expense')
+        || (st.ledgers || []).find(l => l.accountType === 'Expense');
+      document.getElementById('acc-entry-side').value = 'Dr';
+      if (matchedLdg) document.getElementById('acc-entry-ledger').value = matchedLdg.id;
+      document.getElementById('acc-entry-mode').value = tpl.mode;
+      document.getElementById('acc-entry-narration').value = tpl.note;
+      document.getElementById('acc-entry-amount').focus();
+      showToast(`Filled Dr. template: ${tpl.label}`, 'info');
+    };
+
+    const st = API.getState();
+    const today = API.getLocalISODate(0);
+    const monthPrefix = today.slice(0, 7);
+    const validOrders = (st.orders || []).filter(o => o.status !== 'Cancelled' && o.status !== 'Returned');
+    const todaySales = validOrders.filter(o => o.date === today).reduce((s, o) => s + Number(o.totalAmount || 0), 0);
+    const monthSales = validOrders.filter(o => String(o.date || '').startsWith(monthPrefix)).reduce((s, o) => s + Number(o.totalAmount || 0), 0);
+    const entries = st.accountingEntries || [];
+    const todayExp = entries.filter(e => e.date === today && e.accountType === 'Expense' && e.entrySide === 'Dr').reduce((s, e) => s + Number(e.amount || 0), 0);
+    const monthExp = entries.filter(e => String(e.date || '').startsWith(monthPrefix) && e.accountType === 'Expense' && e.entrySide === 'Dr').reduce((s, e) => s + Number(e.amount || 0), 0);
+    const netToday = todaySales - todayExp;
+    const netMonth = monthSales - monthExp;
+    const latestClosing = (st.cashClosings && st.cashClosings[0]) || null;
+
+    sumBox.innerHTML = `
+      <div class="p-2.5 rounded-xl bg-stone-50 border border-stone-200">
+        <div class="text-[10px] font-bold uppercase text-stone-500">Today Sales vs Exp</div>
+        <div class="font-mono font-extrabold text-stone-900 mt-0.5">₹${todaySales.toFixed(0)} <span class="text-rose-700">/ ₹${todayExp.toFixed(0)}</span></div>
+      </div>
+      <div class="p-2.5 rounded-xl bg-stone-50 border border-stone-200">
+        <div class="text-[10px] font-bold uppercase text-stone-500">Monthly Sales vs Exp</div>
+        <div class="font-mono font-extrabold text-stone-900 mt-0.5">₹${monthSales.toFixed(0)} <span class="text-rose-700">/ ₹${monthExp.toFixed(0)}</span></div>
+      </div>
+      <div class="p-2.5 rounded-xl bg-stone-50 border border-stone-200">
+        <div class="text-[10px] font-bold uppercase text-stone-500">Net P&amp;L (Today / Month)</div>
+        <div class="font-mono font-extrabold mt-0.5 ${netMonth >= 0 ? 'text-emerald-700' : 'text-rose-700'}">₹${netToday.toFixed(0)} / ₹${netMonth.toFixed(0)}</div>
+      </div>
+      <div class="p-2.5 rounded-xl bg-stone-50 border border-stone-200">
+        <div class="text-[10px] font-bold uppercase text-stone-500">Last Cash Drawer Close</div>
+        <div class="font-mono font-extrabold text-stone-900 mt-0.5">${latestClosing ? `${API.escapeHTML(latestClosing.status)} (₹${Number(latestClosing.actualCash || 0).toFixed(0)})` : 'Not closed yet'}</div>
+      </div>
+    `;
+  }
+
+  document.addEventListener('keydown', (e) => {
+    if (!e.altKey) return;
+    if (currentModule === 'inhouse') {
+      const k = String(e.key || '').toLowerCase();
+      if (k === 's') {
+        e.preventDefault();
+        document.getElementById('pos-search-input')?.focus();
+      } else if (k === 'c') {
+        e.preventDefault();
+        clearInhouseCart();
+        showToast('POS bill cleared (Alt+C)', 'info');
+      } else if (k === 'p') {
+        e.preventDefault();
+        const btn = document.getElementById('btn-pos-checkout');
+        if (btn && !btn.disabled) checkoutInhouseOrder();
+      }
+    }
+  });
+
   function renderInhouseCatalog() {
+    applyPosDefaultPresets();
+    renderPosQuickCombosStrip();
     const st = API.getState();
     const cats = st.categories.sort((a, b) => Number(a.order) - Number(b.order));
     document.getElementById('pos-category-pills').innerHTML = `
@@ -652,9 +1029,11 @@
   };
   window.clearInhouseCart = function () { posCart = []; renderInhouseCatalog(); renderInhouseCart(); };
   window.setPosPayment = function (method) {
-    posPaymentMethod = method;
-    ['Cash', 'UPI', 'Card'].forEach(m => {
-      document.getElementById(`pos-pay-${m}`).className = m === method
+    posPaymentMethod = (method === 'UPI') ? 'UPI' : 'Cash';
+    ['Cash', 'UPI'].forEach(m => {
+      const btn = document.getElementById(`pos-pay-${m}`);
+      if (!btn) return;
+      btn.className = m === posPaymentMethod
         ? 'py-2 rounded-xl border border-amber-500 bg-amber-50 text-amber-900 text-xs font-extrabold'
         : 'py-2 rounded-xl border border-stone-200 bg-white text-stone-600 text-xs font-bold';
     });
@@ -808,7 +1187,7 @@
                   <span class="px-2 py-0.5 rounded bg-stone-100 text-stone-700 text-[10px] font-bold">${API.escapeHTML(o.source || 'Online')}</span>
                   ${b2bBadge}
                 </div>
-                <div class="text-[11px] text-stone-500 mt-0.5">${API.escapeHTML(o.date)} • ${API.escapeHTML(o.time)} • <strong>${API.escapeHTML(o.mode)}</strong></div>
+                <div class="text-[11px] text-stone-500 mt-0.5">${API.escapeHTML(formatCleanOrderDate(o.date))} • ${API.escapeHTML(formatCleanOrderTime(o.time))} • <strong>${API.escapeHTML(o.mode)}</strong></div>
               </div>
               <button type="button" onclick="togglePinOrderAction('${o.id}')" class="px-2 py-1 rounded-lg border text-xs font-bold ${o.pinned ? 'bg-amber-100 border-amber-300 text-amber-900' : 'bg-stone-50 border-stone-200 text-stone-400'}">📌</button>
             </div>
@@ -819,6 +1198,7 @@
               ${o.tableNo ? `<div><strong>Table No:</strong> ${API.escapeHTML(o.tableNo)}</div>` : ''}
               ${o.address ? `<div><strong>Address:</strong> ${API.escapeHTML(o.address)}</div>` : ''}
             </div>
+            ${renderOrderDeliveryDispatchBlock(o, st)}
 
             <div class="bg-stone-50 rounded-xl p-2.5 border border-stone-200/70 space-y-1 text-xs">
               ${(o.items || []).map(i => `
@@ -1235,6 +1615,61 @@
       </button>
     `).join('');
 
+    const delOrders = filtered.filter(o => o.mode === 'Delivery');
+    const delPanel = document.getElementById('reports-delivery-boy-panel');
+    if (delPanel) {
+      if (!delOrders.length) {
+        delPanel.innerHTML = `<div class="text-xs text-stone-400">No Delivery orders in selected filter.</div>`;
+      } else {
+        const riderSummary = {};
+        delOrders.forEach(o => {
+          const rKey = o.deliveryBoyName || 'Unassigned Rider';
+          if (!riderSummary[rKey]) riderSummary[rKey] = { name: rKey, phone: o.deliveryBoyPhone || '', count: 0, amt: 0 };
+          riderSummary[rKey].count += 1;
+          if (o.status !== 'Cancelled' && o.status !== 'Returned') riderSummary[rKey].amt += Number(o.totalAmount || 0);
+        });
+
+        delPanel.innerHTML = `
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+            ${Object.values(riderSummary).map(rs => `
+              <div class="p-3 rounded-xl bg-sky-50/70 border border-sky-200 text-xs">
+                <div class="font-extrabold text-sky-950 truncate">${API.escapeHTML(rs.name)}</div>
+                ${rs.phone ? `<div class="text-[10px] font-mono text-sky-800">${API.escapeHTML(rs.phone)}</div>` : ''}
+                <div class="mt-1 flex justify-between font-mono">
+                  <span>${rs.count} deliveries</span>
+                  <strong class="text-emerald-700">₹${rs.amt.toFixed(0)}</strong>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+          <div class="overflow-x-auto border border-stone-200 rounded-xl">
+            <table class="w-full text-left border-collapse text-xs">
+              <thead class="bg-stone-50 text-stone-600 uppercase text-[10px] border-b border-stone-200">
+                <tr>
+                  <th class="py-2 px-3">Token / Date</th>
+                  <th class="py-2 px-3">Delivery Boy</th>
+                  <th class="py-2 px-3">Stage &amp; ETA</th>
+                  <th class="py-2 px-3">Delivery Location</th>
+                  <th class="py-2 px-3 text-right">Amount</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-stone-100">
+                ${delOrders.map(o => `
+                  <tr>
+                    <td class="py-2 px-3 font-mono whitespace-nowrap"><strong>#${o.token}</strong> <span class="text-[10px] text-stone-400">${API.escapeHTML(o.date)}</span></td>
+                    <td class="py-2 px-3 font-bold text-stone-900">${API.escapeHTML(o.deliveryBoyName || 'Unassigned')} ${o.deliveryBoyPhone ? `<span class="text-[10px] font-mono text-stone-500">(${API.escapeHTML(o.deliveryBoyPhone)})</span>` : ''}</td>
+                    <td class="py-2 px-3"><span class="px-2 py-0.5 rounded bg-sky-100 text-sky-900 text-[10px] font-bold">${API.escapeHTML(o.deliveryStage || o.status)}</span> ${o.deliveryEta ? `<span class="font-mono text-[10px] text-amber-800">(${API.escapeHTML(o.deliveryEta)})</span>` : ''}</td>
+                    <td class="py-2 px-3 text-stone-700">${API.escapeHTML(o.address || '—')}</td>
+                    <td class="py-2 px-3 text-right font-mono font-bold">₹${Number(o.totalAmount || 0).toFixed(2)}</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        `;
+      }
+    }
+
     const tbody = document.getElementById('reports-table-tbody');
     if (!filtered.length) {
       tbody.innerHTML = `<tr><td colspan="8" class="py-6 text-center text-stone-400">No orders found for selected report filters.</td></tr>`;
@@ -1284,7 +1719,7 @@
 
   window.switchSettingsSubTab = function (tab) {
     settingsSubTab = tab;
-    ['admins', 'header', 'footer', 'ops', 'adminheader', 'pairings'].forEach(t => {
+    ['admins', 'header', 'footer', 'ops', 'adminheader', 'pairings', 'delivery', 'buyersettings'].forEach(t => {
       document.getElementById(`settings-panel-${t}`).classList.toggle('hidden', t !== tab);
       document.getElementById(`set-tab-${t}`).className = t === tab
         ? 'px-3.5 py-2 rounded-xl text-xs font-extrabold bg-stone-900 text-white'
@@ -1349,9 +1784,7 @@
     document.getElementById('ops-notice-tone').value = n.tone || 'Info';
     document.getElementById('ops-notice-text').value = n.text || '';
 
-    const u = st.settings.upi_config || {};
-    document.getElementById('ops-upi-id').value = u.upiId || '';
-    document.getElementById('ops-upi-name').value = u.payeeName || '';
+
 
     const ah = st.settings.admin_header_cms || {};
     const admTitleInp = document.getElementById('cms-admin-title');
@@ -1359,7 +1792,53 @@
     if (admTitleInp) admTitleInp.value = ah.erpTitle || 'Chai & Crumb ERP';
     if (admLogoInp) admLogoInp.value = ah.logoUrl || '';
     previewAdminHeaderLogo();
+
+    const dc = st.settings.delivery_config || {};
+    const feeEl = document.getElementById('del-fee-amount');
+    const freeEl = document.getElementById('del-free-above');
+    const stgEl = document.getElementById('del-stages-input');
+    const etaEl = document.getElementById('del-eta-input');
+    if (feeEl) feeEl.value = Number(dc.feeAmount ?? 25);
+    if (freeEl) freeEl.value = Number(dc.freeAboveAmount ?? 299);
+    if (stgEl) stgEl.value = (dc.stages || ['Waiting for Pickup', 'Pickup Done', 'On the Way', 'Nearby Your Location', 'Delivered']).join(', ');
+    if (etaEl) etaEl.value = (dc.etaPresets || ['5 min', '10 min', '15 min', 'Arriving Now']).join(', ');
+
+    const ridersListEl = document.getElementById('settings-riders-list');
+    if (ridersListEl) {
+      const rList = st.deliveryRiders || [];
+      ridersListEl.innerHTML = rList.length
+        ? rList.map(r => `
+            <div class="p-2.5 rounded-xl bg-white border border-stone-200 flex items-center justify-between text-xs">
+              <div>
+                <div class="font-bold text-stone-900">${API.escapeHTML(r.name)} <span class="text-[10px] text-stone-500">(${API.escapeHTML(r.vehicle || 'Bike')})</span></div>
+                <div class="text-[10px] font-mono text-stone-500">${API.escapeHTML(r.phone || '')} • <strong class="${r.active !== false ? 'text-emerald-700' : 'text-rose-600'}">${r.active !== false ? 'Active' : 'Inactive'}</strong></div>
+              </div>
+              <div class="flex gap-1">
+                <button type="button" onclick="editDeliveryRider('${API.escapeHTML(r.id)}')" class="px-2 py-1 rounded bg-amber-50 text-amber-900 border border-amber-200 text-[10px] font-bold">Edit</button>
+                <button type="button" onclick="deleteDeliveryRiderAction('${API.escapeHTML(r.id)}')" class="px-2 py-1 rounded bg-rose-50 text-rose-700 text-[10px] font-bold">✕</button>
+              </div>
+            </div>
+          `).join('')
+        : `<div class="text-xs text-stone-400">No delivery boys added yet.</div>`;
+    }
+
+    const pm = st.settings.buyer_payment_methods || { upi: true, cash: true };
+    const cashChk = document.getElementById('bs-pay-cash');
+    if (cashChk) cashChk.checked = pm.cash !== false;
+
+
+
   }
+
+
+  window.saveBuyerSettingsAll = async function () {
+    const cash = Boolean(document.getElementById('bs-pay-cash')?.checked);
+    await API.pushMutation('saveSetting', {
+      key: 'buyer_payment_methods',
+      value: { upi: true, cash }
+    });
+    showToast(`✅ Payment settings saved (UPI & ${cash ? 'Cash' : 'UPI Only'})!`, 'success');
+  };
 
   function renderSignaturePairingsAdmin() {
     const st = API.getState();
@@ -1395,7 +1874,15 @@
         <div class="p-4 rounded-2xl border border-stone-200 bg-stone-50 flex flex-col justify-between gap-2.5">
           <div class="space-y-1">
             <div class="flex items-start justify-between gap-2">
-              <div class="font-extrabold text-sm text-stone-900">${API.escapeHTML(p.title)}</div>
+              <div class="flex items-center gap-2">
+                ${(() => {
+                  const pThumb = API.parseItemPhotos(p.photo1 || p.photo2 || '')[0] || '';
+                  return API.isImageUrl(pThumb)
+                    ? `<img referrerpolicy="no-referrer" src="${API.escapeHTML(pThumb)}" alt="" class="w-8 h-8 rounded-lg object-cover shrink-0 border border-amber-200" onerror="this.remove()" />`
+                    : '';
+                })()}
+                <div class="font-extrabold text-sm text-stone-900">${API.escapeHTML(p.title)}</div>
+              </div>
               <div class="flex items-center gap-1 shrink-0">
                 ${hasSoldOut ? `<span class="px-2 py-0.5 rounded bg-rose-100 text-rose-700 text-[10px] font-extrabold">Item Sold Out</span>` : ''}
                 <span class="px-2 py-0.5 rounded text-[10px] font-bold ${p.active !== false ? 'bg-emerald-100 text-emerald-700' : 'bg-stone-200 text-stone-600'}">${p.active !== false ? 'Active' : 'Hidden'}</span>
@@ -1438,6 +1925,9 @@
     document.getElementById('pair-item-2').value = '';
     document.getElementById('pair-item-3').value = '';
     document.getElementById('pair-active').checked = true;
+    if (document.getElementById('pair-photo-1')) document.getElementById('pair-photo-1').value = '';
+    if (document.getElementById('pair-photo-2')) document.getElementById('pair-photo-2').value = '';
+    updatePairingPhotoPreview();
     updatePairingPricePreview();
   };
 
@@ -1452,6 +1942,9 @@
     document.getElementById('pair-item-2').value = (p.itemIds && p.itemIds[1]) || '';
     document.getElementById('pair-item-3').value = (p.itemIds && p.itemIds[2]) || '';
     document.getElementById('pair-active').checked = p.active !== false;
+    if (document.getElementById('pair-photo-1')) document.getElementById('pair-photo-1').value = p.photo1 || '';
+    if (document.getElementById('pair-photo-2')) document.getElementById('pair-photo-2').value = p.photo2 || '';
+    updatePairingPhotoPreview();
     updatePairingPricePreview();
   };
 
@@ -1463,6 +1956,8 @@
       .filter(Boolean);
     const comboPrice = Number(document.getElementById('pair-combo-price').value) || 0;
     const active = document.getElementById('pair-active').checked;
+    const photo1 = API.normalizeGPhotoUrl((document.getElementById('pair-photo-1')?.value || '').trim());
+    const photo2 = API.normalizeGPhotoUrl((document.getElementById('pair-photo-2')?.value || '').trim());
 
     if (!title || itemIds.length < 2) {
       showToast('Enter a Combo Title and select at least 2 menu items', 'error');
@@ -1470,7 +1965,7 @@
     }
 
     const existing = [...(API.getState().settings.signature_pairings || [])];
-    const obj = { id, title, itemIds, comboPrice, active };
+    const obj = { id, title, itemIds, comboPrice, photo1, photo2, active };
     const idx = existing.findIndex(x => String(x.id) === String(id));
     if (idx !== -1) existing[idx] = obj;
     else existing.push(obj);
@@ -1647,14 +2142,7 @@
     showToast('Pinned notice synced!', 'success');
   };
 
-  window.saveOpsUpi = async function () {
-    const upi_config = {
-      upiId: document.getElementById('ops-upi-id').value.trim(),
-      payeeName: document.getElementById('ops-upi-name').value.trim()
-    };
-    await API.pushMutation('saveSetting', { key: 'upi_config', value: upi_config });
-    showToast('UPI QR config saved!', 'success');
-  };
+
 
   window.resetDailyTokenCounter = async function () {
     await API.pushMutation('resetDailyToken', {});
