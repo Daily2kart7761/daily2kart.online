@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/buyer.js — LUXURY BUYER PORTAL + CASHFREE PG SDK CHECKOUT & REDIRECT (V6.20.8 - LIVE)
+ * js/buyer.js — LUXURY BUYER PORTAL + CASHFREE PG SDK CHECKOUT & REDIRECT (V6.20.9 - LIVE)
  * ============================================================================
  */
 
@@ -1545,24 +1545,32 @@
               });
               if (checkoutPromise && typeof checkoutPromise.then === 'function') {
                 checkoutPromise.then((res) => {
-                  if (res && res.error) {
-                    window.open(fallbackFormUrl, '_blank', 'noopener');
-                  } else if (res && res.paymentDetails && res.paymentDetails.paymentMessage) {
+                  const hasPaidMsg = Boolean(res && res.paymentDetails && res.paymentDetails.paymentMessage);
+                  const isSuccessStatus = Boolean(res && res.paymentDetails && /^(success|paid|completed)$/i.test(String(res.paymentDetails.paymentStatus || '')));
+                  if (hasPaidMsg || isSuccessStatus) {
                     window.triggerPaymentSuccessRedirect(order.id, order.token || '');
+                    return;
                   }
+                  if (typeof window.redirectToOrderHomeNow === 'function') {
+                    window.redirectToOrderHomeNow(order.token || '');
+                  }
+                  showToast('Checkout closed — you can pay anytime from receipt or Order History', 'info');
                 }).catch(() => {
-                  window.open(fallbackFormUrl, '_blank', 'noopener');
+                  if (typeof window.redirectToOrderHomeNow === 'function') {
+                    window.redirectToOrderHomeNow(order.token || '');
+                  }
+                  showToast('Checkout closed — you can pay anytime from receipt or Order History', 'info');
                 });
               }
               return;
             }
           }
         } catch (_sdkErr) {
-          // Fallback to Cashfree payment form if modal SDK cannot render
+          showToast('Cashfree popup unavailable — use receipt or Order History to retry', 'error');
+          return;
         }
 
-        showToast(`Opening Cashfree Payment Page — ₹${formattedAmt} copied`, 'info');
-        window.open(fallbackFormUrl, '_blank', 'noopener');
+        showToast('Cashfree popup unavailable — use receipt or Order History to retry', 'error');
         return;
       }
 
