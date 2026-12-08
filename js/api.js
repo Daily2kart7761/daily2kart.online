@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.7 - LIVE)
+ * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.8 - LIVE)
  * ============================================================================
  */
 
@@ -145,7 +145,7 @@
           mode: 'Live',
           merchantId: '890403b7b32bf08b6a35629cd9304098',
           checkoutUrl: 'https://cfpe.me/nirmalkumarparida',
-          buttonLabel: 'Pay Online via Gateway',
+          buttonLabel: 'PAY ONLINE',
           ...(CFG.PAYMENT_GATEWAY || {})
         },
         pinned_notice: { active: true, text: 'Fresh batch of hot samosas & steamed momos ready now! UPI & Cash accepted.', tone: 'Info' },
@@ -321,7 +321,7 @@
           mode: 'Live',
           merchantId: '890403b7b32bf08b6a35629cd9304098',
           checkoutUrl: 'https://cfpe.me/nirmalkumarparida',
-          buttonLabel: 'Pay Online via Gateway',
+          buttonLabel: 'PAY ONLINE',
           ...(CFG.PAYMENT_GATEWAY || {})
         },
         buyer_payment_methods: {

@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/config.js — CENTRAL CONFIGURATION FOR BUYER & ADMIN PORTALS (V6.20.7 - LIVE)
+ * js/config.js — CENTRAL CONFIGURATION FOR BUYER & ADMIN PORTALS (V6.20.8 - LIVE)
  * ============================================================================
  */
 window.POS_CONFIG = {
@@ -11,11 +11,11 @@ window.POS_CONFIG = {
     mode: 'Live',
     merchantId: '890403b7b32bf08b6a35629cd9304098',
     checkoutUrl: 'https://cfpe.me/nirmalkumarparida',
-    buttonLabel: 'Pay Online via Gateway'
+    buttonLabel: 'PAY ONLINE'
   },
 
   // Deployed Google Apps Script Web App URL
-  DEFAULT_GAS_URL: 'https://script.google.com/macros/s/AKfycbyQHA0UFFE5xiHQdoeWDJYvZe87ClTfuPQQ1Cb0RR55o3Ig20fF-ei3dFokns8sPn6a/exec',
+  DEFAULT_GAS_URL: 'https://script.google.com/macros/s/AKfycbzQ70_tV6Qu6wwpl2903b5UDwWMUgjUitopLXWgLmHCRAmltUkRBN6f54UuQYYf4rh5/exec',
 
   // Optional direct Google Sheet URL for quick-open button
   DEFAULT_SHEET_URL: 'https://docs.google.com/spreadsheets/d/17qZTXGvpJeq73e_a0KMsFYdJyxcuyM6qcEt77CDBWLg/edit',

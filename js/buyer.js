@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/buyer.js — LUXURY BUYER PORTAL + CASHFREE PG SDK CHECKOUT & REDIRECT (V6.20.7 - LIVE)
+ * js/buyer.js — LUXURY BUYER PORTAL + CASHFREE PG SDK CHECKOUT & REDIRECT (V6.20.8 - LIVE)
  * ============================================================================
  */
 
@@ -1154,7 +1154,7 @@
               </button>
             </div>
             <div class="grid grid-cols-3 gap-1.5">
-              <button type="button" id="btn-launch-gw-checkout" onclick="retryGatewayCheckoutFromReceipt()" class="col-span-3 py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-sm">${API.escapeHTML(gw.buttonLabel || 'Pay Online via Gateway')} →</button>
+              <button type="button" id="btn-launch-gw-checkout" onclick="retryGatewayCheckoutFromReceipt()" class="col-span-3 py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-sm">PAY ONLINE →</button>
               <button type="button" onclick="openOrderHistoryFromRedirect()" class="col-span-2 py-2 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold">📜 Order History</button>
               <button type="button" onclick="cancelGatewayPaymentPopup('${API.escapeHTML(String(order.id))}', '${API.escapeHTML(String(order.token || ''))}')" class="py-2 px-3 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-300 text-xs font-extrabold">✕ Cancel</button>
             </div>
@@ -1508,7 +1508,7 @@
     const payBtn = document.getElementById('btn-launch-gw-checkout');
     if (payBtn) {
       payBtn.disabled = true;
-      payBtn.textContent = '⏳ Starting ' + gw.provider + ' Checkout...';
+      payBtn.textContent = '⏳ PAY ONLINE...';
     }
 
     try {
@@ -1577,7 +1577,7 @@
     } finally {
       if (payBtn) {
         payBtn.disabled = false;
-        payBtn.textContent = (gw.buttonLabel || 'Pay Online via Gateway') + ' →';
+        payBtn.textContent = 'PAY ONLINE →';
       }
     }
   };
