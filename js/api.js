@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.4 - LIVE)
+ * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.6 - LIVE)
  * ============================================================================
  */
 
@@ -247,6 +247,42 @@
     }
   }
 
+  const AWAITING_PAYMENT_MAX_MS = 6 * 60 * 60 * 1000;
+
+  function expireStaleAwaitingOrdersLocal(ordersList) {
+    if (!Array.isArray(ordersList) || !ordersList.length) return [];
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
+    let changed = false;
+    const updated = ordersList.map(o => {
+      if (o && o.status === 'Awaiting Payment') {
+        let ts = 0;
+        if (o.updatedAt) {
+          const d = new Date(o.updatedAt);
+          if (!isNaN(d.getTime())) ts = d.getTime();
+        }
+        if (!ts && o.date) {
+          const d2 = new Date(`${o.date} ${o.time || '00:00:00'}`);
+          if (!isNaN(d2.getTime())) ts = d2.getTime();
+        }
+        if (ts > 0 && (nowMs - ts) >= AWAITING_PAYMENT_MAX_MS) {
+          changed = true;
+          return {
+            ...o,
+            status: 'Cancelled',
+            cancelReason: o.cancelReason || 'Auto-cancelled: Payment not completed within 6 hours',
+            updatedAt: nowIso
+          };
+        }
+      }
+      return o;
+    });
+    if (changed) {
+      try { localStorage.setItem(K.ORDERS, JSON.stringify(updated)); } catch (_) {}
+    }
+    return updated;
+  }
+
   function getState() {
     ensureLocalDefaults();
     const rawSettings = JSON.parse(localStorage.getItem(K.SETTINGS) || '{}');
@@ -262,7 +298,7 @@
     return {
       categories: JSON.parse(localStorage.getItem(K.CATEGORIES) || '[]'),
       items: JSON.parse(localStorage.getItem(K.ITEMS) || '[]'),
-      orders: JSON.parse(localStorage.getItem(K.ORDERS) || '[]'),
+      orders: expireStaleAwaitingOrdersLocal(JSON.parse(localStorage.getItem(K.ORDERS) || '[]')),
       admins: JSON.parse(localStorage.getItem(K.ADMINS) || '[]'),
       ledgers: JSON.parse(localStorage.getItem(K.LEDGERS) || '[]'),
       accountingEntries: JSON.parse(localStorage.getItem(K.ACCOUNTING_ENTRIES) || '[]'),
@@ -308,7 +344,7 @@
       }))));
     }
     if (Array.isArray(partial.orders)) {
-      localStorage.setItem(K.ORDERS, JSON.stringify(partial.orders));
+      localStorage.setItem(K.ORDERS, JSON.stringify(expireStaleAwaitingOrdersLocal(partial.orders)));
     }
     if (Array.isArray(partial.admins) && partial.admins.length > 0) {
       localStorage.setItem(K.ADMINS, JSON.stringify(partial.admins.map((a, idx) => ({

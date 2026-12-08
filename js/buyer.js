@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/buyer.js — LUXURY BUYER PORTAL + CASHFREE PG SDK CHECKOUT & REDIRECT (V6.20.4 - LIVE)
+ * js/buyer.js — LUXURY BUYER PORTAL + CASHFREE PG SDK CHECKOUT & REDIRECT (V6.20.6 - LIVE)
  * ============================================================================
  */
 
@@ -932,9 +932,13 @@
   window.placeOrder = async function () {
     if (!cart.length) return;
     const activeBuyer = getActiveBuyer();
-    const buyerName = document.getElementById('cart-customer-name').value.trim();
-    const rawPhone = document.getElementById('cart-customer-phone').value.trim() || (activeBuyer ? activeBuyer.phone : '');
+    const trayName = document.getElementById('cart-customer-name').value.trim();
+    const trayPhone = document.getElementById('cart-customer-phone').value.trim();
+    const buyerName = trayName || (activeBuyer ? String(activeBuyer.name || '').trim() : '');
+    const rawPhone = trayPhone || (activeBuyer ? String(activeBuyer.phone || '').trim() : '');
     const buyerPhone = normalizePhone10(rawPhone);
+    if (buyerName && !trayName) document.getElementById('cart-customer-name').value = buyerName;
+    if (buyerPhone && !trayPhone) document.getElementById('cart-customer-phone').value = buyerPhone;
     const tableNo = document.getElementById('cart-table-no').value.trim();
     const address = document.getElementById('cart-delivery-address').value.trim();
     const note = document.getElementById('cart-order-note').value.trim();
@@ -1034,24 +1038,49 @@
     }
   };
 
+  window.copyReceiptFieldText = async function (text, label) {
+    const val = String(text || '').trim();
+    if (!val) {
+      showToast(`${label} not available`, 'error');
+      return;
+    }
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(val);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = val;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        ta.remove();
+      }
+      showToast(`✅ Copied ${label}: ${val}`, 'success');
+    } catch (_) {
+      showToast(`Copied ${label}: ${val}`, 'info');
+    }
+  };
+
   function openReceiptModal(order) {
     lastReceiptOrder = order;
     const st = API.getState();
+    const activeBuyer = getActiveBuyer();
     const cafeName = st.settings.header_cms?.cafeName || 'DAILY2KART';
-    const upi = st.settings.upi_config || { upiId: 'chaiandcrumb@upi', payeeName: cafeName };
-    const upiLink = `upi://pay?pa=${encodeURIComponent(upi.upiId)}&pn=${encodeURIComponent(upi.payeeName || cafeName)}&am=${Number(order.totalAmount).toFixed(2)}&cu=INR`;
-    const qrApiUrl = `https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=${encodeURIComponent(upiLink)}`;
+    const finalAmtStr = Number(order.totalAmount || 0).toFixed(2);
+    const resolvedBuyerName = String(order.buyerName || activeBuyer?.name || 'Guest').trim();
+    const resolvedBuyerPhone = normalizePhone10(order.buyerPhone || activeBuyer?.phone || '');
+    const copyAllPayload = `Amount: ₹${finalAmtStr} | Phone: ${resolvedBuyerPhone || 'N/A'} | Name: ${resolvedBuyerName} | Token #${order.token}`;
 
     lastReceiptToken = order.token;
     lastReceiptText = [
       `${cafeName.toUpperCase()} — TOKEN #${order.token}`,
       `Order ID: ${order.id} | ${order.date} ${order.time}`,
-      `Customer: ${order.buyerName} | Mode: ${order.mode}`,
+      `Customer: ${resolvedBuyerName} (${resolvedBuyerPhone}) | Mode: ${order.mode}`,
       order.accountType === 'B2B' ? `B2B GSTIN: ${order.gstin || ''}` : '',
       '----------------------------------------',
       ...(order.items || []).map(i => `${i.qty}x ${i.name} - ₹${(i.price * i.qty).toFixed(2)}`),
       '----------------------------------------',
-      `Grand Total (${order.paymentMethod}): ₹${Number(order.totalAmount).toFixed(2)}`
+      `Grand Total (${order.paymentMethod}): ₹${finalAmtStr}`
     ].filter(Boolean).join('\n');
 
     document.getElementById('receipt-printable').innerHTML = `
@@ -1062,27 +1091,72 @@
         </div>
       </div>
       <div class="text-[11px] space-y-0.5">
-        <div class="flex justify-between"><span>Customer:</span><strong>${API.escapeHTML(order.buyerName)}</strong></div>
+        <div class="flex justify-between"><span>Name:</span><strong>${API.escapeHTML(resolvedBuyerName)}</strong></div>
+        <div class="flex justify-between"><span>Phone *:</span><strong>${API.escapeHTML(resolvedBuyerPhone || '—')}</strong></div>
         ${order.accountType === 'B2B' ? `<div class="flex justify-between"><span>B2B GSTIN:</span><strong>${API.escapeHTML(order.gstin || '')}</strong></div>` : ''}
         <div class="flex justify-between"><span>Mode:</span><strong>${API.escapeHTML(order.mode)} ${order.tableNo ? `(${API.escapeHTML(order.tableNo)})` : ''}</strong></div>
         ${order.address ? `<div><span>Address:</span> ${API.escapeHTML(order.address)}</div>` : ''}
       </div>
       <div class="border-y border-dashed border-stone-300 py-2 space-y-1 text-[11px]">
         ${(order.items || []).map(i => `<div class="flex justify-between"><span>${i.qty} × ${API.escapeHTML(i.name)}</span><strong>₹${(i.price * i.qty).toFixed(2)}</strong></div>`).join('')}
+        ${Number(order.discountAmount || 0) > 0 ? `<div class="flex justify-between text-emerald-700"><span>Discount</span><span>-₹${Number(order.discountAmount).toFixed(2)}</span></div>` : ''}
+        ${Number(order.packagingFee || 0) > 0 ? `<div class="flex justify-between text-stone-600"><span>Packaging / Delivery</span><span>+₹${Number(order.packagingFee).toFixed(2)}</span></div>` : ''}
       </div>
       <div class="flex justify-between text-sm font-extrabold">
         <span>TOTAL (${API.escapeHTML(order.paymentMethod)})</span>
-        <span>₹${Number(order.totalAmount).toFixed(2)}</span>
+        <span>₹${finalAmtStr}</span>
       </div>
       ${(() => {
         const gw = st.settings.payment_gateway_config || {};
         const showGw = gw.enabled && gw.provider && gw.provider !== 'Direct UPI Only' && order.paymentMethod === 'UPI';
         return showGw ? `
-          <div class="pt-2.5 border-t border-dashed border-stone-300 text-center space-y-2 no-print">
-            <div class="text-[10px] font-extrabold text-sky-900">🏦 ${API.escapeHTML(gw.provider)} (${API.escapeHTML(gw.mode || 'Live')}) • ₹${Number(order.totalAmount).toFixed(2)}</div>
-            <div class="grid grid-cols-2 gap-2">
-              <button type="button" id="btn-launch-gw-checkout" onclick="retryGatewayCheckoutFromReceipt()" class="py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-sm">${API.escapeHTML(gw.buttonLabel || 'Pay Online via Gateway')} →</button>
-              <button type="button" onclick="cancelGatewayPaymentPopup('${API.escapeHTML(String(order.id))}', '${API.escapeHTML(String(order.token || ''))}')" class="py-2.5 px-3 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-300 text-xs font-extrabold">✕ Cancel</button>
+          <div class="pt-3 border-t border-dashed border-stone-300 space-y-2.5 no-print font-sans">
+            <div class="rounded-2xl bg-gradient-to-br from-amber-50 via-orange-50 to-sky-50 border border-amber-300 p-3 text-left space-y-2 shadow-sm">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-[10px] font-extrabold uppercase tracking-wider text-sky-900">🏦 ${API.escapeHTML(gw.provider)} (${API.escapeHTML(gw.mode || 'Live')})</span>
+                <span class="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-950 font-mono text-[10px] font-extrabold">Auto-cancels in 6h if unpaid</span>
+              </div>
+              <div class="flex items-center justify-between gap-2 bg-white rounded-xl px-3 py-2 border border-amber-200">
+                <div>
+                  <div class="text-[10px] font-bold uppercase text-stone-500">Final Payable Amount</div>
+                  <div class="font-mono text-lg font-extrabold text-emerald-700">₹${finalAmtStr}</div>
+                </div>
+                <button type="button" onclick="copyReceiptFieldText('${API.escapeHTML(finalAmtStr)}', 'Amount (₹${API.escapeHTML(finalAmtStr)})')"
+                  class="px-3 py-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 active:scale-95 text-white text-[11px] font-extrabold shadow-sm">
+                  📋 Copy ${API.escapeHTML(finalAmtStr)}
+                </button>
+              </div>
+              <div class="grid grid-cols-2 gap-1.5 text-[11px]">
+                <div class="bg-white rounded-xl px-2.5 py-1.5 border border-stone-200 flex items-center justify-between gap-1">
+                  <div class="min-w-0">
+                    <div class="text-[9px] font-bold uppercase text-stone-400">Phone Number *</div>
+                    <div class="font-mono font-extrabold text-stone-900 truncate">${API.escapeHTML(resolvedBuyerPhone || 'N/A')}</div>
+                  </div>
+                  <button type="button" onclick="copyReceiptFieldText('${API.escapeHTML(resolvedBuyerPhone)}', 'Phone Number')"
+                    class="px-2 py-1 rounded-lg bg-sky-100 hover:bg-sky-200 text-sky-950 text-[10px] font-extrabold shrink-0">
+                    📋 Copy
+                  </button>
+                </div>
+                <div class="bg-white rounded-xl px-2.5 py-1.5 border border-stone-200 flex items-center justify-between gap-1">
+                  <div class="min-w-0">
+                    <div class="text-[9px] font-bold uppercase text-stone-400">Buyer Name</div>
+                    <div class="font-bold text-stone-900 truncate">${API.escapeHTML(resolvedBuyerName)}</div>
+                  </div>
+                  <button type="button" onclick="copyReceiptFieldText('${API.escapeHTML(resolvedBuyerName)}', 'Buyer Name')"
+                    class="px-2 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-950 text-[10px] font-extrabold shrink-0">
+                    📋 Copy
+                  </button>
+                </div>
+              </div>
+              <button type="button" onclick="copyReceiptFieldText('${API.escapeHTML(copyAllPayload)}', 'All Payment Details')"
+                class="w-full py-1.5 px-3 rounded-xl bg-white hover:bg-stone-50 border border-stone-300 text-stone-800 text-[11px] font-extrabold">
+                📑 Copy All Details (Amount + Phone + Name)
+              </button>
+            </div>
+            <div class="grid grid-cols-3 gap-1.5">
+              <button type="button" id="btn-launch-gw-checkout" onclick="retryGatewayCheckoutFromReceipt()" class="col-span-3 py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-sm">${API.escapeHTML(gw.buttonLabel || 'Pay Online via Gateway')} →</button>
+              <button type="button" onclick="openOrderHistoryFromRedirect()" class="col-span-2 py-2 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold">📜 Order History</button>
+              <button type="button" onclick="cancelGatewayPaymentPopup('${API.escapeHTML(String(order.id))}', '${API.escapeHTML(String(order.token || ''))}')" class="py-2 px-3 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-300 text-xs font-extrabold">✕ Cancel</button>
             </div>
           </div>
         ` : '';
@@ -1453,7 +1527,7 @@
         }));
 
         const directLiveUrl = payload.redirectUrl || payload.checkoutUrl || gw.checkoutUrl || 'https://cfpe.me/nirmalkumarparida';
-        showToast('Opening Cashfree Payment Page (₹' + Number(order.totalAmount || 0).toFixed(2) + ')...', 'info');
+        showToast(`Opening Cashfree Payment Page — Enter ₹${Number(order.totalAmount || 0).toFixed(2)} (${order.buyerName || 'Buyer'})`, 'info');
         window.open(directLiveUrl, '_blank', 'noopener');
         return;
       }
