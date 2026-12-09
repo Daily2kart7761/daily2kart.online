@@ -9,6 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="css/admin.css" />
+  <link rel="stylesheet" href="modules/payment/payment.css" />
 </head>
 <body class="text-stone-900 min-h-screen flex flex-col selection:bg-amber-300 selection:text-amber-950">
 
@@ -743,11 +744,11 @@
 
       <div id="settings-panel-buyersettings" class="hidden bg-white rounded-2xl border border-stone-200 p-5 shadow-sm space-y-6">
         <div class="pb-3 border-b border-stone-100">
-          <h3 class="font-extrabold text-base text-stone-900">💳 Buyer Checkout Payment Methods</h3>
-          <p class="text-xs text-stone-500">UPI is always active; toggle Cash on Counter / Delivery. Payment gateway is managed directly in code.</p>
+          <h3 class="font-extrabold text-base text-stone-900">💳 Buyer Checkout Payment Methods &amp; Gateway Health</h3>
+          <p class="text-xs text-stone-500">UPI is always active; toggle Cash on Counter / Delivery and verify live Cashfree connection.</p>
         </div>
 
-        <div class="max-w-xl">
+        <div class="max-w-2xl space-y-4">
           <div class="p-4 rounded-2xl bg-emerald-50/60 border border-emerald-200 space-y-3">
             <h4 class="font-extrabold text-sm text-stone-900">💰 Allowed Buyer Payment Modes</h4>
             <div class="space-y-2 text-xs">
@@ -768,11 +769,27 @@
               </label>
             </div>
           </div>
+
+          <div class="cf-health-card space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h4 class="font-extrabold text-sm text-stone-900">🔌 Cashfree Gateway Health Check</h4>
+                <p class="text-[11px] text-stone-500">Verifies Script Properties credentials &amp; Cashfree PRODUCTION endpoint</p>
+              </div>
+              <button type="button" id="btn-test-cashfree-conn" onclick="runCashfreeHealthCheck()"
+                class="px-3.5 py-2 rounded-xl bg-white hover:bg-stone-50 text-stone-900 border border-stone-300 text-xs font-extrabold shadow-sm transition">
+                🔌 Test Cashfree Connection
+              </button>
+            </div>
+            <div class="flex items-center justify-between gap-2 pt-1">
+              <span id="cf-health-status-badge" class="cf-health-status-idle">Ready to test Cashfree PRODUCTION connection</span>
+            </div>
+          </div>
         </div>
 
         <div class="flex justify-end pt-2 border-t border-stone-100">
           <button type="button" onclick="saveBuyerSettingsAll()" class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-extrabold shadow-sm">
-            💾 Save Payment Settings
+            💾 Save &amp; Sync Payment Settings
           </button>
         </div>
       </div>
@@ -1318,6 +1335,7 @@
 
   <script src="js/config.js"></script>
   <script src="js/api.js"></script>
+  <script src="modules/payment/admin-payment.js"></script>
   <script src="js/admin.js"></script>
 </body>
 </html>
