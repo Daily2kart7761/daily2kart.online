@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/buyer.js — LUXURY BUYER PORTAL + CASHFREE PG SDK CHECKOUT & REDIRECT (V6.20.9 - LIVE)
+ * js/buyer.js — LUXURY BUYER PORTAL + CASHFREE PG SDK CHECKOUT & REDIRECT (V6.20.10 - LIVE)
  * ============================================================================
  */
 
@@ -1551,15 +1551,9 @@
                     window.triggerPaymentSuccessRedirect(order.id, order.token || '');
                     return;
                   }
-                  if (typeof window.redirectToOrderHomeNow === 'function') {
-                    window.redirectToOrderHomeNow(order.token || '');
-                  }
-                  showToast('Checkout closed — you can pay anytime from receipt or Order History', 'info');
+                  window.openThankYouReturnPopup(order);
                 }).catch(() => {
-                  if (typeof window.redirectToOrderHomeNow === 'function') {
-                    window.redirectToOrderHomeNow(order.token || '');
-                  }
-                  showToast('Checkout closed — you can pay anytime from receipt or Order History', 'info');
+                  window.openThankYouReturnPopup(order);
                 });
               }
               return;
@@ -1618,6 +1612,60 @@
     }
   };
 
+  let pendingThankYouToken = '';
+
+  window.openThankYouReturnPopup = function (order) {
+    closeModal('modal-receipt');
+    const tokenVal = String((order && order.token) || lastReceiptToken || '');
+    const orderIdVal = String((order && order.id) || (lastReceiptOrder && lastReceiptOrder.id) || '');
+    const amtNum = Number((order && order.totalAmount) || (lastReceiptOrder && lastReceiptOrder.totalAmount) || 0);
+    pendingThankYouToken = tokenVal;
+
+    if (tokenVal) {
+      localStorage.setItem(K.PERSONAL_PIN, JSON.stringify({
+        token: tokenVal,
+        note: 'Order Saved • Pay anytime via Order History'
+      }));
+      rememberToken(tokenVal);
+      renderPersonalPin();
+    }
+
+    const badgeEl = document.getElementById('thank-you-token-badge');
+    const oidEl = document.getElementById('thank-you-order-id');
+    const amtEl = document.getElementById('thank-you-amount');
+    if (badgeEl) badgeEl.textContent = `TOKEN #${tokenVal || '—'}`;
+    if (oidEl) oidEl.textContent = orderIdVal || '—';
+    if (amtEl) amtEl.textContent = `₹${amtNum.toFixed(2)}`;
+
+    openModal('modal-thank-you-return');
+  };
+
+  window.closeThankYouAndGoHome = function () {
+    closeModal('modal-thank-you-return');
+    const t = pendingThankYouToken;
+    pendingThankYouToken = '';
+    if (typeof window.redirectToOrderHomeNow === 'function') {
+      window.redirectToOrderHomeNow(t);
+    }
+  };
+
+  window.closeThankYouAndOpenHistory = function () {
+    closeModal('modal-thank-you-return');
+    const t = pendingThankYouToken;
+    pendingThankYouToken = '';
+    if (t) {
+      localStorage.setItem(K.PERSONAL_PIN, JSON.stringify({
+        token: t,
+        note: 'Order Saved • Pay anytime via Order History'
+      }));
+      rememberToken(t);
+      renderPersonalPin();
+    }
+    if (typeof window.openOrderHistoryFromRedirect === 'function') {
+      window.openOrderHistoryFromRedirect();
+    }
+  };
+
   function populateOrderTokenReceiptView(order) {
     if (!order) return;
     const cashActionsEl = document.getElementById('receipt-cash-actions');
@@ -1626,6 +1674,36 @@
     lastReceiptToken = order.token;
     const st = API.getState();
     const cafeName = st.settings.header_cms?.cafeName || 'DAILY2KART';
+
+    const itemsArr = Array.isArray(order.items) ? order.items : [];
+    const computedItemsSub = itemsArr.reduce((s, i) => s + (Number(i.price || 0) * Number(i.qty || 0)), 0);
+    const subtotalVal = Number(order.subtotal || computedItemsSub || 0);
+    const discountVal = Number(order.discountAmount || 0);
+    const totalAmtVal = Number(order.totalAmount || 0);
+
+    let deliveryFeeVal = Number(order.deliveryFee || 0);
+    let packagingFeeVal = Number(order.packagingFee || 0);
+
+    if (order.mode === 'Delivery') {
+      if (deliveryFeeVal <= 0 && packagingFeeVal > 0) {
+        deliveryFeeVal = packagingFeeVal;
+        packagingFeeVal = 0;
+      }
+    } else if (order.mode === 'Takeaway') {
+      if (packagingFeeVal <= 0) {
+        const implied = Number((totalAmtVal - Math.max(0, subtotalVal - discountVal) - deliveryFeeVal).toFixed(2));
+        if (implied > 0) packagingFeeVal = implied;
+      }
+    } else {
+      if (packagingFeeVal <= 0 && deliveryFeeVal <= 0) {
+        const implied = Number((totalAmtVal - Math.max(0, subtotalVal - discountVal)).toFixed(2));
+        if (implied > 0) packagingFeeVal = implied;
+      }
+    }
+
+    const showPackagingRow = packagingFeeVal > 0 || order.mode === 'Takeaway';
+    const showDeliveryRow = deliveryFeeVal > 0 || order.mode === 'Delivery';
+
     document.getElementById('receipt-printable').innerHTML = `
       <div class="text-center border-b border-dashed border-stone-300 pb-3">
         <div class="font-extrabold text-sm">${API.escapeHTML(cafeName)}</div>
@@ -1641,11 +1719,35 @@
         <div class="flex justify-between"><span>Status:</span><strong>${API.escapeHTML(order.status || 'Pending')}</strong></div>
       </div>
       <div class="border-y border-dashed border-stone-300 py-2 space-y-1 text-[11px]">
-        ${(order.items || []).map(i => `<div class="flex justify-between"><span>${i.qty} × ${API.escapeHTML(i.name)}</span><strong>₹${(Number(i.price) * Number(i.qty)).toFixed(2)}</strong></div>`).join('')}
+        ${itemsArr.map(i => `<div class="flex justify-between"><span>${i.qty} × ${API.escapeHTML(i.name)}</span><strong>₹${(Number(i.price) * Number(i.qty)).toFixed(2)}</strong></div>`).join('')}
+      </div>
+      <div class="space-y-1 text-[11px] pb-2 border-b border-dashed border-stone-300">
+        <div class="flex justify-between text-stone-600">
+          <span>Subtotal:</span>
+          <span class="font-bold">₹${subtotalVal.toFixed(2)}</span>
+        </div>
+        ${discountVal > 0 ? `
+          <div class="flex justify-between text-emerald-700">
+            <span>Discount${order.couponCode ? ` (${API.escapeHTML(order.couponCode)})` : ''}:</span>
+            <span class="font-bold">-₹${discountVal.toFixed(2)}</span>
+          </div>
+        ` : ''}
+        ${showPackagingRow ? `
+          <div class="flex justify-between text-stone-700">
+            <span>Packaging Charges:</span>
+            <span class="font-bold">+₹${packagingFeeVal.toFixed(2)}</span>
+          </div>
+        ` : ''}
+        ${showDeliveryRow ? `
+          <div class="flex justify-between text-stone-700">
+            <span>Delivery Fee:</span>
+            <span class="font-bold">${deliveryFeeVal > 0 ? `+₹${deliveryFeeVal.toFixed(2)}` : '₹0.00 (Free)'}</span>
+          </div>
+        ` : ''}
       </div>
       <div class="flex justify-between text-sm font-extrabold">
         <span>TOTAL (${API.escapeHTML(order.paymentMethod || 'UPI')})</span>
-        <span>₹${Number(order.totalAmount || 0).toFixed(2)}</span>
+        <span>₹${totalAmtVal.toFixed(2)}</span>
       </div>
     `;
   }

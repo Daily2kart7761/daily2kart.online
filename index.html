@@ -254,6 +254,30 @@
   </footer>
 
   <!-- MODALS -->
+  <!-- THANK YOU / ORDER SAVED POPUP (ON CASHFREE MODAL CANCEL / YES, LEAVE) -->
+  <div id="modal-thank-you-return" class="fixed inset-0 z-50 hidden bg-stone-950/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border border-amber-200 space-y-4 text-center">
+      <div class="w-14 h-14 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center text-2xl mx-auto shadow-md">🙏</div>
+      <div class="space-y-1">
+        <h3 class="text-lg font-extrabold text-stone-900">Thank You! Your Order is Saved</h3>
+        <p id="thank-you-return-sub" class="text-xs text-stone-500">Awaiting Payment order stays valid for 6 hours. You can pay anytime from Order History.</p>
+      </div>
+      <div class="bg-amber-50/90 border border-amber-200 rounded-2xl p-3.5 space-y-1.5 font-mono text-xs">
+        <div id="thank-you-token-badge" class="inline-block px-3.5 py-1 rounded-xl bg-stone-900 text-amber-400 font-extrabold text-base">TOKEN #—</div>
+        <div class="text-stone-700">Order ID: <strong id="thank-you-order-id" class="text-stone-950">—</strong></div>
+        <div class="text-stone-700">Payable Amount: <strong id="thank-you-amount" class="text-emerald-700">₹0.00</strong></div>
+      </div>
+      <div class="grid grid-cols-2 gap-2.5 pt-1">
+        <button type="button" onclick="closeThankYouAndGoHome()" class="py-2.5 px-3 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold shadow-sm transition">
+          🏠 Home
+        </button>
+        <button type="button" onclick="closeThankYouAndOpenHistory()" class="py-2.5 px-3 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-extrabold shadow-sm transition">
+          📜 Order History
+        </button>
+      </div>
+    </div>
+  </div>
+
   <div id="modal-personal-pin" class="fixed inset-0 z-50 hidden bg-stone-950/70 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border border-stone-200 space-y-4">
       <div class="flex items-center justify-between">
