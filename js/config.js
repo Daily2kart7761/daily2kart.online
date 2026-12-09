@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/config.js — CENTRAL CONFIGURATION FOR BUYER & ADMIN PORTALS (V6.20.11 - LIVE)
+ * js/config.js — CENTRAL CONFIGURATION FOR BUYER & ADMIN PORTALS (V6.20.12 - LIVE)
  * ============================================================================
  */
 window.POS_CONFIG = {
@@ -49,6 +49,7 @@ window.POS_CONFIG = {
     RECENT_TOKENS: 'cc_buyer_recent_tokens_v6',
     BUYERS_DB: 'cc_buyers_profiles_v6',
     ACTIVE_BUYER: 'cc_active_buyer_phone_v6',
-    SOUND_ALERTS: 'cc_admin_sound_alerts_v6'
+    SOUND_ALERTS: 'cc_admin_sound_alerts_v6',
+    SUPPORT_TICKETS: 'cc_erp_support_tickets_v6'
   }
 };

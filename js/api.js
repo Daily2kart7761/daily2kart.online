@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.11 - LIVE)
+ * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.12 - LIVE)
  * ============================================================================
  */
 
@@ -116,6 +116,10 @@
 
     if (!localStorage.getItem(K.CASH_CLOSINGS)) {
       localStorage.setItem(K.CASH_CLOSINGS, JSON.stringify([]));
+    }
+
+    if (K.SUPPORT_TICKETS && !localStorage.getItem(K.SUPPORT_TICKETS)) {
+      localStorage.setItem(K.SUPPORT_TICKETS, JSON.stringify([]));
     }
 
     if (!localStorage.getItem(K.DELIVERY_RIDERS)) {
@@ -249,6 +253,28 @@
   }
 
   const AWAITING_PAYMENT_MAX_MS = 6 * 60 * 60 * 1000;
+  const SUPPORT_AUTOCLOSE_MAX_MS = 12 * 60 * 60 * 1000;
+
+  function expireStaleSupportTicketsLocal(ticketsList) {
+    if (!Array.isArray(ticketsList) || !ticketsList.length) return [];
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
+    let changed = false;
+    const updated = ticketsList.map(t => {
+      if (t && t.status === 'Replied' && t.lastReplyBy === 'Admin' && t.adminRepliedAt) {
+        const dt = new Date(t.adminRepliedAt);
+        if (!isNaN(dt.getTime()) && (nowMs - dt.getTime()) >= SUPPORT_AUTOCLOSE_MAX_MS) {
+          changed = true;
+          return { ...t, status: 'Closed', closedAt: t.closedAt || nowIso, updatedAt: nowIso };
+        }
+      }
+      return t;
+    });
+    if (changed && K.SUPPORT_TICKETS) {
+      try { localStorage.setItem(K.SUPPORT_TICKETS, JSON.stringify(updated)); } catch (_) {}
+    }
+    return updated;
+  }
 
   function expireStaleAwaitingOrdersLocal(ordersList) {
     if (!Array.isArray(ordersList) || !ordersList.length) return [];
@@ -307,6 +333,7 @@
       suppliers: JSON.parse(localStorage.getItem(K.SUPPLIERS) || '[]'),
       cashClosings: JSON.parse(localStorage.getItem(K.CASH_CLOSINGS) || '[]'),
       deliveryRiders: JSON.parse(localStorage.getItem(K.DELIVERY_RIDERS) || '[]'),
+      supportTickets: expireStaleSupportTicketsLocal(JSON.parse((K.SUPPORT_TICKETS && localStorage.getItem(K.SUPPORT_TICKETS)) || '[]')),
       settings: {
         delivery_config: {
           feeAmount: 25,
@@ -392,6 +419,13 @@
     if (Array.isArray(partial.cashClosings)) {
       localStorage.setItem(K.CASH_CLOSINGS, JSON.stringify(partial.cashClosings));
     }
+    if (Array.isArray(partial.supportTickets) && K.SUPPORT_TICKETS) {
+      localStorage.setItem(K.SUPPORT_TICKETS, JSON.stringify(expireStaleSupportTicketsLocal(partial.supportTickets.map(t => ({
+        ...t,
+        id: String(t.id || '').trim(),
+        messages: Array.isArray(t.messages) ? t.messages : (typeof t.messagesJson === 'string' ? (() => { try { return JSON.parse(t.messagesJson); } catch (_) { return []; } })() : [])
+      })))));
+    }
     if (Array.isArray(partial.deliveryRiders)) {
       localStorage.setItem(K.DELIVERY_RIDERS, JSON.stringify(partial.deliveryRiders.map(r => ({
         ...r,
@@ -409,7 +443,7 @@
   }
 
   function resetDemoData() {
-    [K.CATEGORIES, K.ITEMS, K.ORDERS, K.ADMINS, K.LEDGERS, K.ACCOUNTING_ENTRIES, K.INVENTORY, K.SUPPLIERS, K.CASH_CLOSINGS, K.DELIVERY_RIDERS, K.SETTINGS].forEach(k => localStorage.removeItem(k));
+    [K.CATEGORIES, K.ITEMS, K.ORDERS, K.ADMINS, K.LEDGERS, K.ACCOUNTING_ENTRIES, K.INVENTORY, K.SUPPLIERS, K.CASH_CLOSINGS, K.DELIVERY_RIDERS, K.SUPPORT_TICKETS, K.SETTINGS].filter(Boolean).forEach(k => localStorage.removeItem(k));
     ensureLocalDefaults();
     if (typeof onStateUpdatedCallback === 'function') {
       onStateUpdatedCallback(getState(), { source: 'reset' });
@@ -505,6 +539,15 @@
           st.orders[idx] = json.result;
           localStorage.setItem(K.ORDERS, JSON.stringify(st.orders));
         }
+      }
+
+      if (['createSupportTicket', 'replySupportTicket', 'resolveSupportTicket', 'reopenSupportTicket'].includes(action) && json.result && K.SUPPORT_TICKETS) {
+        const st = getState();
+        const tid = String(json.result.id || (localResult && localResult.id) || '').trim();
+        const idx = st.supportTickets.findIndex(t => String(t.id).trim() === tid);
+        if (idx !== -1) st.supportTickets[idx] = json.result;
+        else st.supportTickets.unshift(json.result);
+        localStorage.setItem(K.SUPPORT_TICKETS, JSON.stringify(st.supportTickets));
       }
 
       const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
@@ -921,6 +964,113 @@
         localStorage.setItem(K.ORDERS, JSON.stringify(st.orders));
         applyLocalOrderSaleToAccounting(st, st.orders[idx], now);
         return st.orders[idx];
+      }
+    }
+
+    if (action === 'createSupportTicket' && K.SUPPORT_TICKETS) {
+      const src = payload.ticket || payload;
+      const tid = String(src.id || ('TKT-' + Date.now().toString().slice(-6))).trim();
+      const tObj = {
+        id: tid,
+        buyerId: String(src.buyerId || src.buyerPhone || '').trim(),
+        buyerName: String(src.buyerName || 'Guest').trim(),
+        buyerPhone: String(src.buyerPhone || '').trim(),
+        orderId: String(src.orderId || '').trim(),
+        tokenNo: String(src.tokenNo || '').trim(),
+        subject: String(src.subject || 'Other').trim(),
+        description: String(src.description || '').trim(),
+        attachmentJpg: String(src.attachmentJpg || '').trim(),
+        messages: Array.isArray(src.messages) && src.messages.length ? src.messages : [{
+          sender: 'Buyer',
+          senderName: String(src.buyerName || 'Guest').trim(),
+          text: String(src.description || '').trim(),
+          imageUrl: String(src.attachmentJpg || '').trim(),
+          at: now
+        }],
+        status: 'Open',
+        lastReplyBy: 'Buyer',
+        adminRepliedAt: '',
+        closedAt: '',
+        reopenCount: 0,
+        rating: 0,
+        createdAt: now,
+        updatedAt: now
+      };
+      st.supportTickets.unshift(tObj);
+      localStorage.setItem(K.SUPPORT_TICKETS, JSON.stringify(st.supportTickets));
+      return tObj;
+    }
+
+    if (action === 'replySupportTicket' && K.SUPPORT_TICKETS) {
+      const tid = String(payload.ticketId || '').trim();
+      const idx = st.supportTickets.findIndex(t => String(t.id).trim() === tid);
+      if (idx !== -1) {
+        const sender = String(payload.sender || 'Admin').trim();
+        const msgs = Array.isArray(st.supportTickets[idx].messages) ? [...st.supportTickets[idx].messages] : [];
+        msgs.push({
+          sender,
+          senderName: String(payload.senderName || sender).trim(),
+          text: String(payload.text || '').trim(),
+          imageUrl: String(payload.imageUrl || '').trim(),
+          at: now
+        });
+        st.supportTickets[idx].messages = msgs;
+        st.supportTickets[idx].lastReplyBy = sender;
+        if (sender === 'Admin') {
+          st.supportTickets[idx].status = 'Replied';
+          st.supportTickets[idx].adminRepliedAt = now;
+        } else {
+          st.supportTickets[idx].status = 'Open';
+        }
+        st.supportTickets[idx].updatedAt = now;
+        localStorage.setItem(K.SUPPORT_TICKETS, JSON.stringify(st.supportTickets));
+        return st.supportTickets[idx];
+      }
+    }
+
+    if (action === 'resolveSupportTicket' && K.SUPPORT_TICKETS) {
+      const tid = String(payload.ticketId || '').trim();
+      const idx = st.supportTickets.findIndex(t => String(t.id).trim() === tid);
+      if (idx !== -1) {
+        const resolvedBy = String(payload.resolvedBy || 'Buyer').trim();
+        const rating = Number(payload.rating || 0);
+        const note = String(payload.note || '').trim();
+        const msgs = Array.isArray(st.supportTickets[idx].messages) ? [...st.supportTickets[idx].messages] : [];
+        if (note) {
+          msgs.push({ sender: resolvedBy, senderName: resolvedBy, text: note, imageUrl: '', at: now });
+        }
+        st.supportTickets[idx].messages = msgs;
+        st.supportTickets[idx].status = 'Closed';
+        st.supportTickets[idx].closedAt = now;
+        if (rating >= 1 && rating <= 5) st.supportTickets[idx].rating = rating;
+        st.supportTickets[idx].updatedAt = now;
+        localStorage.setItem(K.SUPPORT_TICKETS, JSON.stringify(st.supportTickets));
+        return st.supportTickets[idx];
+      }
+    }
+
+    if (action === 'reopenSupportTicket' && K.SUPPORT_TICKETS) {
+      const tid = String(payload.ticketId || '').trim();
+      const idx = st.supportTickets.findIndex(t => String(t.id).trim() === tid);
+      if (idx !== -1) {
+        const sender = String(payload.sender || 'Buyer').trim();
+        const msgs = Array.isArray(st.supportTickets[idx].messages) ? [...st.supportTickets[idx].messages] : [];
+        msgs.push({
+          sender,
+          senderName: String(payload.senderName || sender).trim(),
+          text: '🔄 [Reopened] ' + String(payload.text || 'Ticket reopened').trim(),
+          imageUrl: String(payload.imageUrl || '').trim(),
+          at: now
+        });
+        st.supportTickets[idx].messages = msgs;
+        st.supportTickets[idx].status = 'Open';
+        st.supportTickets[idx].lastReplyBy = sender;
+        st.supportTickets[idx].adminRepliedAt = '';
+        st.supportTickets[idx].closedAt = '';
+        st.supportTickets[idx].reopenCount = (Number(st.supportTickets[idx].reopenCount) || 0) + 1;
+        st.supportTickets[idx].updatedAt = now;
+        localStorage.setItem(K.SUPPORT_TICKETS, JSON.stringify(st.supportTickets));
+        return st.supportTickets[idx];
       }
     }
 
