@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.12 - LIVE)
+ * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.13 - LIVE)
  * ============================================================================
  */
 
@@ -14,9 +14,18 @@
   let onSyncStatusChangeCallback = null;
 
   function getGasUrl() {
-    const saved = localStorage.getItem(K.CUSTOM_GAS_URL);
-    if (saved !== null && saved.trim() !== '') return saved.trim();
-    return (CFG.DEFAULT_GAS_URL || '').trim();
+    const defUrl = (CFG.DEFAULT_GAS_URL || '').trim();
+    const saved = (localStorage.getItem(K.CUSTOM_GAS_URL) || '').trim();
+    const lastDef = (localStorage.getItem('cc_erp_last_default_gas_v6') || '').trim();
+    if (defUrl && defUrl !== lastDef) {
+      localStorage.setItem('cc_erp_last_default_gas_v6', defUrl);
+      if (saved && saved !== defUrl) {
+        localStorage.setItem(K.CUSTOM_GAS_URL, defUrl);
+        return defUrl;
+      }
+    }
+    if (saved !== '') return saved;
+    return defUrl;
   }
 
   function setGasUrl(url) {
@@ -420,11 +429,23 @@
       localStorage.setItem(K.CASH_CLOSINGS, JSON.stringify(partial.cashClosings));
     }
     if (Array.isArray(partial.supportTickets) && K.SUPPORT_TICKETS) {
-      localStorage.setItem(K.SUPPORT_TICKETS, JSON.stringify(expireStaleSupportTicketsLocal(partial.supportTickets.map(t => ({
+      const existingLocal = JSON.parse(localStorage.getItem(K.SUPPORT_TICKETS) || '[]');
+      const incoming = partial.supportTickets.map(t => ({
         ...t,
         id: String(t.id || '').trim(),
         messages: Array.isArray(t.messages) ? t.messages : (typeof t.messagesJson === 'string' ? (() => { try { return JSON.parse(t.messagesJson); } catch (_) { return []; } })() : [])
-      })))));
+      }));
+      const byId = new Map();
+      existingLocal.forEach(t => { if (t && t.id) byId.set(String(t.id).trim(), t); });
+      incoming.forEach(t => {
+        if (!t || !t.id) return;
+        const tid = String(t.id).trim();
+        const prev = byId.get(tid);
+        if (!prev || String(t.updatedAt || '') >= String(prev.updatedAt || '')) {
+          byId.set(tid, t);
+        }
+      });
+      localStorage.setItem(K.SUPPORT_TICKETS, JSON.stringify(expireStaleSupportTicketsLocal(Array.from(byId.values()))));
     }
     if (Array.isArray(partial.deliveryRiders)) {
       localStorage.setItem(K.DELIVERY_RIDERS, JSON.stringify(partial.deliveryRiders.map(r => ({
