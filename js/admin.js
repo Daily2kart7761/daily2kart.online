@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.11 - LIVE)
+ * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.12 - LIVE)
  * ============================================================================
  */
 
@@ -223,7 +223,7 @@
 
   window.switchAdminModule = function (mod) {
     currentModule = mod;
-    const modules = ['dashboard', 'inhouse', 'orders', 'catalog', 'reports', 'settings', 'accounting', 'inventory', 'cashclosing'];
+    const modules = ['dashboard', 'inhouse', 'orders', 'catalog', 'reports', 'settings', 'accounting', 'inventory', 'cashclosing', 'support'];
     modules.forEach(m => {
       document.getElementById(`module-${m}`).classList.toggle('hidden', m !== mod);
       const btn = document.getElementById(`nav-${m}`);
@@ -289,6 +289,8 @@
     if (currentModule === 'accounting') renderAccountingModule();
     if (currentModule === 'inventory') renderInventoryModule();
     if (currentModule === 'cashclosing') renderCashClosingModule();
+    if (typeof window.updateAdminSupportNavBadge === 'function') window.updateAdminSupportNavBadge();
+    if (currentModule === 'support' && typeof window.renderAdminSupportModule === 'function') window.renderAdminSupportModule();
   }
 
   // --------------------------------------------------------------------------
@@ -2408,6 +2410,10 @@
         if (meta && meta.hasNewPendingOrder) {
           playOrderBell();
           showToast('🔔 New Online Order arrived!', 'success');
+        }
+        if (typeof window.checkNewSupportTicketAlert === 'function' && window.checkNewSupportTicketAlert()) {
+          playOrderBell();
+          showToast('🎧 New Support Ticket / Buyer Reply arrived!', 'info');
         }
         renderAllModules();
       },
