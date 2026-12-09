@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.10 - LIVE)
+ * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.11 - LIVE)
  * ============================================================================
  */
 
@@ -132,6 +132,7 @@
         delivery_config: {
           feeAmount: 25,
           freeAboveAmount: 299,
+          packagingAmount: 25,
           stages: ['Waiting for Pickup', 'Pickup Done', 'On the Way', 'Nearby Your Location', 'Delivered'],
           etaPresets: ['5 min', '10 min', '15 min', 'Arriving Now']
         },
@@ -310,6 +311,7 @@
         delivery_config: {
           feeAmount: 25,
           freeAboveAmount: 299,
+          packagingAmount: 25,
           stages: ['Waiting for Pickup', 'Pickup Done', 'On the Way', 'Nearby Your Location', 'Delivered'],
           etaPresets: ['5 min', '10 min', '15 min', 'Arriving Now']
         },

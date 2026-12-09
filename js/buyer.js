@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/buyer.js — LUXURY BUYER PORTAL + CASHFREE PG SDK CHECKOUT & REDIRECT (V6.20.10 - LIVE)
+ * js/buyer.js — LUXURY BUYER PORTAL + CASHFREE PG SDK CHECKOUT & REDIRECT (V6.20.11 - LIVE)
  * ============================================================================
  */
 
@@ -761,15 +761,15 @@
     discountAmount = Math.min(subtotal, Number(discountAmount.toFixed(2)));
     const discountedSub = Math.max(0, Number((subtotal - discountAmount).toFixed(2)));
     const dCfg = API.getState().settings.delivery_config || {};
-    const baseDelFee = Number(dCfg.feeAmount ?? 25);
-    const freeAbove = Number(dCfg.freeAboveAmount ?? 0);
-    const packagingFee = cartMode === 'Takeaway' ? Number((discountedSub * 0.05).toFixed(2)) : 0;
+    const baseDelFee = Math.max(0, Number(dCfg.feeAmount ?? 25));
+    const freeAbove = Math.max(0, Number(dCfg.freeAboveAmount ?? 299));
+    const configuredPkgFee = Math.max(0, Number(dCfg.packagingAmount ?? 25));
+    const packagingFee = (cartMode === 'Takeaway' || cartMode === 'Delivery') ? configuredPkgFee : 0;
     const deliveryFee = cartMode === 'Delivery'
       ? ((freeAbove > 0 && discountedSub >= freeAbove) ? 0 : baseDelFee)
       : 0;
-    const combinedFee = Number((packagingFee + deliveryFee).toFixed(2));
-    const grandTotal = Number((discountedSub + combinedFee).toFixed(2));
-    return { subtotal, discountAmount, packagingFee: combinedFee, deliveryFee, grandTotal };
+    const grandTotal = Number((discountedSub + packagingFee + deliveryFee).toFixed(2));
+    return { subtotal, discountAmount, packagingFee, deliveryFee, freeAbove, grandTotal };
   }
 
 
@@ -871,7 +871,11 @@
     const list = document.getElementById('cart-items-list');
     const clearBtn = document.getElementById('btn-clear-cart');
     const placeBtn = document.getElementById('btn-place-order');
+    const pkgRow = document.getElementById('cart-packaging-row');
     const feeEl = document.getElementById('cart-packaging-fee');
+    const delRow = document.getElementById('cart-delivery-row');
+    const delLabelEl = document.getElementById('cart-delivery-label');
+    const delFeeEl = document.getElementById('cart-delivery-fee');
     const mobileBar = document.getElementById('mobile-floating-cart-bar');
 
     if (!cart.length) {
@@ -881,7 +885,10 @@
       document.getElementById('cart-total-qty').textContent = '0';
       document.getElementById('cart-subtotal').textContent = '₹0.00';
       document.getElementById('cart-discount-row').classList.add('hidden');
-      feeEl.textContent = '₹0.00 / Free';
+      if (pkgRow) pkgRow.classList.toggle('hidden', cartMode === 'Dine-In');
+      feeEl.textContent = '₹0.00';
+      if (delRow) delRow.classList.toggle('hidden', cartMode !== 'Delivery');
+      if (delFeeEl) delFeeEl.textContent = '₹0.00';
       document.getElementById('cart-grand-total').textContent = '₹0.00';
       list.innerHTML = `<div class="py-6 text-center text-xs text-stone-400">Your tray is empty. Tap + Add on menu items.</div>`;
       renderDesktopEmptyTrayQuickStack();
@@ -911,7 +918,7 @@
       `;
     }).join('');
 
-    const { subtotal, discountAmount, packagingFee, grandTotal } = computeTrayTotals(rawSub);
+    const { subtotal, discountAmount, packagingFee, deliveryFee, freeAbove, grandTotal } = computeTrayTotals(rawSub);
 
     document.getElementById('cart-total-qty').textContent = totalQty;
     document.getElementById('cart-subtotal').textContent = `₹${subtotal.toFixed(2)}`;
@@ -921,7 +928,17 @@
     } else {
       document.getElementById('cart-discount-row').classList.add('hidden');
     }
-    feeEl.textContent = packagingFee > 0 ? `₹${packagingFee.toFixed(2)}` : '₹0.00 / Free';
+    if (pkgRow) pkgRow.classList.toggle('hidden', cartMode === 'Dine-In' && packagingFee <= 0);
+    feeEl.textContent = packagingFee > 0 ? `+₹${packagingFee.toFixed(2)}` : '₹0.00';
+    if (delRow) {
+      delRow.classList.toggle('hidden', cartMode !== 'Delivery');
+      if (delLabelEl) {
+        delLabelEl.textContent = freeAbove > 0 ? `Delivery Fee (Free ≥ ₹${freeAbove})` : 'Delivery Fee';
+      }
+      if (delFeeEl) {
+        delFeeEl.textContent = deliveryFee > 0 ? `+₹${deliveryFee.toFixed(2)}` : '₹0.00 (Free)';
+      }
+    }
     document.getElementById('cart-grand-total').textContent = `₹${grandTotal.toFixed(2)}`;
     document.getElementById('mobile-cart-summary').textContent = `${totalQty} Item(s) • ₹${grandTotal.toFixed(2)}`;
     renderDesktopEmptyTrayQuickStack();
@@ -976,7 +993,7 @@
 
     const totalQty = cart.reduce((s, i) => s + i.qty, 0);
     const rawSub = cart.reduce((s, i) => s + i.price * i.qty, 0);
-    const { subtotal, discountAmount, packagingFee, grandTotal } = computeTrayTotals(rawSub);
+    const { subtotal, discountAmount, packagingFee, deliveryFee, grandTotal } = computeTrayTotals(rawSub);
 
     const orderPayload = {
       id: 'ORD-' + Date.now().toString().slice(-6),
@@ -988,7 +1005,7 @@
       totalQty,
       subtotal,
       packagingFee,
-      deliveryFee: computeTrayTotals(rawSub).deliveryFee || 0,
+      deliveryFee,
       discountAmount,
       couponCode: [appliedCoupon ? appliedCoupon.code : '', activeComboOffer ? 'COMBO' : ''].filter(Boolean).join('+'),
       totalAmount: grandTotal,
@@ -1099,8 +1116,10 @@
       </div>
       <div class="border-y border-dashed border-stone-300 py-2 space-y-1 text-[11px]">
         ${(order.items || []).map(i => `<div class="flex justify-between"><span>${i.qty} × ${API.escapeHTML(i.name)}</span><strong>₹${(i.price * i.qty).toFixed(2)}</strong></div>`).join('')}
+        <div class="flex justify-between text-stone-600 pt-1 border-t border-dotted border-stone-200"><span>Subtotal</span><span>₹${Number(order.subtotal || 0).toFixed(2)}</span></div>
         ${Number(order.discountAmount || 0) > 0 ? `<div class="flex justify-between text-emerald-700"><span>Discount</span><span>-₹${Number(order.discountAmount).toFixed(2)}</span></div>` : ''}
-        ${Number(order.packagingFee || 0) > 0 ? `<div class="flex justify-between text-stone-600"><span>Packaging / Delivery</span><span>+₹${Number(order.packagingFee).toFixed(2)}</span></div>` : ''}
+        ${(Number(order.packagingFee || 0) > 0 || order.mode === 'Takeaway' || order.mode === 'Delivery') ? `<div class="flex justify-between text-stone-600"><span>Packaging Charges</span><span>+₹${Number(order.packagingFee || 0).toFixed(2)}</span></div>` : ''}
+        ${(Number(order.deliveryFee || 0) > 0 || order.mode === 'Delivery') ? `<div class="flex justify-between text-stone-600"><span>Delivery Fee</span><span>${Number(order.deliveryFee || 0) > 0 ? `+₹${Number(order.deliveryFee).toFixed(2)}` : '₹0.00 (Free)'}</span></div>` : ''}
       </div>
       <div class="flex justify-between text-sm font-extrabold">
         <span>TOTAL (${API.escapeHTML(order.paymentMethod)})</span>
@@ -1681,27 +1700,32 @@
     const discountVal = Number(order.discountAmount || 0);
     const totalAmtVal = Number(order.totalAmount || 0);
 
+    const dCfg = st.settings.delivery_config || {};
+    const freeAboveCfg = Math.max(0, Number(dCfg.freeAboveAmount ?? 299));
+    const discountedSubVal = Math.max(0, Number((subtotalVal - discountVal).toFixed(2)));
     let deliveryFeeVal = Number(order.deliveryFee || 0);
     let packagingFeeVal = Number(order.packagingFee || 0);
 
     if (order.mode === 'Delivery') {
-      if (deliveryFeeVal <= 0 && packagingFeeVal > 0) {
-        deliveryFeeVal = packagingFeeVal;
-        packagingFeeVal = 0;
+      if (deliveryFeeVal <= 0 && !(freeAboveCfg > 0 && discountedSubVal >= freeAboveCfg)) {
+        const impliedDel = Number((totalAmtVal - discountedSubVal - packagingFeeVal).toFixed(2));
+        if (impliedDel > 0) deliveryFeeVal = impliedDel;
+      }
+      if (packagingFeeVal <= 0) {
+        const impliedPkg = Number((totalAmtVal - discountedSubVal - deliveryFeeVal).toFixed(2));
+        if (impliedPkg > 0) packagingFeeVal = impliedPkg;
       }
     } else if (order.mode === 'Takeaway') {
       if (packagingFeeVal <= 0) {
-        const implied = Number((totalAmtVal - Math.max(0, subtotalVal - discountVal) - deliveryFeeVal).toFixed(2));
+        const implied = Number((totalAmtVal - discountedSubVal - deliveryFeeVal).toFixed(2));
         if (implied > 0) packagingFeeVal = implied;
       }
     } else {
-      if (packagingFeeVal <= 0 && deliveryFeeVal <= 0) {
-        const implied = Number((totalAmtVal - Math.max(0, subtotalVal - discountVal)).toFixed(2));
-        if (implied > 0) packagingFeeVal = implied;
-      }
+      packagingFeeVal = 0;
+      deliveryFeeVal = 0;
     }
 
-    const showPackagingRow = packagingFeeVal > 0 || order.mode === 'Takeaway';
+    const showPackagingRow = packagingFeeVal > 0 || order.mode === 'Takeaway' || order.mode === 'Delivery';
     const showDeliveryRow = deliveryFeeVal > 0 || order.mode === 'Delivery';
 
     document.getElementById('receipt-printable').innerHTML = `

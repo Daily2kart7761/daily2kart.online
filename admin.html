@@ -682,17 +682,27 @@
 
         <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
           <div class="p-4 rounded-2xl bg-amber-50/50 border border-amber-200 space-y-3">
-            <h4 class="font-extrabold text-sm text-stone-900">💰 Delivery Fee Settings</h4>
-            <div class="grid grid-cols-2 gap-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h4 class="font-extrabold text-sm text-stone-900">💰 Delivery Fee &amp; Packaging Charges</h4>
+              <button type="button" onclick="document.getElementById('del-pkg-amount').focus()" class="px-2.5 py-1 rounded-lg bg-amber-600 text-white text-[11px] font-extrabold shadow-sm">
+                📦 Packaging Charges Settings
+              </button>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
                 <label class="block text-xs font-bold text-stone-700 mb-1">Standard Delivery Fee (₹)</label>
                 <input id="del-fee-amount" type="number" min="0" step="1" class="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white font-mono text-xs" />
               </div>
               <div>
                 <label class="block text-xs font-bold text-stone-700 mb-1">Free Delivery Above (₹)</label>
-                <input id="del-free-above" type="number" min="0" step="1" placeholder="0 = No free threshold" class="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white font-mono text-xs" />
+                <input id="del-free-above" type="number" min="0" step="1" placeholder="299" class="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white font-mono text-xs" />
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-amber-900 mb-1">Packaging Charges (₹)</label>
+                <input id="del-pkg-amount" type="number" min="0" step="1" placeholder="25" class="w-full px-3 py-2 rounded-xl border border-amber-400 bg-white font-mono text-xs font-bold" />
               </div>
             </div>
+            <p class="text-[11px] text-amber-900/80">Packaging Charges apply only to <strong>Takeaway</strong> &amp; <strong>Delivery</strong> orders (₹0 for Dine-In). Delivery Fee becomes <strong>₹0 (Free)</strong> when order reaches Free Delivery Above threshold.</p>
             <div>
               <label class="block text-xs font-bold text-stone-700 mb-1">Delivery Stages (Comma Separated — Add/Edit)</label>
               <input id="del-stages-input" type="text" placeholder="Waiting for Pickup, Pickup Done, On the Way, Nearby Your Location, Delivered" class="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white text-xs" />
@@ -702,7 +712,7 @@
               <input id="del-eta-input" type="text" placeholder="5 min, 10 min, 15 min, Arriving Now" class="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white text-xs" />
             </div>
             <button type="button" onclick="saveDeliveryConfigForm()" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold">
-              💾 Save Delivery Settings
+              💾 Save Delivery &amp; Packaging Settings
             </button>
           </div>
 

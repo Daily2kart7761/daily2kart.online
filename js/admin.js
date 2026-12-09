@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.10 - LIVE)
+ * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.11 - LIVE)
  * ============================================================================
  */
 
@@ -709,6 +709,7 @@
   window.saveDeliveryConfigForm = async function () {
     const feeAmount = Math.max(0, Number(document.getElementById('del-fee-amount').value) || 0);
     const freeAboveAmount = Math.max(0, Number(document.getElementById('del-free-above').value) || 0);
+    const packagingAmount = Math.max(0, Number(document.getElementById('del-pkg-amount')?.value) || 0);
     const stages = (document.getElementById('del-stages-input').value || '')
       .split(',').map(s => s.trim()).filter(Boolean);
     const etaPresets = (document.getElementById('del-eta-input').value || '')
@@ -719,11 +720,12 @@
       value: {
         feeAmount,
         freeAboveAmount,
+        packagingAmount,
         stages: stages.length ? stages : ['Waiting for Pickup', 'Pickup Done', 'On the Way', 'Nearby Your Location', 'Delivered'],
         etaPresets: etaPresets.length ? etaPresets : ['5 min', '10 min', '15 min', 'Arriving Now']
       }
     });
-    showToast('Delivery fee, stages & ETA presets synced!', 'success');
+    showToast('Delivery fee, packaging charges, stages & ETA synced!', 'success');
   };
 
 
@@ -1277,7 +1279,8 @@
       <div class="space-y-0.5 text-[11px]">
         <div class="flex justify-between"><span>Subtotal:</span><span>₹${Number(order.subtotal || 0).toFixed(2)}</span></div>
         ${Number(order.discountAmount || 0) > 0 ? `<div class="flex justify-between text-emerald-700"><span>Discount (${API.escapeHTML(order.couponCode || 'Promo')}):</span><span>-₹${Number(order.discountAmount).toFixed(2)}</span></div>` : ''}
-        <div class="flex justify-between"><span>Packaging:</span><span>₹${Number(order.packagingFee || 0).toFixed(2)}</span></div>
+        ${(Number(order.packagingFee || 0) > 0 || order.mode === 'Takeaway' || order.mode === 'Delivery') ? `<div class="flex justify-between"><span>Packaging Charges:</span><span>+₹${Number(order.packagingFee || 0).toFixed(2)}</span></div>` : ''}
+        ${(Number(order.deliveryFee || 0) > 0 || order.mode === 'Delivery') ? `<div class="flex justify-between"><span>Delivery Fee:</span><span>${Number(order.deliveryFee || 0) > 0 ? `+₹${Number(order.deliveryFee).toFixed(2)}` : '₹0.00 (Free)'}</span></div>` : ''}
         <div class="flex justify-between text-sm font-extrabold pt-1 border-t border-dashed border-stone-400">
           <span>TOTAL (${API.escapeHTML(order.paymentMethod)}):</span>
           <span>₹${Number(order.totalAmount).toFixed(2)}</span>
@@ -1796,10 +1799,12 @@
     const dc = st.settings.delivery_config || {};
     const feeEl = document.getElementById('del-fee-amount');
     const freeEl = document.getElementById('del-free-above');
+    const pkgEl = document.getElementById('del-pkg-amount');
     const stgEl = document.getElementById('del-stages-input');
     const etaEl = document.getElementById('del-eta-input');
     if (feeEl) feeEl.value = Number(dc.feeAmount ?? 25);
     if (freeEl) freeEl.value = Number(dc.freeAboveAmount ?? 299);
+    if (pkgEl) pkgEl.value = Number(dc.packagingAmount ?? 25);
     if (stgEl) stgEl.value = (dc.stages || ['Waiting for Pickup', 'Pickup Done', 'On the Way', 'Nearby Your Location', 'Delivered']).join(', ');
     if (etaEl) etaEl.value = (dc.etaPresets || ['5 min', '10 min', '15 min', 'Arriving Now']).join(', ');
 

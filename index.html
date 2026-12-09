@@ -190,9 +190,13 @@
             <span>Coupon Discount</span>
             <span id="cart-discount-amount" class="font-mono">-₹0.00</span>
           </div>
-          <div class="flex justify-between text-stone-500">
-            <span>Packaging (5% Takeaway/Delivery)</span>
-            <span id="cart-packaging-fee" class="font-mono font-semibold text-emerald-700">₹0.00 / Free</span>
+          <div id="cart-packaging-row" class="flex justify-between text-stone-500">
+            <span>Packaging Charges (Takeaway/Delivery)</span>
+            <span id="cart-packaging-fee" class="font-mono font-semibold text-stone-700">₹0.00</span>
+          </div>
+          <div id="cart-delivery-row" class="hidden flex justify-between text-stone-500">
+            <span id="cart-delivery-label">Delivery Fee</span>
+            <span id="cart-delivery-fee" class="font-mono font-semibold text-emerald-700">₹0.00</span>
           </div>
           <div class="flex justify-between text-base font-extrabold text-stone-900 pt-1 border-t border-dashed border-stone-200">
             <span>Total Payable</span>
