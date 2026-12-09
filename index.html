@@ -11,7 +11,6 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="css/buyer.css" />
   <link rel="stylesheet" href="modules/payment/payment.css" />
-  <link rel="stylesheet" href="modules/support/support.css" />
 </head>
 <body class="text-stone-900 min-h-screen flex flex-col pb-20 lg:pb-0 selection:bg-amber-300 selection:text-amber-950">
 
@@ -355,11 +354,7 @@
           </div>
           <p id="profile-modal-phone" class="text-xs font-mono text-stone-500"></p>
         </div>
-        <div class="flex items-center gap-1.5">
-          <button type="button" onclick="openBuyerSupportModal()" class="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold shadow-sm flex items-center gap-1">
-            <span>🎫 Support</span>
-            <span id="profile-support-badge" class="hidden px-1.5 py-0.2 rounded-full bg-white text-amber-900 font-mono text-[10px] font-extrabold">0</span>
-          </button>
+        <div class="flex items-center gap-2">
           <button onclick="logoutBuyer()" class="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs font-bold">Logout</button>
           <button onclick="closeModal('modal-buyer-profile')" class="w-8 h-8 rounded-full hover:bg-stone-100 text-stone-500">✕</button>
         </div>
@@ -467,97 +462,6 @@
   </div>
 
 
-  <!-- BUYER SUPPORT & HELP TICKET MODAL (2-WAY CHAT + JPG UPLOAD + 12H AUTO-CLOSE + RESOLVE/RATING + REOPEN) -->
-  <div id="modal-buyer-support" class="fixed inset-0 z-50 hidden bg-stone-950/75 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-    <div class="bg-white rounded-3xl max-w-2xl w-full p-5 sm:p-6 shadow-2xl border border-amber-200 space-y-4 my-auto">
-      <div class="flex items-center justify-between pb-3 border-b border-stone-100">
-        <div>
-          <h3 class="text-base sm:text-lg font-extrabold text-stone-900">🎫 Customer Support &amp; Helpdesk</h3>
-          <p class="text-[11px] text-stone-500">Raise an order query with JPG screenshot • Auto-closes 12h after Admin reply</p>
-        </div>
-        <button type="button" onclick="closeModal('modal-buyer-support')" class="w-8 h-8 rounded-full hover:bg-stone-100 text-stone-500 font-bold">✕</button>
-      </div>
-
-      <div class="inline-flex p-1 rounded-xl bg-stone-100 border border-stone-200">
-        <button type="button" id="bsup-tab-raise" onclick="switchBuyerSupportTab('raise')" class="px-3.5 py-1.5 rounded-lg text-xs font-extrabold bg-stone-900 text-white shadow-sm">✍️ Raise New Ticket</button>
-        <button type="button" id="bsup-tab-list" onclick="switchBuyerSupportTab('list')" class="px-3.5 py-1.5 rounded-lg text-xs font-bold text-stone-600 hover:text-stone-900 flex items-center gap-1.5">
-          <span>💬 My Tickets</span>
-          <span id="bsup-tab-count" class="px-1.5 py-0.2 rounded-full bg-amber-500 text-stone-950 font-mono text-[10px] font-extrabold">0</span>
-        </button>
-      </div>
-
-      <!-- TAB 1: RAISE NEW TICKET FORM -->
-      <div id="bsup-panel-raise" class="space-y-3">
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div>
-            <label class="block text-xs font-bold text-stone-700 mb-1">Select Order / Token (Optional)</label>
-            <select id="bsup-order-select" class="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white text-xs font-semibold"></select>
-          </div>
-          <div>
-            <label class="block text-xs font-bold text-stone-700 mb-1">Subject *</label>
-            <select id="bsup-subject-select" onchange="updateBuyerSupportSubjectHint()" class="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white text-xs font-bold">
-              <option value="Late / Missed Delivery">Late / Missed Delivery</option>
-              <option value="Wrong Item / Missing Quantity">Wrong Item / Missing Quantity</option>
-              <option value="Food Quality / Packaging Leakage">Food Quality / Packaging Leakage</option>
-              <option value="Payment / UPI / Cashfree Issue">Payment / UPI / Cashfree Issue</option>
-              <option value="Refund / Cancellation Query">Refund / Cancellation Query</option>
-              <option value="Delivery Partner Behaviour / Route">Delivery Partner Behaviour / Route</option>
-              <option value="Other">Other</option>
-            </select>
-          </div>
-        </div>
-
-        <div id="bsup-subject-hint" class="text-[11px] text-amber-900 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
-          💡 Tip: Select your Order / Token above so Admin can check dispatch &amp; rider details right away.
-        </div>
-
-        <div>
-          <label class="block text-xs font-bold text-stone-700 mb-1">Issue / Reason Details *</label>
-          <textarea id="bsup-issue-text" rows="3" maxlength="500" placeholder="Describe your issue clearly..."
-            class="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs focus:outline-none focus:ring-2 focus:ring-amber-500"></textarea>
-        </div>
-
-        <div class="p-3 rounded-2xl bg-stone-50 border border-stone-200 space-y-2">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <label class="text-xs font-bold text-stone-800">📸 Attach Screenshot / Photo (JPG)</label>
-            <input id="bsup-jpg-input" type="file" accept="image/jpeg,image/jpg,image/png" onchange="handleBuyerSupportJpgSelect(event)"
-              class="text-xs text-stone-600 file:mr-2 file:py-1 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-amber-600 file:text-white hover:file:bg-amber-700" />
-          </div>
-          <div id="bsup-jpg-preview-box" class="hidden flex items-center justify-between gap-2 bg-white p-2 rounded-xl border border-stone-200">
-            <div class="flex items-center gap-2.5 min-w-0">
-              <img id="bsup-jpg-preview-img" src="" alt="Preview" class="w-12 h-12 rounded-lg object-cover border border-stone-200 shrink-0" />
-              <span id="bsup-jpg-preview-info" class="text-[11px] font-mono text-emerald-700 truncate">Compressed JPG ready</span>
-            </div>
-            <button type="button" onclick="clearBuyerSupportJpg()" class="px-2.5 py-1 rounded-lg bg-rose-50 text-rose-700 text-xs font-bold">Remove</button>
-          </div>
-        </div>
-
-        <div class="flex justify-end gap-2 pt-1">
-          <button type="button" onclick="closeModal('modal-buyer-support')" class="px-4 py-2.5 rounded-xl border border-stone-300 text-xs font-bold">Close</button>
-          <button type="button" id="btn-submit-buyer-ticket" onclick="submitBuyerSupportTicket()" class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-sm">
-            🚀 Submit Support Ticket
-          </button>
-        </div>
-      </div>
-
-      <!-- TAB 2: LIVE TICKET THREADS + 12H TIMER + RESOLVE/RATING + REOPEN -->
-      <div id="bsup-panel-list" class="hidden space-y-3 max-h-[65vh] overflow-y-auto pr-1"></div>
-    </div>
-  </div>
-
-  <!-- BUYER SUPPORT JPG ZOOM MODAL -->
-  <div id="modal-buyer-support-zoom" class="fixed inset-0 z-50 hidden bg-stone-950/85 backdrop-blur-sm flex items-center justify-center p-4" onclick="if(event.target===this) closeModal('modal-buyer-support-zoom')">
-    <div class="bg-white rounded-3xl max-w-xl w-full p-4 shadow-2xl border border-stone-200 space-y-3">
-      <div class="flex items-center justify-between">
-        <h3 class="text-sm font-extrabold text-stone-900">🖼️ Attached Proof</h3>
-        <button type="button" onclick="closeModal('modal-buyer-support-zoom')" class="w-8 h-8 rounded-full bg-stone-100 hover:bg-stone-200 text-stone-600 font-bold">✕</button>
-      </div>
-      <div class="bg-stone-900 rounded-2xl overflow-hidden flex items-center justify-center max-h-[75vh]">
-        <img id="buyer-support-zoom-img" referrerpolicy="no-referrer" src="" alt="Proof" class="max-h-[75vh] w-auto object-contain" />
-      </div>
-    </div>
-  </div>
-
   <!-- PRODUCT PHOTO GALLERY PREVIEW MODAL -->
   <div id="modal-product-gallery" class="fixed inset-0 z-50 hidden bg-stone-950/80 backdrop-blur-sm flex items-center justify-center p-4" onclick="if(event.target===this) closeModal('modal-product-gallery')">
     <div class="bg-white rounded-3xl max-w-md w-full p-4 sm:p-5 shadow-2xl border border-amber-200 space-y-3">
@@ -577,7 +481,6 @@
   <script src="js/config.js"></script>
   <script src="js/api.js"></script>
   <script src="modules/payment/buyer-payment.js"></script>
-  <script src="modules/support/buyer-support.js"></script>
   <script src="js/buyer.js"></script>
 </body>
 </html>

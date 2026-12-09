@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/buyer.js — LUXURY BUYER PORTAL + CASHFREE PG SDK CHECKOUT & REDIRECT (V6.20.12 - LIVE)
+ * js/buyer.js — LUXURY BUYER PORTAL + CASHFREE PG SDK CHECKOUT & REDIRECT (V6.20.11 - LIVE)
  * ============================================================================
  */
 
@@ -1355,7 +1355,6 @@
               <div class="flex flex-wrap items-center justify-between gap-1.5 pt-1.5 border-t border-stone-200/70">
                 <span class="font-mono font-extrabold text-stone-900">₹${Number(o.totalAmount).toFixed(2)}</span>
                 <div class="flex items-center gap-1.5 flex-wrap">
-                  <button type="button" onclick="openBuyerSupportModal('${o.id}', '${o.token}')" class="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[10px] font-extrabold">🎧 Need Help?</button>
                   <button type="button" onclick="printSpecificOrderTokenPdf('${o.id}')" class="px-2.5 py-1 rounded-lg bg-stone-900 hover:bg-stone-800 text-white text-[10px] font-bold">🖨️ Print Token PDF</button>
                   <button type="button" onclick="downloadSpecificOrderTokenPdf('${o.id}')" class="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-bold">⬇️ Download PDF</button>
                   <button type="button" onclick="reorderPastOrder('${o.id}')" class="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[10px] font-bold">↻ Reorder</button>
@@ -1503,9 +1502,6 @@
     }
     if (!document.getElementById('modal-buyer-profile').classList.contains('hidden')) {
       renderProfileOrdersList();
-    }
-    if (typeof window.syncBuyerSupportUI === 'function') {
-      window.syncBuyerSupportUI();
     }
   }
 

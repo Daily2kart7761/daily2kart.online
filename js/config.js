@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/config.js — CENTRAL CONFIGURATION FOR BUYER & ADMIN PORTALS (V6.20.12 - LIVE)
+ * js/config.js — CENTRAL CONFIGURATION FOR BUYER & ADMIN PORTALS (V6.20.11 - LIVE)
  * ============================================================================
  */
 window.POS_CONFIG = {
@@ -15,7 +15,7 @@ window.POS_CONFIG = {
   },
 
   // Deployed Google Apps Script Web App URL
-  DEFAULT_GAS_URL: 'https://script.google.com/macros/s/AKfycbwgJjUrjF8zmNq4dCYStLDFtdD4eKy1_zMD2W8xuUM9Sdl7A5BnWqIe155_xi0_ec47/exec',
+  DEFAULT_GAS_URL: 'https://script.google.com/macros/s/AKfycbwERNUX1Un4Xsb7m866k7mGi9RJQ4Pt9QAcxxiCyCwjbidh6hrR7FJ4O7jmbePOYLa_/exec',
 
   // Optional direct Google Sheet URL for quick-open button
   DEFAULT_SHEET_URL: 'https://docs.google.com/spreadsheets/d/17qZTXGvpJeq73e_a0KMsFYdJyxcuyM6qcEt77CDBWLg/edit',
@@ -49,7 +49,6 @@ window.POS_CONFIG = {
     RECENT_TOKENS: 'cc_buyer_recent_tokens_v6',
     BUYERS_DB: 'cc_buyers_profiles_v6',
     ACTIVE_BUYER: 'cc_active_buyer_phone_v6',
-    SOUND_ALERTS: 'cc_admin_sound_alerts_v6',
-    SUPPORT_TICKETS: 'cc_erp_support_tickets_v6'
+    SOUND_ALERTS: 'cc_admin_sound_alerts_v6'
   }
 };
