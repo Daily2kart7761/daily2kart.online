@@ -148,11 +148,25 @@
           <div id="cart-table-wrapper">
             <input id="cart-table-no" type="text" placeholder="Table No (e.g. Table 3)" class="w-full px-2.5 py-1.5 rounded-lg border border-stone-200 bg-white text-xs" />
           </div>
-          <div id="cart-address-wrapper" class="hidden space-y-1.5">
+          <div id="cart-address-wrapper" class="hidden space-y-2">
             <div id="cart-delivery-login-hint" class="text-[11px] font-bold text-indigo-800 bg-indigo-50 border border-indigo-200 rounded-lg px-2.5 py-1.5">
               🔐 Delivery requires Login, 10-digit Phone &amp; Full Address
             </div>
-            <textarea id="cart-delivery-address" rows="2" placeholder="Full Delivery Address & Landmark *" class="w-full px-2.5 py-1.5 rounded-lg border border-stone-200 bg-white text-xs"></textarea>
+            <div class="flex items-center justify-between gap-2">
+              <button type="button" id="btn-capture-gps" onclick="captureGpsLocation()"
+                class="w-full py-2 px-3 rounded-xl bg-sky-600 hover:bg-sky-700 active:scale-[0.99] text-white text-xs font-extrabold shadow-sm transition flex items-center justify-center gap-1.5">
+                <span>📍 Use Current GPS Location</span>
+              </button>
+            </div>
+            <div id="cart-gps-status-bar" class="hidden flex flex-wrap items-center justify-between gap-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-[11px]">
+              <span id="cart-gps-status-text" class="font-semibold text-emerald-900">✅ GPS Location Ready</span>
+              <a id="cart-gps-map-link" href="#" target="_blank" rel="noopener noreferrer"
+                class="font-extrabold text-sky-700 hover:underline shrink-0">📍 View Pin on Map ↗</a>
+            </div>
+            <input id="cart-route-name" type="text" placeholder="Area / Route Zone (e.g. Station Road, PIN 721301)"
+              class="w-full px-2.5 py-1.5 rounded-lg border border-stone-200 bg-white text-xs" />
+            <textarea id="cart-delivery-address" rows="2" placeholder="Or type delivery address (House/Flat No, Road, Area, PIN) *"
+              class="w-full px-2.5 py-1.5 rounded-lg border border-stone-200 bg-white text-xs"></textarea>
           </div>
         </div>
 

@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/buyer.js — LUXURY BUYER PORTAL + CASHFREE PG SDK CHECKOUT & REDIRECT (V6.20.18 - LIVE)
+ * js/buyer.js — LUXURY BUYER PORTAL + CASHFREE PG SDK CHECKOUT & REDIRECT (V6.20.19 - LIVE)
  * ============================================================================
  */
 
@@ -1170,6 +1170,149 @@
 
   let lastOrderGuard = { key: '', ts: 0 };
 
+  let capturedGpsState = {
+    lat: '',
+    lng: '',
+    gpsLink: '',
+    routeName: '',
+    autoFilledAddress: ''
+  };
+
+  function getPositionPromise(options) {
+    return new Promise((resolve, reject) => {
+      if (!navigator.geolocation) {
+        reject(new Error('Geolocation is not supported on this device/browser.'));
+        return;
+      }
+      navigator.geolocation.getCurrentPosition(resolve, reject, options);
+    });
+  }
+
+  function formatNominatimAddressParts(addrObj, displayName) {
+    const a = (addrObj && typeof addrObj === 'object') ? addrObj : {};
+    const locality = a.suburb || a.neighbourhood || a.village || a.hamlet || a.residential || a.quarter || '';
+    const road = a.road || a.pedestrian || a.footway || a.path || '';
+    const city = a.city || a.town || a.municipality || a.city_district || a.county || a.state_district || '';
+    const state = a.state || '';
+    const pin = a.postcode || '';
+
+    const rawParts = [road, locality, city, state, pin].map(x => String(x || '').trim()).filter(Boolean);
+    const deduped = [];
+    rawParts.forEach(part => {
+      if (!deduped.some(existing => existing.toLowerCase() === part.toLowerCase())) {
+        deduped.push(part);
+      }
+    });
+
+    const readable = deduped.length ? deduped.join(', ') : String(displayName || '').trim();
+    const routeParts = [locality || road || city, pin ? `PIN ${pin}` : ''].filter(Boolean);
+    const routeLabel = routeParts.join(' • ');
+    return { readable, routeLabel };
+  }
+
+  async function reverseGeocodeNominatim(lat, lng) {
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), 6500) : null;
+    try {
+      const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lng)}&zoom=18&addressdetails=1`;
+      const res = await fetch(url, {
+        method: 'GET',
+        headers: { 'Accept': 'application/json' },
+        signal: controller ? controller.signal : undefined
+      });
+      if (!res.ok) throw new Error('Reverse geocode HTTP ' + res.status);
+      const data = await res.json();
+      return formatNominatimAddressParts(data.address, data.display_name);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
+  window.captureGpsLocation = async function () {
+    const btn = document.getElementById('btn-capture-gps');
+    const bar = document.getElementById('cart-gps-status-bar');
+    const statusTxt = document.getElementById('cart-gps-status-text');
+    const mapLinkEl = document.getElementById('cart-gps-map-link');
+    const addrBox = document.getElementById('cart-delivery-address');
+    const routeBox = document.getElementById('cart-route-name');
+
+    if (!navigator.geolocation) {
+      showToast('GPS location not supported on this browser. Please type address manually.', 'error');
+      return;
+    }
+
+    if (btn) {
+      btn.disabled = true;
+      btn.innerHTML = '<span>⏳ Detecting GPS Location...</span>';
+    }
+
+    try {
+      let pos = null;
+      let modeUsed = 'High-Accuracy GPS';
+      try {
+        // Stage 1: Fast 6-second high-accuracy satellite lock
+        pos = await getPositionPromise({ enableHighAccuracy: true, timeout: 6000, maximumAge: 15000 });
+      } catch (stage1Err) {
+        if (stage1Err && stage1Err.code === 1) {
+          throw stage1Err; // Permission denied — do not retry
+        }
+        // Stage 2: Indoor Wi-Fi / Mobile Network fallback without showing timeout error
+        modeUsed = 'Network Location';
+        pos = await getPositionPromise({ enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 });
+      }
+
+      const lat = Number(pos.coords.latitude).toFixed(6);
+      const lng = Number(pos.coords.longitude).toFixed(6);
+      const mapUrl = `https://www.google.com/maps?q=${lat},${lng}`;
+
+      capturedGpsState.lat = lat;
+      capturedGpsState.lng = lng;
+      capturedGpsState.gpsLink = mapUrl;
+
+      if (bar) bar.classList.remove('hidden');
+      if (mapLinkEl) mapLinkEl.href = mapUrl;
+      if (statusTxt) statusTxt.textContent = `⏳ Fetching readable address (${lat}, ${lng})...`;
+
+      let finalAddress = '';
+      let finalRoute = '';
+      try {
+        const geo = await reverseGeocodeNominatim(lat, lng);
+        finalAddress = geo.readable || `GPS Pin: ${lat}, ${lng}`;
+        finalRoute = geo.routeLabel || '';
+        if (statusTxt) statusTxt.textContent = `✅ ${modeUsed} Address Captured`;
+      } catch (_) {
+        finalAddress = `GPS Pin: ${lat}, ${lng}`;
+        if (statusTxt) statusTxt.textContent = `✅ GPS Pin Captured (${lat}, ${lng})`;
+      }
+
+      if (addrBox) {
+        const curVal = addrBox.value.trim();
+        const prevAuto = String(capturedGpsState.autoFilledAddress || '').trim();
+        if (!curVal || curVal === prevAuto || curVal.startsWith('GPS Pin:')) {
+          addrBox.value = finalAddress;
+        }
+      }
+      capturedGpsState.autoFilledAddress = finalAddress;
+
+      if (routeBox && finalRoute && !routeBox.value.trim()) {
+        routeBox.value = finalRoute;
+      }
+      capturedGpsState.routeName = (routeBox && routeBox.value.trim()) || finalRoute;
+
+      showToast('📍 Delivery address auto-filled! You can add House/Landmark.', 'success');
+    } catch (err) {
+      const msg = (err && err.code === 1)
+        ? 'Location permission denied. Please allow location or type address manually.'
+        : 'Could not detect GPS location. Please type delivery address manually.';
+      showToast(msg, 'error');
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.innerHTML = '<span>📍 Use Current GPS Location</span>';
+      }
+    }
+  };
+
   window.placeOrder = async function () {
     if (!cart.length) return;
     const activeBuyer = getActiveBuyer();
@@ -1242,7 +1385,13 @@
       gstin: activeBuyer?.accountType === 'B2B' ? (activeBuyer.gstin || '') : '',
       businessName: activeBuyer?.accountType === 'B2B' ? (activeBuyer.businessName || '') : '',
       address: cartMode === 'Delivery' ? address : '',
-      tableNo: cartMode === 'Dine-In' ? tableNo : ''
+      tableNo: cartMode === 'Dine-In' ? tableNo : '',
+      utrNo: '',
+      gpsLink: cartMode === 'Delivery' ? (capturedGpsState.gpsLink || '') : '',
+      deliveryMailSent: false,
+      routeName: cartMode === 'Delivery'
+        ? ((document.getElementById('cart-route-name')?.value || '').trim() || capturedGpsState.routeName || '')
+        : ''
     };
 
     const latestStPre = API.getState();
@@ -1262,6 +1411,11 @@
     cart = [];
     appliedCoupon = null;
     activeComboOffer = null;
+    capturedGpsState = { lat: '', lng: '', gpsLink: '', routeName: '', autoFilledAddress: '' };
+    const routeInpEl = document.getElementById('cart-route-name');
+    if (routeInpEl) routeInpEl.value = '';
+    const gpsBarEl = document.getElementById('cart-gps-status-bar');
+    if (gpsBarEl) gpsBarEl.classList.add('hidden');
     document.getElementById('cart-coupon-input').value = '';
     document.getElementById('cart-coupon-status').classList.add('hidden');
     renderBuyerMenu();
@@ -2025,6 +2179,14 @@
                   const hasPaidMsg = Boolean(res && res.paymentDetails && res.paymentDetails.paymentMessage);
                   const isSuccessStatus = Boolean(res && res.paymentDetails && /^(success|paid|completed)$/i.test(String(res.paymentDetails.paymentStatus || '')));
                   if (hasPaidMsg || isSuccessStatus) {
+                    const utrFromSdk = String(
+                      (res && res.paymentDetails && (res.paymentDetails.bankReference || res.paymentDetails.cfPaymentId || res.paymentDetails.paymentId)) ||
+                      payload.cfOrderId ||
+                      ''
+                    ).trim();
+                    if (utrFromSdk && typeof API.pushMutationBackground === 'function') {
+                      API.pushMutationBackground('updateOrderStatus', { orderId: order.id, status: 'Pending', utrNo: utrFromSdk });
+                    }
                     window.triggerPaymentSuccessRedirect(order.id, order.token || '');
                     return;
                   }

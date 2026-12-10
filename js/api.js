@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.18 - LIVE)
+ * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.19 - LIVE)
  * ============================================================================
  */
 
@@ -696,6 +696,7 @@
         st.orders[idx].status = payload.status;
         if (payload.cancelReason !== undefined) st.orders[idx].cancelReason = payload.cancelReason;
         if (payload.processedBy) st.orders[idx].processedBy = payload.processedBy;
+        if (payload.utrNo) st.orders[idx].utrNo = String(payload.utrNo).trim();
         st.orders[idx].updatedAt = now;
         localStorage.setItem(K.ORDERS, JSON.stringify(st.orders));
         applyLocalOrderSaleToAccounting(st, st.orders[idx], now);
@@ -1003,6 +1004,9 @@
           }
         }
         if (payload.deliveryEta !== undefined) st.orders[idx].deliveryEta = payload.deliveryEta;
+        if (payload.routeName !== undefined) st.orders[idx].routeName = payload.routeName;
+        if (payload.gpsLink !== undefined) st.orders[idx].gpsLink = payload.gpsLink;
+        if (payload.deliveryMailSent !== undefined) st.orders[idx].deliveryMailSent = Boolean(payload.deliveryMailSent);
         st.orders[idx].updatedAt = now;
         localStorage.setItem(K.ORDERS, JSON.stringify(st.orders));
         applyLocalOrderSaleToAccounting(st, st.orders[idx], now);

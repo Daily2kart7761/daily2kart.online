@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.18 - LIVE)
+ * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.19 - LIVE)
  * ============================================================================
  */
 
@@ -120,7 +120,7 @@
   };
 
   window.backupDatabaseJson = function () {
-    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.18', state: API.getState() };
+    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.19', state: API.getState() };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -599,13 +599,17 @@
             placeholder="Or Rider Name" class="px-2 py-1.5 rounded-lg border border-sky-300 bg-white text-[11px]" />
         </div>
 
-        <div class="flex gap-1.5">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
           <input type="tel" id="disp-phone-custom-${API.escapeHTML(o.id)}" value="${API.escapeHTML(curRiderPhone)}"
-            placeholder="Rider Phone" class="flex-1 px-2 py-1 rounded-lg border border-sky-300 bg-white font-mono text-[11px]" />
+            placeholder="Rider Phone" class="px-2 py-1 rounded-lg border border-sky-300 bg-white font-mono text-[11px]" />
+          <input type="text" id="disp-route-custom-${API.escapeHTML(o.id)}" value="${API.escapeHTML(o.routeName || '')}"
+            placeholder="Route / Location Zone" class="px-2 py-1 rounded-lg border border-sky-300 bg-white text-[11px]" />
+        </div>
+        <div class="flex gap-1.5">
           <input type="text" id="disp-eta-custom-${API.escapeHTML(o.id)}" value="${API.escapeHTML(curEta)}"
-            placeholder="ETA (e.g. 5 min)" class="w-28 px-2 py-1 rounded-lg border border-sky-300 bg-white font-mono text-[11px]" />
+            placeholder="ETA (e.g. 5 min)" class="flex-1 px-2 py-1 rounded-lg border border-sky-300 bg-white font-mono text-[11px]" />
           <button type="button" onclick="saveOrderDispatchDetails('${API.escapeHTML(o.id)}')"
-            class="px-2.5 py-1 rounded-lg bg-sky-700 hover:bg-sky-800 text-white text-[11px] font-bold shrink-0">Save</button>
+            class="px-3 py-1 rounded-lg bg-sky-700 hover:bg-sky-800 text-white text-[11px] font-bold shrink-0">Save</button>
         </div>
 
         <div class="flex flex-wrap gap-1">
@@ -647,17 +651,20 @@
   window.saveOrderDispatchDetails = async function (orderId) {
     const nameEl = document.getElementById(`disp-rider-custom-${orderId}`);
     const phoneEl = document.getElementById(`disp-phone-custom-${orderId}`);
+    const routeEl = document.getElementById(`disp-route-custom-${orderId}`);
     const etaEl = document.getElementById(`disp-eta-custom-${orderId}`);
     const deliveryBoyName = nameEl ? nameEl.value.trim() : '';
     const deliveryBoyPhone = phoneEl ? phoneEl.value.trim() : '';
+    const routeName = routeEl ? routeEl.value.trim() : '';
     const deliveryEta = etaEl ? etaEl.value.trim() : '';
     await API.pushMutation('syncDeliveryDispatch', {
       orderId,
       deliveryBoyName,
       deliveryBoyPhone,
+      routeName,
       deliveryEta
     });
-    showToast('Delivery dispatch details synced!', 'success');
+    showToast('Delivery dispatch & route synced!', 'success');
   };
 
   window.quickSetDeliveryStage = async function (orderId, stageName) {
@@ -1208,7 +1215,10 @@
               <div><strong>Buyer:</strong> ${API.escapeHTML(o.buyerName || 'Guest')} ${o.buyerPhone ? `(${API.escapeHTML(o.buyerPhone)})` : ''}</div>
               ${o.businessName ? `<div><strong>Firm:</strong> ${API.escapeHTML(o.businessName)}</div>` : ''}
               ${o.tableNo ? `<div><strong>Table No:</strong> ${API.escapeHTML(o.tableNo)}</div>` : ''}
+              ${o.routeName ? `<div><strong>Route / Zone:</strong> <span class="px-1.5 py-0.5 rounded bg-sky-100 text-sky-900 font-bold">${API.escapeHTML(o.routeName)}</span></div>` : ''}
               ${o.address ? `<div><strong>Address:</strong> ${API.escapeHTML(o.address)}</div>` : ''}
+              ${o.gpsLink ? `<div><a href="${API.escapeHTML(o.gpsLink)}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 text-sky-700 font-extrabold underline">📍 Open Customer GPS Pin ↗</a></div>` : ''}
+              ${o.utrNo ? `<div><strong>UTR / Ref No:</strong> <span class="font-mono text-emerald-800 font-bold">${API.escapeHTML(o.utrNo)}</span></div>` : ''}
             </div>
             ${renderOrderDeliveryDispatchBlock(o, st)}
 
@@ -1672,7 +1682,11 @@
                     <td class="py-2 px-3 font-mono whitespace-nowrap"><strong>#${o.token}</strong> <span class="text-[10px] text-stone-400">${API.escapeHTML(o.date)}</span></td>
                     <td class="py-2 px-3 font-bold text-stone-900">${API.escapeHTML(o.deliveryBoyName || 'Unassigned')} ${o.deliveryBoyPhone ? `<span class="text-[10px] font-mono text-stone-500">(${API.escapeHTML(o.deliveryBoyPhone)})</span>` : ''}</td>
                     <td class="py-2 px-3"><span class="px-2 py-0.5 rounded bg-sky-100 text-sky-900 text-[10px] font-bold">${API.escapeHTML(o.deliveryStage || o.status)}</span> ${o.deliveryEta ? `<span class="font-mono text-[10px] text-amber-800">(${API.escapeHTML(o.deliveryEta)})</span>` : ''}</td>
-                    <td class="py-2 px-3 text-stone-700">${API.escapeHTML(o.address || '—')}</td>
+                    <td class="py-2 px-3 text-stone-700">
+                      ${o.routeName ? `<div class="text-[10px] font-extrabold text-sky-900">${API.escapeHTML(o.routeName)}</div>` : ''}
+                      <div>${API.escapeHTML(o.address || '—')}</div>
+                      ${o.gpsLink ? `<a href="${API.escapeHTML(o.gpsLink)}" target="_blank" rel="noopener noreferrer" class="text-[10px] font-bold text-sky-700 underline">📍 Map Pin ↗</a>` : ''}
+                    </td>
                     <td class="py-2 px-3 text-right font-mono font-bold">₹${Number(o.totalAmount || 0).toFixed(2)}</td>
                   </tr>
                 `).join('')}
