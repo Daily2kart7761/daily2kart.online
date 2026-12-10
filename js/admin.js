@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.20 - LIVE)
+ * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.21 - LIVE)
  * ============================================================================
  */
 
@@ -120,7 +120,7 @@
   };
 
   window.backupDatabaseJson = function () {
-    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.20', state: API.getState() };
+    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.21', state: API.getState() };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -1569,6 +1569,10 @@
   }
 
   function renderReportsModule() {
+    const ovPanel = document.getElementById('rep-panel-overview');
+    const delPanelWrap = document.getElementById('rep-panel-delivery');
+    if (ovPanel) ovPanel.classList.toggle('hidden', reportSubTab === 'delivery');
+    if (delPanelWrap) delPanelWrap.classList.toggle('hidden', reportSubTab !== 'delivery');
     const filtered = getFilteredReportOrders();
     const valid = filtered.filter(o => o.status !== 'Cancelled' && o.status !== 'Returned');
     const netRev = valid.reduce((s, o) => s + Number(o.totalAmount), 0);
@@ -1790,12 +1794,33 @@
     `).join('');
   }
 
-  window.openDeliveryBoyReportFocus = function () {
-    const card = document.getElementById('reports-delivery-boy-card');
-    if (card && card.scrollIntoView) {
-      card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  let reportSubTab = 'overview';
+
+  window.switchReportSubTab = function (tab) {
+    reportSubTab = tab || 'overview';
+    const srcSel = document.getElementById('rep-source-filter');
+    if (srcSel) {
+      if (reportSubTab === 'online') srcSel.value = 'Online';
+      else if (reportSubTab === 'inhouse') srcSel.value = 'Inhouse';
+      else if (reportSubTab === 'overview') srcSel.value = 'All';
     }
-    showToast('🛵 Delivery Boy Route & COD/Online Report ready', 'info');
+    ['overview', 'online', 'inhouse', 'delivery'].forEach(t => {
+      const btn = document.getElementById(`rep-sub-${t}`);
+      if (btn) {
+        btn.className = t === reportSubTab
+          ? 'px-3.5 py-2 rounded-xl text-xs font-extrabold bg-stone-900 text-white'
+          : 'px-3.5 py-2 rounded-xl text-xs font-bold bg-stone-100 text-stone-700 hover:bg-stone-200';
+      }
+    });
+    const ovPanel = document.getElementById('rep-panel-overview');
+    const delPanel = document.getElementById('rep-panel-delivery');
+    if (ovPanel) ovPanel.classList.toggle('hidden', reportSubTab === 'delivery');
+    if (delPanel) delPanel.classList.toggle('hidden', reportSubTab !== 'delivery');
+    renderReportsModule();
+  };
+
+  window.openDeliveryBoyReportFocus = function () {
+    window.switchReportSubTab('delivery');
   };
 
   window.filterReportByBuyer = function (val) { document.getElementById('rep-buyer-search').value = val; renderReportsModule(); };
