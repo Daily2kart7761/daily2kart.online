@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.16 - LIVE)
+ * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.17 - LIVE)
  * ============================================================================
  */
 
@@ -204,6 +204,28 @@
             }
           ]
         },
+        buyer_home_feeds: [
+          {
+            id: 'feed-1',
+            platform: 'YouTube Shorts',
+            badge: '🔥 Evening Offer',
+            title: 'Outlet Discount & Evening Combo Reel',
+            caption: 'Freshly brewed tea & crispy snacks — special outlet discount live now!',
+            posterUrl: '',
+            reelUrl: 'https://www.youtube.com/shorts/',
+            active: true
+          },
+          {
+            id: 'feed-2',
+            platform: 'Instagram Reel',
+            badge: '⚡ Daily Deal',
+            title: 'Behind the Counter • DAILY2KART',
+            caption: 'Watch how your order is packed fresh & fast on DAILY2KART.',
+            posterUrl: '',
+            reelUrl: 'https://www.instagram.com/reels/',
+            active: true
+          }
+        ],
         footer_cms: {
           locationText: 'Station Road, Main Market, Near City Square',
           mapLink: 'https://maps.google.com',

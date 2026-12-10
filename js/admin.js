@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.16 - LIVE)
+ * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.17 - LIVE)
  * ============================================================================
  */
 
@@ -120,7 +120,7 @@
   };
 
   window.backupDatabaseJson = function () {
-    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.16', state: API.getState() };
+    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.17', state: API.getState() };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -223,6 +223,14 @@
 
   window.switchAdminModule = function (mod) {
     currentModule = mod;
+    try {
+      const u = new URL(window.location.href);
+      if (mod && mod !== 'dashboard') u.searchParams.set('mod', mod);
+      else u.searchParams.delete('mod');
+      if (window.history && window.history.replaceState) {
+        window.history.replaceState({}, document.title, u.toString());
+      }
+    } catch (_) {}
     const modules = ['dashboard', 'inhouse', 'orders', 'catalog', 'reports', 'settings', 'accounting', 'inventory', 'cashclosing', 'support'];
     modules.forEach(m => {
       document.getElementById(`module-${m}`).classList.toggle('hidden', m !== mod);
@@ -1724,12 +1732,13 @@
 
   window.switchSettingsSubTab = function (tab) {
     settingsSubTab = tab;
-    ['admins', 'header', 'footer', 'ops', 'adminheader', 'pairings', 'delivery', 'buyersettings'].forEach(t => {
+    ['admins', 'header', 'footer', 'ops', 'adminheader', 'pairings', 'delivery', 'buyersettings', 'homefeeds'].forEach(t => {
       document.getElementById(`settings-panel-${t}`).classList.toggle('hidden', t !== tab);
       document.getElementById(`set-tab-${t}`).className = t === tab
         ? 'px-3.5 py-2 rounded-xl text-xs font-extrabold bg-stone-900 text-white'
         : 'px-3.5 py-2 rounded-xl text-xs font-bold bg-stone-100 text-stone-700 hover:bg-stone-200';
     });
+    if (tab === 'homefeeds') resetHomeFeedForm();
     renderSettingsModule(true);
   };
 
@@ -1758,6 +1767,7 @@
 
     renderCouponsList();
     renderSignaturePairingsAdmin();
+    renderHomeFeedsAdmin();
 
     const activeTag = document.activeElement ? document.activeElement.tagName : '';
     if (!forcePopulateInputs && (activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT')) return;
@@ -1989,6 +1999,93 @@
     renderSignaturePairingsAdmin();
     showToast('Signature Pairing removed', 'info');
   };
+
+  window.resetHomeFeedForm = function () {
+    const idEl = document.getElementById('feed-edit-id');
+    if (idEl) idEl.value = '';
+    if (document.getElementById('feed-platform')) document.getElementById('feed-platform').value = 'YouTube Shorts';
+    if (document.getElementById('feed-badge')) document.getElementById('feed-badge').value = '';
+    if (document.getElementById('feed-title')) document.getElementById('feed-title').value = '';
+    if (document.getElementById('feed-reel-url')) document.getElementById('feed-reel-url').value = '';
+    if (document.getElementById('feed-poster-url')) document.getElementById('feed-poster-url').value = '';
+    if (document.getElementById('feed-caption')) document.getElementById('feed-caption').value = '';
+    if (document.getElementById('feed-active')) document.getElementById('feed-active').checked = true;
+  };
+
+  window.editHomeFeed = function (feedId) {
+    const list = API.getState().settings.buyer_home_feeds || [];
+    const f = list.find(x => String(x.id) === String(feedId));
+    if (!f) return;
+    document.getElementById('feed-edit-id').value = f.id;
+    document.getElementById('feed-platform').value = f.platform || 'YouTube Shorts';
+    document.getElementById('feed-badge').value = f.badge || '';
+    document.getElementById('feed-title').value = f.title || '';
+    document.getElementById('feed-reel-url').value = f.reelUrl || '';
+    document.getElementById('feed-poster-url').value = f.posterUrl || '';
+    document.getElementById('feed-caption').value = f.caption || '';
+    document.getElementById('feed-active').checked = f.active !== false;
+  };
+
+  window.saveHomeFeedForm = async function () {
+    const id = (document.getElementById('feed-edit-id')?.value || '').trim() || ('feed-' + Date.now());
+    const platform = document.getElementById('feed-platform')?.value || 'YouTube Shorts';
+    const badge = (document.getElementById('feed-badge')?.value || '').trim() || '🔥 Outlet Offer';
+    const title = (document.getElementById('feed-title')?.value || '').trim();
+    const reelUrl = (document.getElementById('feed-reel-url')?.value || '').trim();
+    const posterUrl = API.normalizeGPhotoUrl((document.getElementById('feed-poster-url')?.value || '').trim());
+    const caption = (document.getElementById('feed-caption')?.value || '').trim();
+    const active = Boolean(document.getElementById('feed-active')?.checked);
+
+    if (!title || !reelUrl) {
+      showToast('Enter Reel Title and YouTube Short / Instagram Reel URL', 'error');
+      return;
+    }
+
+    const existing = [...(API.getState().settings.buyer_home_feeds || [])];
+    const obj = { id, platform, badge, title, reelUrl, posterUrl, caption, active };
+    const idx = existing.findIndex(x => String(x.id) === String(id));
+    if (idx !== -1) existing[idx] = obj;
+    else existing.push(obj);
+
+    await API.pushMutation('saveSetting', { key: 'buyer_home_feeds', value: existing });
+    resetHomeFeedForm();
+    renderHomeFeedsAdmin();
+    showToast('🎬 Buyer Home Feed saved & synced!', 'success');
+  };
+
+  window.deleteHomeFeed = async function (feedId) {
+    const filtered = (API.getState().settings.buyer_home_feeds || []).filter(x => String(x.id) !== String(feedId));
+    await API.pushMutation('saveSetting', { key: 'buyer_home_feeds', value: filtered });
+    renderHomeFeedsAdmin();
+    showToast('Buyer Home Feed removed', 'info');
+  };
+
+  function renderHomeFeedsAdmin() {
+    const listEl = document.getElementById('settings-homefeeds-list');
+    if (!listEl) return;
+    const feeds = Array.isArray(API.getState().settings.buyer_home_feeds) ? API.getState().settings.buyer_home_feeds : [];
+    if (!feeds.length) {
+      listEl.innerHTML = `<div class="md:col-span-2 p-5 rounded-2xl bg-stone-50 border border-stone-200 text-center text-xs text-stone-500">No Buyer Home Reels added yet. Use the form above to add an Instagram or YouTube Short reel.</div>`;
+      return;
+    }
+    listEl.innerHTML = feeds.map(f => `
+      <div class="p-3.5 rounded-2xl border border-stone-200 bg-stone-50 flex flex-col justify-between gap-2.5 text-xs">
+        <div class="space-y-1">
+          <div class="flex items-center justify-between gap-2">
+            <span class="px-2 py-0.5 rounded bg-rose-100 text-rose-800 text-[10px] font-extrabold">${API.escapeHTML(f.platform || 'Reel')} • ${API.escapeHTML(f.badge || 'Offer')}</span>
+            <span class="px-2 py-0.5 rounded text-[10px] font-bold ${f.active !== false ? 'bg-emerald-100 text-emerald-700' : 'bg-stone-200 text-stone-600'}">${f.active !== false ? 'Active' : 'Hidden'}</span>
+          </div>
+          <div class="font-extrabold text-sm text-stone-900">${API.escapeHTML(f.title || '')}</div>
+          ${f.caption ? `<p class="text-[11px] text-stone-600 line-clamp-2">${API.escapeHTML(f.caption)}</p>` : ''}
+          <div class="text-[10px] font-mono text-sky-800 truncate">${API.escapeHTML(f.reelUrl || '')}</div>
+        </div>
+        <div class="flex justify-end gap-2 pt-2 border-t border-stone-200/70">
+          <button type="button" onclick="editHomeFeed('${API.escapeHTML(String(f.id))}')" class="px-3 py-1 rounded-lg bg-white border border-stone-300 text-xs font-bold">✏️ Edit</button>
+          <button type="button" onclick="deleteHomeFeed('${API.escapeHTML(String(f.id))}')" class="px-3 py-1 rounded-lg bg-rose-50 text-rose-700 text-xs font-bold">🗑️</button>
+        </div>
+      </div>
+    `).join('');
+  }
 
   function renderCouponsList() {
     const coupons = API.getState().settings.coupons || [];
@@ -2397,6 +2494,11 @@
   };
 
   window.addEventListener('DOMContentLoaded', () => {
+    try {
+      const mParam = new URLSearchParams(window.location.search || '').get('mod');
+      const allowedMods = ['dashboard', 'inhouse', 'orders', 'catalog', 'reports', 'settings', 'accounting', 'inventory', 'cashclosing', 'support'];
+      if (mParam && allowedMods.includes(mParam)) currentModule = mParam;
+    } catch (_) {}
     updateSoundButtonUI();
     const activeAdmin = getActiveAdmin();
     if (activeAdmin) {

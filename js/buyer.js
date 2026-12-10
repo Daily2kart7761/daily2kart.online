@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/buyer.js — LUXURY BUYER PORTAL + CASHFREE PG SDK CHECKOUT & REDIRECT (V6.20.16 - LIVE)
+ * js/buyer.js — LUXURY BUYER PORTAL + CASHFREE PG SDK CHECKOUT & REDIRECT (V6.20.17 - LIVE)
  * ============================================================================
  */
 
@@ -299,6 +299,104 @@
   }
 
   window.setBannerSlide = function (idx) { currentBannerIdx = idx; renderDynamicHeaderAndBanners(); };
+
+  function setBuyerUrlView(viewName) {
+    try {
+      const url = new URL(window.location.href);
+      const stParam = String(url.searchParams.get('payment_status') || url.searchParams.get('status') || '').toLowerCase();
+      if (url.searchParams.get('gateway_return') === '1' || stParam === 'success' || stParam === 'paid' || stParam === 'completed') {
+        return;
+      }
+      if (viewName) {
+        url.searchParams.set('view', viewName);
+      } else {
+        url.searchParams.delete('view');
+      }
+      if (window.history && window.history.replaceState) {
+        window.history.replaceState({}, document.title, url.toString());
+      }
+    } catch (_) {}
+  }
+
+  const origOpenModalBuyer = window.openModal;
+  const origCloseModalBuyer = window.closeModal;
+  window.openModal = function (id) {
+    origOpenModalBuyer(id);
+    if (id === 'modal-buyer-profile') setBuyerUrlView('profile');
+    else if (id === 'modal-buyer-support') setBuyerUrlView('support');
+    else if (id === 'modal-buyer-reel') setBuyerUrlView('reels');
+  };
+  window.closeModal = function (id) {
+    origCloseModalBuyer(id);
+    if (id === 'modal-buyer-profile' || id === 'modal-buyer-support' || id === 'modal-buyer-reel') {
+      setBuyerUrlView('');
+    }
+  };
+  window.closeBuyerReelModal = function () {
+    window.closeModal('modal-buyer-reel');
+  };
+  window.openBuyerReelModal = function (feedId) {
+    const feeds = API.getState().settings.buyer_home_feeds || [];
+    const item = feeds.find(f => String(f.id) === String(feedId));
+    if (!item) return;
+    const badgeEl = document.getElementById('reel-modal-badge');
+    const titleEl = document.getElementById('reel-modal-title');
+    const posterEl = document.getElementById('reel-modal-poster');
+    const capEl = document.getElementById('reel-modal-caption');
+    const linkEl = document.getElementById('reel-modal-open-link');
+    if (badgeEl) badgeEl.textContent = `${item.platform || 'Reel'} • ${item.badge || 'Offer'}`;
+    if (titleEl) titleEl.textContent = item.title || 'Outlet Reel';
+    if (capEl) capEl.textContent = item.caption || 'Tap below to watch the latest outlet offer & reel.';
+    const pUrl = API.normalizeGPhotoUrl(item.posterUrl || '');
+    if (posterEl) {
+      posterEl.innerHTML = API.isImageUrl(pUrl)
+        ? `<img referrerpolicy="no-referrer" src="${API.escapeHTML(pUrl)}" alt="${API.escapeHTML(item.title || '')}" class="w-full h-full object-cover" onerror="this.outerHTML='<div class=\'p-6 text-center space-y-2\'><div class=\'text-4xl\'>🎬</div><div class=\'text-xs font-bold text-amber-200\'>Tap Watch Reel below</div></div>'" />`
+        : `<div class="p-6 text-center space-y-2"><div class="text-4xl">🎬</div><div class="text-xs font-bold text-amber-200">${API.escapeHTML(item.platform || 'Short Reel')}</div></div>`;
+    }
+    if (linkEl) {
+      const safeHref = /^https?:\/\//i.test(String(item.reelUrl || '').trim()) ? String(item.reelUrl).trim() : 'https://www.instagram.com/';
+      linkEl.href = safeHref;
+    }
+    window.openModal('modal-buyer-reel');
+  };
+
+  function renderBuyerHomeFeedsSlot() {
+    const card = document.getElementById('buyer-home-feeds-card');
+    const list = document.getElementById('buyer-home-feeds-list');
+    if (!card || !list) return;
+    const rawFeeds = Array.isArray(API.getState().settings.buyer_home_feeds) ? API.getState().settings.buyer_home_feeds : [];
+    const activeFeeds = rawFeeds.filter(f => f && f.active !== false && (f.title || f.reelUrl || f.posterUrl)).slice(0, 3);
+    if (!activeFeeds.length) {
+      card.classList.add('hidden');
+      list.innerHTML = '';
+      return;
+    }
+    card.classList.remove('hidden');
+    list.innerHTML = activeFeeds.map(f => {
+      const pUrl = API.normalizeGPhotoUrl(f.posterUrl || '');
+      const platIcon = String(f.platform || '').toLowerCase().includes('youtube') ? '▶️' : '📸';
+      return `
+        <div onclick="openBuyerReelModal('${API.escapeHTML(String(f.id))}')"
+          class="cursor-pointer group rounded-2xl border border-amber-200/90 hover:border-amber-400 bg-gradient-to-r from-amber-50/80 via-white to-orange-50/70 p-2.5 flex items-center gap-3 transition shadow-sm">
+          <div class="w-16 h-20 rounded-xl bg-stone-900 border border-amber-200 overflow-hidden flex items-center justify-center text-xl text-white shrink-0 relative">
+            ${API.isImageUrl(pUrl)
+              ? `<img referrerpolicy="no-referrer" loading="lazy" src="${API.escapeHTML(pUrl)}" alt="${API.escapeHTML(f.title || '')}" class="w-full h-full object-cover group-hover:scale-105 transition" onerror="this.outerHTML='🎬'" />`
+              : `<span>${platIcon}</span>`}
+            <span class="absolute bottom-1 right-1 w-5 h-5 rounded-full bg-black/70 text-white text-[9px] flex items-center justify-center">▶</span>
+          </div>
+          <div class="min-w-0 flex-1 space-y-1">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <span class="px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 text-[9px] font-extrabold">${API.escapeHTML(f.badge || 'Offer')}</span>
+              <span class="text-[10px] font-bold text-stone-500 truncate">${API.escapeHTML(f.platform || 'Reel')}</span>
+            </div>
+            <div class="text-xs font-extrabold text-stone-900 line-clamp-1">${API.escapeHTML(f.title || 'Outlet Announcement')}</div>
+            ${f.caption ? `<p class="text-[11px] text-stone-600 line-clamp-2 leading-tight">${API.escapeHTML(f.caption)}</p>` : ''}
+            <div class="text-[10px] font-extrabold text-amber-800">▶ Preview &amp; Open Reel →</div>
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
 
   function renderDynamicFooter() {
     const st = API.getState();
@@ -1797,6 +1895,7 @@
     syncPaymentMethodsVisibility();
     renderCart();
     renderDynamicFooter();
+    renderBuyerHomeFeedsSlot();
     if (!document.getElementById('token-lookup-result').classList.contains('hidden')) {
       lookupToken();
     }
@@ -2310,6 +2409,11 @@
 
   window.addEventListener('DOMContentLoaded', () => {
     checkGatewayReturnParamsOnLoad();
+    try {
+      const vParam = new URLSearchParams(window.location.search || '').get('view');
+      if (vParam === 'profile' && getActiveBuyer()) setTimeout(() => openBuyerProfileModal(), 250);
+      else if (vParam === 'support') setTimeout(() => { if (typeof openBuyerSupportModal === 'function') openBuyerSupportModal(); }, 250);
+    } catch (_) {}
     const buyer = getActiveBuyer();
     if (buyer) applyBuyerPrefsToTray(buyer);
 
