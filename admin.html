@@ -25,7 +25,7 @@
         <h1 class="text-xl font-extrabold text-stone-900">Admin ERP Portal</h1>
         <p class="text-xs text-stone-500">Enter 4-digit Admin Passcode to unlock</p>
         <p class="text-[11px] font-mono text-stone-400">Default Owner Passcode: <strong class="text-stone-600">2026</strong></p>
-        <p class="text-[10px] font-mono text-amber-700 font-bold">Build: V6.20.19 • DAILY2KART ERP</p>
+        <p class="text-[10px] font-mono text-amber-700 font-bold">Build: V6.20.20 • DAILY2KART ERP</p>
       </div>
 
       <div class="space-y-2">
@@ -67,7 +67,7 @@
           <div class="flex items-center gap-2">
             <span id="admin-header-title" class="font-extrabold text-sm sm:text-base tracking-tight truncate">DAILY2KART ERP</span>
             <span id="active-admin-badge" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">Owner</span>
-            <span id="admin-version-badge" class="px-2 py-0.5 rounded-full text-[10px] font-mono font-extrabold bg-amber-400/20 text-amber-200 border border-amber-300/30">V6.20.19</span>
+            <span id="admin-version-badge" class="px-2 py-0.5 rounded-full text-[10px] font-mono font-extrabold bg-amber-400/20 text-amber-200 border border-amber-300/30">V6.20.20</span>
           </div>
           <div class="text-[11px] text-amber-200/80">3s Real-Time Cloud Sync Active</div>
         </div>
@@ -331,6 +331,7 @@
             <p class="text-xs text-stone-500">Filter by Date, Source (Online/Inhouse), Status (Delivered/Cancelled/Returned), or Buyer</p>
           </div>
           <div class="flex flex-wrap gap-1.5">
+            <button type="button" onclick="openDeliveryBoyReportFocus()" class="px-3 py-1 rounded-lg bg-sky-700 hover:bg-sky-800 text-white text-xs font-extrabold shadow-sm">🛵 Delivery Boy Report</button>
             <button onclick="setReportDatePreset('today')" class="px-2.5 py-1 rounded-lg bg-stone-100 hover:bg-amber-100 text-xs font-bold">Today</button>
             <button onclick="setReportDatePreset('last7')" class="px-2.5 py-1 rounded-lg bg-stone-100 hover:bg-amber-100 text-xs font-bold">Last 7 Days</button>
             <button onclick="setReportDatePreset('all')" class="px-2.5 py-1 rounded-lg bg-stone-100 hover:bg-amber-100 text-xs font-bold">All Time</button>
@@ -384,8 +385,21 @@
         <div id="reports-buyer-cards" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3"></div>
       </div>
 
-      <div class="bg-white rounded-2xl border border-stone-200 p-4 shadow-sm space-y-3">
-        <h3 class="font-bold text-sm text-stone-900">🛵 Delivery Boy Report (Order-Wise &amp; Delivery Location)</h3>
+      <div id="reports-delivery-boy-card" class="bg-white rounded-2xl border border-sky-200 p-4 shadow-sm space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-stone-100">
+          <div>
+            <h3 class="font-extrabold text-sm text-stone-900">🛵 Delivery Boy Route Sheet &amp; COD / Online Summary</h3>
+            <p class="text-[11px] text-stone-500">Filter by Delivery Boy &amp; Route Zone • COD cash collection vs Online paid orders</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <select id="rep-del-boy-filter" onchange="renderReportsModule()" class="px-2.5 py-1.5 rounded-xl border border-sky-300 bg-sky-50/50 text-xs font-bold text-stone-900">
+              <option value="all">All Delivery Boys</option>
+            </select>
+            <select id="rep-del-route-filter" onchange="renderReportsModule()" class="px-2.5 py-1.5 rounded-xl border border-amber-300 bg-amber-50/50 text-xs font-bold text-stone-900">
+              <option value="all">All Routes (routeName)</option>
+            </select>
+          </div>
+        </div>
         <div id="reports-delivery-boy-panel" class="space-y-3"></div>
       </div>
 

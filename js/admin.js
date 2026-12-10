@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.19 - LIVE)
+ * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.20 - LIVE)
  * ============================================================================
  */
 
@@ -120,7 +120,7 @@
   };
 
   window.backupDatabaseJson = function () {
-    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.19', state: API.getState() };
+    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.20', state: API.getState() };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -1638,50 +1638,117 @@
       </button>
     `).join('');
 
-    const delOrders = filtered.filter(o => o.mode === 'Delivery');
+    const allDelBase = filtered.filter(o => o.mode === 'Delivery');
+    const boySel = document.getElementById('rep-del-boy-filter');
+    const routeSel = document.getElementById('rep-del-route-filter');
+    if (boySel) {
+      const prevBoy = boySel.value || 'all';
+      const boyNames = Array.from(new Set(allDelBase.map(o => String(o.deliveryBoyName || '').trim() || 'Unassigned Rider')));
+      boySel.innerHTML = `<option value="all">All Delivery Boys (${boyNames.length})</option>` +
+        boyNames.map(bn => `<option value="${API.escapeHTML(bn)}">${API.escapeHTML(bn)}</option>`).join('');
+      boySel.value = boyNames.includes(prevBoy) ? prevBoy : 'all';
+    }
+    if (routeSel) {
+      const prevRoute = routeSel.value || 'all';
+      const routeNames = Array.from(new Set(allDelBase.map(o => String(o.routeName || '').trim()).filter(Boolean)));
+      routeSel.innerHTML = `<option value="all">All Routes (${routeNames.length})</option>` +
+        routeNames.map(rn => `<option value="${API.escapeHTML(rn)}">${API.escapeHTML(rn)}</option>`).join('');
+      routeSel.value = routeNames.includes(prevRoute) ? prevRoute : 'all';
+    }
+
+    const selBoy = boySel ? boySel.value : 'all';
+    const selRoute = routeSel ? routeSel.value : 'all';
+    const delOrders = allDelBase.filter(o => {
+      const rLabel = String(o.deliveryBoyName || '').trim() || 'Unassigned Rider';
+      const rtLabel = String(o.routeName || '').trim();
+      if (selBoy !== 'all' && rLabel !== selBoy) return false;
+      if (selRoute !== 'all' && rtLabel !== selRoute) return false;
+      return true;
+    });
+
     const delPanel = document.getElementById('reports-delivery-boy-panel');
     if (delPanel) {
       if (!delOrders.length) {
-        delPanel.innerHTML = `<div class="text-xs text-stone-400">No Delivery orders in selected filter.</div>`;
+        delPanel.innerHTML = `<div class="text-xs text-stone-400">No Delivery orders match the selected Delivery Boy / Route filter.</div>`;
       } else {
+        const validDel = delOrders.filter(o => o.status !== 'Cancelled' && o.status !== 'Returned');
+        const codTotal = validDel.filter(o => String(o.paymentMethod || '').toUpperCase() === 'CASH').reduce((s, o) => s + Number(o.totalAmount || 0), 0);
+        const onlineTotal = validDel.filter(o => String(o.paymentMethod || '').toUpperCase() !== 'CASH').reduce((s, o) => s + Number(o.totalAmount || 0), 0);
+
         const riderSummary = {};
         delOrders.forEach(o => {
-          const rKey = o.deliveryBoyName || 'Unassigned Rider';
-          if (!riderSummary[rKey]) riderSummary[rKey] = { name: rKey, phone: o.deliveryBoyPhone || '', count: 0, amt: 0 };
+          const rKey = String(o.deliveryBoyName || '').trim() || 'Unassigned Rider';
+          if (!riderSummary[rKey]) riderSummary[rKey] = { name: rKey, phone: o.deliveryBoyPhone || '', count: 0, cod: 0, online: 0, amt: 0 };
           riderSummary[rKey].count += 1;
-          if (o.status !== 'Cancelled' && o.status !== 'Returned') riderSummary[rKey].amt += Number(o.totalAmount || 0);
+          if (o.status !== 'Cancelled' && o.status !== 'Returned') {
+            const pAmt = Number(o.totalAmount || 0);
+            riderSummary[rKey].amt += pAmt;
+            if (String(o.paymentMethod || '').toUpperCase() === 'CASH') riderSummary[rKey].cod += pAmt;
+            else riderSummary[rKey].online += pAmt;
+          }
         });
 
         delPanel.innerHTML = `
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <div class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs">
+              <div class="text-[10px] font-extrabold uppercase text-amber-900">💵 COD / Cash to Collect</div>
+              <div class="text-base font-mono font-extrabold text-amber-950 mt-0.5">₹${codTotal.toFixed(2)}</div>
+            </div>
+            <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs">
+              <div class="text-[10px] font-extrabold uppercase text-emerald-900">📱 Online / UPI Paid</div>
+              <div class="text-base font-mono font-extrabold text-emerald-800 mt-0.5">₹${onlineTotal.toFixed(2)}</div>
+            </div>
+            <div class="p-3 rounded-xl bg-sky-50 border border-sky-200 text-xs">
+              <div class="text-[10px] font-extrabold uppercase text-sky-900">🛵 Route Orders Shown</div>
+              <div class="text-base font-mono font-extrabold text-sky-950 mt-0.5">${delOrders.length} <span class="text-[11px] font-normal">(₹${(codTotal + onlineTotal).toFixed(0)})</span></div>
+            </div>
+          </div>
+
           <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
             ${Object.values(riderSummary).map(rs => `
-              <div class="p-3 rounded-xl bg-sky-50/70 border border-sky-200 text-xs">
+              <div class="p-3 rounded-xl bg-sky-50/70 border border-sky-200 text-xs space-y-1">
                 <div class="font-extrabold text-sky-950 truncate">${API.escapeHTML(rs.name)}</div>
                 ${rs.phone ? `<div class="text-[10px] font-mono text-sky-800">${API.escapeHTML(rs.phone)}</div>` : ''}
-                <div class="mt-1 flex justify-between font-mono">
-                  <span>${rs.count} deliveries</span>
-                  <strong class="text-emerald-700">₹${rs.amt.toFixed(0)}</strong>
+                <div class="flex justify-between font-mono text-[11px]">
+                  <span>${rs.count} orders</span>
+                  <strong class="text-stone-900">₹${rs.amt.toFixed(0)}</strong>
+                </div>
+                <div class="flex justify-between font-mono text-[10px] pt-1 border-t border-sky-200/70">
+                  <span class="text-amber-900 font-bold">COD: ₹${rs.cod.toFixed(0)}</span>
+                  <span class="text-emerald-800 font-bold">Online: ₹${rs.online.toFixed(0)}</span>
                 </div>
               </div>
             `).join('')}
           </div>
+
           <div class="overflow-x-auto border border-stone-200 rounded-xl">
             <table class="w-full text-left border-collapse text-xs">
               <thead class="bg-stone-50 text-stone-600 uppercase text-[10px] border-b border-stone-200">
                 <tr>
                   <th class="py-2 px-3">Token / Date</th>
                   <th class="py-2 px-3">Delivery Boy</th>
-                  <th class="py-2 px-3">Stage &amp; ETA</th>
-                  <th class="py-2 px-3">Delivery Location</th>
+                  <th class="py-2 px-3">Payment / UTR</th>
+                  <th class="py-2 px-3">Route &amp; GPS Location</th>
                   <th class="py-2 px-3 text-right">Amount</th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-stone-100">
-                ${delOrders.map(o => `
+                ${delOrders.map(o => {
+                  const isCod = String(o.paymentMethod || '').toUpperCase() === 'CASH';
+                  return `
                   <tr>
-                    <td class="py-2 px-3 font-mono whitespace-nowrap"><strong>#${o.token}</strong> <span class="text-[10px] text-stone-400">${API.escapeHTML(o.date)}</span></td>
-                    <td class="py-2 px-3 font-bold text-stone-900">${API.escapeHTML(o.deliveryBoyName || 'Unassigned')} ${o.deliveryBoyPhone ? `<span class="text-[10px] font-mono text-stone-500">(${API.escapeHTML(o.deliveryBoyPhone)})</span>` : ''}</td>
-                    <td class="py-2 px-3"><span class="px-2 py-0.5 rounded bg-sky-100 text-sky-900 text-[10px] font-bold">${API.escapeHTML(o.deliveryStage || o.status)}</span> ${o.deliveryEta ? `<span class="font-mono text-[10px] text-amber-800">(${API.escapeHTML(o.deliveryEta)})</span>` : ''}</td>
+                    <td class="py-2 px-3 font-mono whitespace-nowrap">
+                      <strong>#${o.token}</strong> <span class="text-[10px] text-stone-400">${API.escapeHTML(o.date)}</span>
+                      <div class="text-[10px] font-sans text-stone-600">${API.escapeHTML(o.buyerName || 'Guest')} ${o.buyerPhone ? `(${API.escapeHTML(o.buyerPhone)})` : ''}</div>
+                    </td>
+                    <td class="py-2 px-3 font-bold text-stone-900">
+                      ${API.escapeHTML(o.deliveryBoyName || 'Unassigned')} ${o.deliveryBoyPhone ? `<div class="text-[10px] font-mono text-stone-500">${API.escapeHTML(o.deliveryBoyPhone)}</div>` : ''}
+                      <span class="inline-block mt-0.5 px-2 py-0.5 rounded bg-sky-100 text-sky-900 text-[10px] font-bold">${API.escapeHTML(o.deliveryStage || o.status)}</span>
+                    </td>
+                    <td class="py-2 px-3 text-[11px]">
+                      <span class="px-2 py-0.5 rounded font-extrabold ${isCod ? 'bg-amber-100 text-amber-900' : 'bg-emerald-100 text-emerald-800'}">${isCod ? '💵 COD' : '📱 Online'}</span>
+                      ${o.utrNo ? `<div class="font-mono text-[10px] text-stone-600 mt-0.5">UTR: ${API.escapeHTML(o.utrNo)}</div>` : ''}
+                    </td>
                     <td class="py-2 px-3 text-stone-700">
                       ${o.routeName ? `<div class="text-[10px] font-extrabold text-sky-900">${API.escapeHTML(o.routeName)}</div>` : ''}
                       <div>${API.escapeHTML(o.address || '—')}</div>
@@ -1689,7 +1756,8 @@
                     </td>
                     <td class="py-2 px-3 text-right font-mono font-bold">₹${Number(o.totalAmount || 0).toFixed(2)}</td>
                   </tr>
-                `).join('')}
+                `;
+                }).join('')}
               </tbody>
             </table>
           </div>
@@ -1721,6 +1789,14 @@
       </tr>
     `).join('');
   }
+
+  window.openDeliveryBoyReportFocus = function () {
+    const card = document.getElementById('reports-delivery-boy-card');
+    if (card && card.scrollIntoView) {
+      card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+    showToast('🛵 Delivery Boy Route & COD/Online Report ready', 'info');
+  };
 
   window.filterReportByBuyer = function (val) { document.getElementById('rep-buyer-search').value = val; renderReportsModule(); };
 

@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/buyer.js — LUXURY BUYER PORTAL + CASHFREE PG SDK CHECKOUT & REDIRECT (V6.20.19 - LIVE)
+ * js/buyer.js — LUXURY BUYER PORTAL + CASHFREE PG SDK CHECKOUT & REDIRECT (V6.20.20 - LIVE)
  * ============================================================================
  */
 
@@ -1387,10 +1387,12 @@
       address: cartMode === 'Delivery' ? address : '',
       tableNo: cartMode === 'Dine-In' ? tableNo : '',
       utrNo: '',
-      gpsLink: cartMode === 'Delivery' ? (capturedGpsState.gpsLink || '') : '',
+      gpsLink: cartMode === 'Delivery'
+        ? (capturedGpsState.gpsLink || ((address.match(/https?:\/\/(?:www\.)?(?:google\.com\/maps|maps\.app\.goo\.gl|goo\.gl\/maps)\S*/i) || [])[0] || ''))
+        : '',
       deliveryMailSent: false,
       routeName: cartMode === 'Delivery'
-        ? ((document.getElementById('cart-route-name')?.value || '').trim() || capturedGpsState.routeName || '')
+        ? ((document.getElementById('cart-route-name')?.value || '').trim() || capturedGpsState.routeName || (address.split(',').slice(-2, -1)[0] || '').trim())
         : ''
     };
 
