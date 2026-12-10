@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/buyer.js — LUXURY BUYER PORTAL + CASHFREE PG SDK CHECKOUT & REDIRECT (V6.20.15 - LIVE)
+ * js/buyer.js — LUXURY BUYER PORTAL + CASHFREE PG SDK CHECKOUT & REDIRECT (V6.20.16 - LIVE)
  * ============================================================================
  */
 
@@ -59,11 +59,76 @@
     }).sort((a, b) => Number(b.token) - Number(a.token));
   }
 
+  const AWAITING_PAY_WINDOW_MS = 6 * 60 * 60 * 1000;
+
+  function getOrderCreatedMillisBuyer(o) {
+    if (o && o.updatedAt) {
+      const dt = new Date(o.updatedAt);
+      if (!isNaN(dt.getTime())) return dt.getTime();
+    }
+    const dateStr = String((o && o.date) || '').trim();
+    const timeStr = String((o && o.time) || '').trim();
+    if (dateStr) {
+      const combined = timeStr ? `${dateStr} ${timeStr}` : `${dateStr} 00:00:00`;
+      const parsed = new Date(combined);
+      if (!isNaN(parsed.getTime())) return parsed.getTime();
+    }
+    return 0;
+  }
+
+  function getAwaitingPaymentWindowInfo(order) {
+    if (!order || order.status !== 'Awaiting Payment') {
+      return { isAwaiting: false, isExpired: false, remainingMs: 0, remainingLabel: '' };
+    }
+    const createdMs = getOrderCreatedMillisBuyer(order);
+    if (!createdMs) {
+      return { isAwaiting: true, isExpired: false, remainingMs: AWAITING_PAY_WINDOW_MS, remainingLabel: 'Valid for 6h 0m' };
+    }
+    const remMs = (createdMs + AWAITING_PAY_WINDOW_MS) - Date.now();
+    if (remMs <= 0) {
+      return { isAwaiting: true, isExpired: true, remainingMs: 0, remainingLabel: 'Expired (6h limit over)' };
+    }
+    const hrs = Math.floor(remMs / (60 * 60 * 1000));
+    const mins = Math.floor((remMs % (60 * 60 * 1000)) / (60 * 1000));
+    return {
+      isAwaiting: true,
+      isExpired: false,
+      remainingMs: remMs,
+      remainingLabel: `Valid for ${hrs}h ${mins}m`
+    };
+  }
+
+  window.payAwaitingOrderFromHistory = async function (orderId) {
+    const order = (API.getState().orders || []).find(o => String(o.id) === String(orderId));
+    if (!order) {
+      showToast('Order not found', 'error');
+      return;
+    }
+    const winInfo = getAwaitingPaymentWindowInfo(order);
+    if (order.status !== 'Awaiting Payment' || winInfo.isExpired) {
+      showToast('This order payment window (6 hours) has expired.', 'error');
+      if (order.status === 'Awaiting Payment') {
+        if (typeof API.pushMutationBackground === 'function') {
+          API.pushMutationBackground('updateOrderStatus', {
+            orderId: order.id,
+            status: 'Cancelled',
+            cancelReason: 'Auto-cancelled: Payment not completed within 6 hours'
+          });
+        }
+      }
+      renderProfileOrdersList();
+      return;
+    }
+    closeModal('modal-buyer-profile');
+    openReceiptModal(order);
+    await launchGatewayCheckoutForOrder(order);
+  };
+
   function renderLoyaltyStampCard(buyer) {
     if (!buyer) {
       return `
         <div class="flex items-center justify-between gap-2">
-          <span class="font-bold text-amber-900">☕ Chai Loyalty Club</span>
+          <span class="font-bold text-amber-900">☕ DAILY2KART Loyalty Club</span>
           <button type="button" onclick="openBuyerLoginModal()" class="text-[11px] font-extrabold text-amber-700 underline">Sign in for stamps</button>
         </div>
       `;
@@ -78,7 +143,7 @@
         <div>
           <div class="font-extrabold text-amber-950">☕ Loyalty Stamps: ${dots} (${stampsInCycle}/5)</div>
           <div class="text-[10px] ${freeRewardReady ? 'text-emerald-700 font-extrabold' : 'text-stone-600'}">
-            ${freeRewardReady ? '🎉 Reward Unlocked! Ask counter for complimentary Chai treat' : `${5 - stampsInCycle} more order(s) for loyalty milestone`}
+            ${freeRewardReady ? '🎉 Reward Unlocked! Ask counter for complimentary DAILY2KART treat' : `${5 - stampsInCycle} more order(s) for loyalty milestone`}
           </div>
         </div>
       </div>
@@ -1511,20 +1576,41 @@
 
     listEl.innerHTML = myOrders.length
       ? myOrders.map(o => {
-          const canRate = o.status === 'Completed' || o.status === 'Delivered';
+          const winInfo = getAwaitingPaymentWindowInfo(o);
+          const effectiveStatus = (winInfo.isAwaiting && winInfo.isExpired) ? 'Cancelled' : o.status;
+          const canPayNow = winInfo.isAwaiting && !winInfo.isExpired;
+          const canRate = effectiveStatus === 'Completed' || effectiveStatus === 'Delivered';
           const firstItem = (o.items && o.items[0]) || null;
+          const amtText = Number(o.totalAmount || 0).toFixed(2);
           return `
-            <div class="p-3 rounded-2xl bg-stone-50 border border-stone-200 text-xs space-y-2">
-              <div class="flex items-center justify-between font-bold">
+            <div class="p-3 rounded-2xl ${canPayNow ? 'bg-amber-50/70 border-amber-300' : 'bg-stone-50 border-stone-200'} border text-xs space-y-2">
+              <div class="flex items-center justify-between gap-2 font-bold">
                 <span>Token #${o.token} • ${API.escapeHTML(o.date)} ${API.escapeHTML(o.time || '')}</span>
-                ${renderStatusPill(o.status)}
+                ${renderStatusPill(effectiveStatus)}
               </div>
+              ${canPayNow ? `
+                <div class="flex flex-wrap items-center justify-between gap-2 px-2.5 py-2 rounded-xl bg-amber-100/90 border border-amber-300">
+                  <div class="text-[11px] font-bold text-amber-950">
+                    ⏳ Awaiting UPI Payment • <span class="font-mono text-rose-700">${API.escapeHTML(winInfo.remainingLabel)}</span>
+                  </div>
+                  <button type="button" onclick="payAwaitingOrderFromHistory('${API.escapeHTML(String(o.id))}')"
+                    class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white text-[11px] font-extrabold shadow-sm transition">
+                    💳 Pay Now (₹${amtText})
+                  </button>
+                </div>
+              ` : ''}
+              ${(winInfo.isAwaiting && winInfo.isExpired) ? `
+                <div class="text-[11px] font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-2.5 py-1">
+                  Auto-cancelled: Payment not completed within 6 hours
+                </div>
+              ` : ''}
               <div class="text-stone-700 font-medium">${API.escapeHTML((o.items || []).map(i => `${i.qty}× ${i.name}`).join(', '))}</div>
-              ${renderOrderStepper(o.status, o)}
+              ${renderOrderStepper(effectiveStatus, o)}
               ${renderDeliveryBoyLiveCard(o)}
               <div class="flex flex-wrap items-center justify-between gap-1.5 pt-1.5 border-t border-stone-200/70">
-                <span class="font-mono font-extrabold text-stone-900">₹${Number(o.totalAmount).toFixed(2)}</span>
+                <span class="font-mono font-extrabold text-stone-900">₹${amtText}</span>
                 <div class="flex items-center gap-1.5 flex-wrap">
+                  ${canPayNow ? `<button type="button" onclick="payAwaitingOrderFromHistory('${API.escapeHTML(String(o.id))}')" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-extrabold">💳 Pay ₹${amtText}</button>` : ''}
                   <button type="button" onclick="openBuyerSupportModal('${o.id}', '${o.token}')" class="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[10px] font-extrabold">🎧 Need Help?</button>
                   <button type="button" onclick="printSpecificOrderTokenPdf('${o.id}')" class="px-2.5 py-1 rounded-lg bg-stone-900 hover:bg-stone-800 text-white text-[10px] font-bold">🖨️ Print Token PDF</button>
                   <button type="button" onclick="downloadSpecificOrderTokenPdf('${o.id}')" class="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-bold">⬇️ Download PDF</button>
@@ -1636,6 +1722,7 @@
 
   function renderStatusPill(status) {
     const map = {
+      'Awaiting Payment': 'bg-amber-100 text-amber-900 border border-amber-300',
       'Pending': 'bg-amber-100 text-amber-800',
       'Preparing': 'bg-sky-100 text-sky-800',
       'Ready': 'bg-emerald-100 text-emerald-800',

@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.15 - LIVE)
+ * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.16 - LIVE)
  * ============================================================================
  */
 
@@ -163,7 +163,7 @@
           ...(CFG.PAYMENT_GATEWAY || {})
         },
         pinned_notice: { active: true, text: 'Fresh batch of hot samosas & steamed momos ready now! UPI & Cash accepted.', tone: 'Info' },
-        upi_config: { upiId: 'chaiandcrumb@upi', payeeName: 'DAILY2KART' },
+        upi_config: { upiId: 'daily2kart@upi', payeeName: 'DAILY2KART' },
         report_email: { email: '', enabled: false },
         coupons: [
           { code: 'WELCOME10', type: 'percent', value: 10, active: true },
@@ -171,7 +171,7 @@
         ],
         item_ratings: {},
         admin_header_cms: {
-          erpTitle: 'Chai & Crumb ERP',
+          erpTitle: 'DAILY2KART ERP',
           logoUrl: ''
         },
         signature_pairings: [
@@ -209,7 +209,7 @@
           mapLink: 'https://maps.google.com',
           phone: '+91 98765 43210',
           whatsapp: '+91 98765 43210',
-          email: 'hello@chaiandcrumb.in',
+          email: 'hello@daily2kart.online',
           hours: '8:00 AM – 10:30 PM (Daily)',
           returnPolicy: 'Freshly prepared food and beverages cannot be returned once served. If an item is damaged, spilled in transit, or incorrect, please notify our counter within 15 minutes for a free replacement or instant refund.',
           termsConditions: 'All prices are inclusive of applicable taxes. Takeaway orders carry a nominal 5% eco-packaging charge. Token numbers are called sequentially at the pickup counter.',

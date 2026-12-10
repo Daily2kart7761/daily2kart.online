@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.15 - LIVE)
+ * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.16 - LIVE)
  * ============================================================================
  */
 
@@ -120,11 +120,11 @@
   };
 
   window.backupDatabaseJson = function () {
-    const payload = { exportedAt: new Date().toISOString(), app: 'Chai & Crumb ERP V5', state: API.getState() };
+    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.16', state: API.getState() };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `chai_crumb_backup_${API.getLocalISODate(0)}.json`;
+    a.download = `daily2kart_backup_${API.getLocalISODate(0)}.json`;
     a.click();
     showToast('💾 Backup JSON downloaded!', 'success');
   };
@@ -239,7 +239,7 @@
   function renderAdminHeaderBranding() {
     const st = API.getState();
     const ah = st.settings.admin_header_cms || {};
-    const title = ah.erpTitle || 'Chai & Crumb ERP';
+    const title = ah.erpTitle || 'DAILY2KART ERP';
     const titleEl = document.getElementById('admin-header-title');
     if (titleEl) titleEl.textContent = title;
     document.title = `${title} — Admin & Counter POS`;
@@ -257,14 +257,14 @@
 
   window.previewAdminHeaderLogo = function () {
     const raw = document.getElementById('cms-admin-logo-url').value.trim();
-    const titleVal = document.getElementById('cms-admin-title').value.trim() || 'Chai & Crumb ERP';
+    const titleVal = document.getElementById('cms-admin-title').value.trim() || 'DAILY2KART ERP';
     document.getElementById('cms-admin-logo-preview').innerHTML = raw ? renderMediaThumb(raw) : '☕';
     const tp = document.getElementById('cms-admin-title-preview');
     if (tp) tp.textContent = titleVal;
   };
 
   window.saveAdminHeaderCmsSettings = async function () {
-    const erpTitle = document.getElementById('cms-admin-title').value.trim() || 'Chai & Crumb ERP';
+    const erpTitle = document.getElementById('cms-admin-title').value.trim() || 'DAILY2KART ERP';
     const rawLogo = document.getElementById('cms-admin-logo-url').value.trim();
     const logoUrl = API.isImageUrl(rawLogo) ? API.normalizeGPhotoUrl(rawLogo) : rawLogo;
     await API.pushMutation('saveSetting', { key: 'admin_header_cms', value: { erpTitle, logoUrl } });
@@ -476,7 +476,7 @@
     const toD = document.getElementById('acc-to-date').value || 'Today';
     const ldgSel = document.getElementById('acc-ledger-filter');
     const ldgLabel = ldgSel.options[ldgSel.selectedIndex]?.text || 'All Ledgers';
-    const cafeName = API.getState().settings.header_cms?.cafeName || 'Chai & Crumb';
+    const cafeName = API.getState().settings.header_cms?.cafeName || 'DAILY2KART';
 
     const drTotal = rows.filter(r => r.entrySide === 'Dr').reduce((s, r) => s + Number(r.amount || 0), 0);
     const crTotal = rows.filter(r => r.entrySide === 'Cr').reduce((s, r) => s + Number(r.amount || 0), 0);
@@ -1254,7 +1254,7 @@
 
   function openOrderPdfReceipt(order) {
     const settings = API.getState().settings || {};
-    const cafeName = settings.header_cms?.cafeName || 'CHAI & CRUMB CAFÉ';
+    const cafeName = settings.header_cms?.cafeName || 'DAILY2KART';
     const locationText = settings.footer_cms?.locationText || '';
     const phone = settings.footer_cms?.phone || '';
 
@@ -1717,7 +1717,7 @@
     const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `chai_crumb_report_${API.getLocalISODate(0)}.csv`;
+    a.download = `daily2kart_report_${API.getLocalISODate(0)}.csv`;
     a.click();
     showToast('Report CSV downloaded!', 'success');
   };
@@ -1763,7 +1763,7 @@
     if (!forcePopulateInputs && (activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT')) return;
 
     const h = st.settings.header_cms || {};
-    document.getElementById('cms-cafe-name').value = h.cafeName || 'Chai & Crumb';
+    document.getElementById('cms-cafe-name').value = h.cafeName || 'DAILY2KART';
     document.getElementById('cms-cafe-tagline').value = h.tagline || '';
     document.getElementById('cms-logo-url').value = h.logoUrl || '';
     previewCmsLogo();
@@ -1794,7 +1794,7 @@
     const ah = st.settings.admin_header_cms || {};
     const admTitleInp = document.getElementById('cms-admin-title');
     const admLogoInp = document.getElementById('cms-admin-logo-url');
-    if (admTitleInp) admTitleInp.value = ah.erpTitle || 'Chai & Crumb ERP';
+    if (admTitleInp) admTitleInp.value = ah.erpTitle || 'DAILY2KART ERP';
     if (admLogoInp) admLogoInp.value = ah.logoUrl || '';
     previewAdminHeaderLogo();
 
@@ -2114,7 +2114,7 @@
 
   window.saveHeaderCmsSettings = async function () {
     const header_cms = {
-      cafeName: document.getElementById('cms-cafe-name').value.trim() || 'Chai & Crumb',
+      cafeName: document.getElementById('cms-cafe-name').value.trim() || 'DAILY2KART',
       tagline: document.getElementById('cms-cafe-tagline').value.trim(),
       logoUrl: API.normalizeGPhotoUrl(document.getElementById('cms-logo-url').value.trim()),
       banners: draftBanners
@@ -2165,6 +2165,7 @@
 
   function renderStatusBadge(status) {
     const map = {
+      'Awaiting Payment': 'bg-amber-100 text-amber-900 border border-amber-300',
       'Pending': 'bg-amber-100 text-amber-800',
       'Preparing': 'bg-sky-100 text-sky-800',
       'Ready': 'bg-emerald-100 text-emerald-800',
