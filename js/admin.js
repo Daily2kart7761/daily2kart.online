@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.21 - LIVE)
+ * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.22 - LIVE)
  * ============================================================================
  */
 
@@ -39,20 +39,13 @@
 
   window.unlockAdminPortal = function () {
     const pin = document.getElementById('lock-pin-input').value.trim();
-    if (!/^\d{1,4}$/.test(pin)) {
-      document.getElementById('lock-pin-error').textContent = 'Enter up to 4 numeric digits.';
+    if (!/^\d{4}$/.test(pin)) {
+      document.getElementById('lock-pin-error').textContent = 'Enter your 4-digit private passcode.';
       return;
     }
     const st = API.getState();
     const adminsList = Array.isArray(st.admins) ? st.admins : [];
-    let matched = adminsList.find(a => a.active && String(a.pin).trim() === pin);
-
-    if (!matched && pin === String(CFG.DEFAULT_OWNER_PIN || '2026').trim()) {
-      const existingOwner = adminsList.find(a => String(a.pin).trim() === pin);
-      matched = existingOwner
-        ? { ...existingOwner, active: true, role: existingOwner.role || 'Owner' }
-        : { id: 'ADM-1', name: 'Main Owner', role: 'Owner', pin: '2026', active: true };
-    }
+    const matched = adminsList.find(a => a.active && String(a.pin).trim() === pin);
 
     if (!matched) {
       document.getElementById('lock-pin-error').textContent = 'Invalid or inactive 4-digit passcode.';
@@ -74,13 +67,26 @@
     document.getElementById('admin-lock-screen').classList.remove('hidden');
   };
 
+  function isModuleAllowedForRole(role, mod) {
+    const r = String(role || 'Cashier').trim();
+    if (r === 'Owner') return true;
+    if (r === 'Manager') {
+      return !['settings', 'accounting'].includes(mod);
+    }
+    // Cashier: Dashboard, Inhouse POS, Orders, Support
+    return ['dashboard', 'inhouse', 'orders', 'support'].includes(mod);
+  }
+
   function applyAdminRolePermissions(admin) {
     document.getElementById('active-admin-badge').textContent = `${admin.name} • ${admin.role}`;
-    const isCashier = admin.role === 'Cashier';
-    document.getElementById('nav-settings').classList.toggle('hidden', isCashier);
-    document.getElementById('nav-reports').classList.toggle('hidden', isCashier);
-    document.getElementById('nav-accounting').classList.toggle('hidden', isCashier);
-    document.getElementById('nav-inventory').classList.toggle('hidden', isCashier);
+    const restrictedMods = ['catalog', 'reports', 'settings', 'accounting', 'inventory', 'cashclosing'];
+    restrictedMods.forEach(m => {
+      const el = document.getElementById(`nav-${m}`);
+      if (el) el.classList.toggle('hidden', !isModuleAllowedForRole(admin.role, m));
+    });
+    if (!isModuleAllowedForRole(admin.role, currentModule)) {
+      currentModule = 'dashboard';
+    }
   }
 
   window.openGoogleSheetSyncModal = function () {
@@ -120,7 +126,7 @@
   };
 
   window.backupDatabaseJson = function () {
-    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.21', state: API.getState() };
+    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.22', state: API.getState() };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -222,6 +228,11 @@
   };
 
   window.switchAdminModule = function (mod) {
+    const activeAdm = getActiveAdmin();
+    if (activeAdm && !isModuleAllowedForRole(activeAdm.role, mod)) {
+      showToast(`Access denied for ${activeAdm.role}: Owner permission required`, 'error');
+      mod = 'dashboard';
+    }
     currentModule = mod;
     try {
       const u = new URL(window.location.href);
@@ -1860,6 +1871,14 @@
   function renderSettingsModule(forcePopulateInputs = false) {
     const st = API.getState();
 
+    const ownerSel = document.getElementById('owner-pin-account-select');
+    if (ownerSel) {
+      const owners = (st.admins || []).filter(a => String(a.role || '').trim() === 'Owner');
+      const prevOwner = ownerSel.value;
+      ownerSel.innerHTML = owners.map(o => `<option value="${API.escapeHTML(String(o.id).trim())}">${API.escapeHTML(o.name)} (${API.escapeHTML(String(o.id).trim())})</option>`).join('');
+      if (prevOwner && owners.some(o => String(o.id).trim() === prevOwner)) ownerSel.value = prevOwner;
+    }
+
     document.getElementById('settings-admins-list').innerHTML = (st.admins || []).map(a => {
       const safeId = API.escapeHTML(String(a.id).trim());
       return `
@@ -2238,6 +2257,44 @@
     showToast('Coupon removed', 'info');
   };
 
+  window.updateOwnerPrivatePinAction = async function () {
+    const ownerId = (document.getElementById('owner-pin-account-select')?.value || '').trim();
+    const newPin = (document.getElementById('owner-new-private-pin')?.value || '').trim();
+    const confirmPin = (document.getElementById('owner-confirm-private-pin')?.value || '').trim();
+
+    if (!ownerId) {
+      showToast('Select an Owner account first', 'error');
+      return;
+    }
+    if (!/^\d{4}$/.test(newPin)) {
+      showToast('Owner Private PIN must be exactly 4 numeric digits', 'error');
+      return;
+    }
+    if (newPin !== confirmPin) {
+      showToast('New PIN and Confirm PIN do not match', 'error');
+      return;
+    }
+
+    const ownerRec = (API.getState().admins || []).find(a => String(a.id).trim() === ownerId);
+    if (!ownerRec) {
+      showToast('Owner record not found', 'error');
+      return;
+    }
+
+    const saved = await API.pushMutation('saveAdmin', {
+      admin: { ...ownerRec, role: 'Owner', pin: newPin, active: true }
+    });
+    const curSession = getActiveAdmin();
+    if (curSession && saved && saved.result && String(curSession.id) === String(saved.result.id)) {
+      sessionStorage.setItem(K.ACTIVE_ADMIN_SESSION, JSON.stringify(saved.result));
+    }
+
+    document.getElementById('owner-new-private-pin').value = '';
+    document.getElementById('owner-confirm-private-pin').value = '';
+    renderSettingsModule(true);
+    showToast('👑 Owner Private 4-Digit PIN updated & synced to Sheet!', 'success');
+  };
+
   window.openAdminAccountModal = function (admId = null) {
     if (admId) {
       const adm = API.getState().admins.find(a => String(a.id).trim() === String(admId).trim());
@@ -2271,6 +2328,16 @@
       return;
     }
 
+    const existingAdmins = API.getState().admins || [];
+    const activeOwnersAfter = existingAdmins.filter(a => {
+      if (id && String(a.id).trim() === id) return role === 'Owner' && active;
+      return String(a.role || '').trim() === 'Owner' && a.active;
+    }).concat(!id && role === 'Owner' && active ? [{ id: 'new' }] : []);
+    if (activeOwnersAfter.length === 0) {
+      showToast('At least 1 active Owner account must remain enabled', 'error');
+      return;
+    }
+
     const saved = await API.pushMutation('saveAdmin', { admin: { id, name, role, pin, active } });
     const curSession = getActiveAdmin();
     if (curSession && saved && saved.result && String(curSession.id) === String(saved.result.id)) {
@@ -2284,6 +2351,11 @@
   };
 
   window.deleteAdminAccountAction = async function (adminId) {
+    const remainingOwners = (API.getState().admins || []).filter(a => String(a.id).trim() !== String(adminId).trim() && String(a.role || '').trim() === 'Owner' && a.active);
+    if (remainingOwners.length === 0) {
+      showToast('Cannot delete the last active Owner account', 'error');
+      return;
+    }
     await API.pushMutation('deleteAdmin', { adminId });
     renderSettingsModule(true);
     showToast('Admin account removed', 'info');
