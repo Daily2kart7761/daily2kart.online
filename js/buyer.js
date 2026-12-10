@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/buyer.js — LUXURY BUYER PORTAL + CASHFREE PG SDK CHECKOUT & REDIRECT (V6.20.17 - LIVE)
+ * js/buyer.js — LUXURY BUYER PORTAL + CASHFREE PG SDK CHECKOUT & REDIRECT (V6.20.18 - LIVE)
  * ============================================================================
  */
 
@@ -332,32 +332,48 @@
       setBuyerUrlView('');
     }
   };
+  let activeInlineReelId = '';
+
+  function buildEmbeddableReelUrl(rawUrl) {
+    const clean = String(rawUrl || '').trim();
+    if (!/^https?:\/\//i.test(clean)) return '';
+
+    const ytShorts = clean.match(/youtube\.com\/shorts\/([a-zA-Z0-9_-]+)/i);
+    if (ytShorts && ytShorts[1]) {
+      return `https://www.youtube.com/embed/${ytShorts[1]}?autoplay=1&rel=0`;
+    }
+    const ytWatch = clean.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/)([a-zA-Z0-9_-]+)/i);
+    if (ytWatch && ytWatch[1]) {
+      return `https://www.youtube.com/embed/${ytWatch[1]}?autoplay=1&rel=0`;
+    }
+    const igReel = clean.match(/instagram\.com\/(?:reel|reels|p)\/([a-zA-Z0-9_-]+)/i);
+    if (igReel && igReel[1]) {
+      return `https://www.instagram.com/reel/${igReel[1]}/embed/`;
+    }
+    return '';
+  }
+
   window.closeBuyerReelModal = function () {
-    window.closeModal('modal-buyer-reel');
+    activeInlineReelId = '';
+    const m = document.getElementById('modal-buyer-reel');
+    if (m) m.classList.add('hidden');
+    renderBuyerHomeFeedsSlot();
   };
+
+  window.playReelInSameSlot = function (feedId, ev) {
+    if (ev && typeof ev.stopPropagation === 'function') ev.stopPropagation();
+    activeInlineReelId = String(feedId || '');
+    renderBuyerHomeFeedsSlot();
+  };
+
+  window.stopInlineReelInSlot = function (ev) {
+    if (ev && typeof ev.stopPropagation === 'function') ev.stopPropagation();
+    activeInlineReelId = '';
+    renderBuyerHomeFeedsSlot();
+  };
+
   window.openBuyerReelModal = function (feedId) {
-    const feeds = API.getState().settings.buyer_home_feeds || [];
-    const item = feeds.find(f => String(f.id) === String(feedId));
-    if (!item) return;
-    const badgeEl = document.getElementById('reel-modal-badge');
-    const titleEl = document.getElementById('reel-modal-title');
-    const posterEl = document.getElementById('reel-modal-poster');
-    const capEl = document.getElementById('reel-modal-caption');
-    const linkEl = document.getElementById('reel-modal-open-link');
-    if (badgeEl) badgeEl.textContent = `${item.platform || 'Reel'} • ${item.badge || 'Offer'}`;
-    if (titleEl) titleEl.textContent = item.title || 'Outlet Reel';
-    if (capEl) capEl.textContent = item.caption || 'Tap below to watch the latest outlet offer & reel.';
-    const pUrl = API.normalizeGPhotoUrl(item.posterUrl || '');
-    if (posterEl) {
-      posterEl.innerHTML = API.isImageUrl(pUrl)
-        ? `<img referrerpolicy="no-referrer" src="${API.escapeHTML(pUrl)}" alt="${API.escapeHTML(item.title || '')}" class="w-full h-full object-cover" onerror="this.outerHTML='<div class=\'p-6 text-center space-y-2\'><div class=\'text-4xl\'>🎬</div><div class=\'text-xs font-bold text-amber-200\'>Tap Watch Reel below</div></div>'" />`
-        : `<div class="p-6 text-center space-y-2"><div class="text-4xl">🎬</div><div class="text-xs font-bold text-amber-200">${API.escapeHTML(item.platform || 'Short Reel')}</div></div>`;
-    }
-    if (linkEl) {
-      const safeHref = /^https?:\/\//i.test(String(item.reelUrl || '').trim()) ? String(item.reelUrl).trim() : 'https://www.instagram.com/';
-      linkEl.href = safeHref;
-    }
-    window.openModal('modal-buyer-reel');
+    playReelInSameSlot(feedId);
   };
 
   function renderBuyerHomeFeedsSlot() {
@@ -367,18 +383,58 @@
     const rawFeeds = Array.isArray(API.getState().settings.buyer_home_feeds) ? API.getState().settings.buyer_home_feeds : [];
     const activeFeeds = rawFeeds.filter(f => f && f.active !== false && (f.title || f.reelUrl || f.posterUrl)).slice(0, 3);
     if (!activeFeeds.length) {
+      activeInlineReelId = '';
       card.classList.add('hidden');
       list.innerHTML = '';
       return;
     }
     card.classList.remove('hidden');
+
     list.innerHTML = activeFeeds.map(f => {
+      const fid = String(f.id || '');
       const pUrl = API.normalizeGPhotoUrl(f.posterUrl || '');
       const platIcon = String(f.platform || '').toLowerCase().includes('youtube') ? '▶️' : '📸';
+      const safeHref = /^https?:\/\//i.test(String(f.reelUrl || '').trim()) ? String(f.reelUrl).trim() : 'https://www.instagram.com/';
+      const isPlayingHere = activeInlineReelId && activeInlineReelId === fid;
+
+      if (isPlayingHere) {
+        const embedUrl = buildEmbeddableReelUrl(safeHref);
+        return `
+          <div class="rounded-2xl border border-amber-400 bg-stone-950 text-white p-2.5 space-y-2 shadow-sm">
+            <div class="flex items-center justify-between gap-2">
+              <div class="min-w-0">
+                <div class="text-[10px] font-extrabold text-amber-300 truncate">${API.escapeHTML(f.platform || 'Reel')} • ${API.escapeHTML(f.badge || 'Offer')}</div>
+                <div class="text-xs font-extrabold text-white truncate">${API.escapeHTML(f.title || 'Outlet Reel')}</div>
+              </div>
+              <button type="button" onclick="stopInlineReelInSlot(event)"
+                class="px-2 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-[10px] font-extrabold text-white shrink-0">✕ Close</button>
+            </div>
+
+            <div class="w-full max-w-[210px] aspect-[9/16] mx-auto rounded-xl overflow-hidden bg-black border border-white/15 relative flex items-center justify-center">
+              ${embedUrl
+                ? `<iframe src="${API.escapeHTML(embedUrl)}" title="${API.escapeHTML(f.title || 'Reel')}" class="w-full h-full border-0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>`
+                : (API.isImageUrl(pUrl)
+                    ? `<img referrerpolicy="no-referrer" src="${API.escapeHTML(pUrl)}" alt="${API.escapeHTML(f.title || '')}" class="w-full h-full object-cover" />`
+                    : `<div class="p-3 text-center space-y-1"><div class="text-2xl">${platIcon}</div><div class="text-[10px] text-amber-200">Tap link below to watch</div></div>`)}
+            </div>
+
+            ${f.caption ? `<p class="text-[11px] text-amber-100/85 leading-snug">${API.escapeHTML(f.caption)}</p>` : ''}
+
+            <div class="flex items-center justify-between gap-2 pt-0.5">
+              <button type="button" onclick="stopInlineReelInSlot(event)" class="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[10px] font-bold text-stone-200">← Poster</button>
+              <a href="${API.escapeHTML(safeHref)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()"
+                class="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-stone-950 text-[10px] font-extrabold">
+                Open Original ↗
+              </a>
+            </div>
+          </div>
+        `;
+      }
+
       return `
-        <div onclick="openBuyerReelModal('${API.escapeHTML(String(f.id))}')"
+        <div onclick="playReelInSameSlot('${API.escapeHTML(fid)}', event)"
           class="cursor-pointer group rounded-2xl border border-amber-200/90 hover:border-amber-400 bg-gradient-to-r from-amber-50/80 via-white to-orange-50/70 p-2.5 flex items-center gap-3 transition shadow-sm">
-          <div class="w-16 h-20 rounded-xl bg-stone-900 border border-amber-200 overflow-hidden flex items-center justify-center text-xl text-white shrink-0 relative">
+          <div class="w-16 aspect-[9/16] rounded-xl bg-stone-900 border border-amber-200 overflow-hidden flex items-center justify-center text-xl text-white shrink-0 relative">
             ${API.isImageUrl(pUrl)
               ? `<img referrerpolicy="no-referrer" loading="lazy" src="${API.escapeHTML(pUrl)}" alt="${API.escapeHTML(f.title || '')}" class="w-full h-full object-cover group-hover:scale-105 transition" onerror="this.outerHTML='🎬'" />`
               : `<span>${platIcon}</span>`}
@@ -391,7 +447,7 @@
             </div>
             <div class="text-xs font-extrabold text-stone-900 line-clamp-1">${API.escapeHTML(f.title || 'Outlet Announcement')}</div>
             ${f.caption ? `<p class="text-[11px] text-stone-600 line-clamp-2 leading-tight">${API.escapeHTML(f.caption)}</p>` : ''}
-            <div class="text-[10px] font-extrabold text-amber-800">▶ Preview &amp; Open Reel →</div>
+            <div class="text-[10px] font-extrabold text-amber-800">▶ Play 9:16 Here →</div>
           </div>
         </div>
       `;
