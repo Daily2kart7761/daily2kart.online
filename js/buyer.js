@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/buyer.js — LUXURY BUYER PORTAL + CASHFREE PG SDK CHECKOUT & REDIRECT (V6.20.13 - LIVE)
+ * js/buyer.js — LUXURY BUYER PORTAL + CASHFREE PG SDK CHECKOUT & REDIRECT (V6.20.14 - LIVE)
  * ============================================================================
  */
 
@@ -25,6 +25,11 @@
   function normalizePhone10(p) {
     const digits = String(p || '').replace(/\D/g, '');
     return digits.length >= 10 ? digits.slice(-10) : digits;
+  }
+
+  function buildBuyerId(p) {
+    const p10 = normalizePhone10(p);
+    return p10 ? `BUY-${p10}` : `BUY-${Date.now().toString().slice(-6)}`;
   }
 
   function getBuyersDB() {
@@ -983,17 +988,17 @@
       }
     }
 
-    const guardKey = `${buyerPhone}::${buyerName.toLowerCase()}::${cartMode}`;
-    const nowTs = Date.now();
-    if (lastOrderGuard.key === guardKey && (nowTs - lastOrderGuard.ts) < 30000) {
-      const remSec = Math.ceil((30000 - (nowTs - lastOrderGuard.ts)) / 1000);
-      showToast(`Duplicate order blocked: wait ${remSec}s before placing again`, 'error');
-      return;
-    }
-
     const totalQty = cart.reduce((s, i) => s + i.qty, 0);
     const rawSub = cart.reduce((s, i) => s + i.price * i.qty, 0);
     const { subtotal, discountAmount, packagingFee, deliveryFee, grandTotal } = computeTrayTotals(rawSub);
+
+    const guardKey = `${buyerPhone}::${buyerName.toLowerCase()}::${cartMode}::${cartPayment}::${grandTotal}`;
+    const nowTs = Date.now();
+    if (lastOrderGuard.key === guardKey && (nowTs - lastOrderGuard.ts) < 10000) {
+      const remSec = Math.ceil((10000 - (nowTs - lastOrderGuard.ts)) / 1000);
+      showToast(`Duplicate order blocked: wait ${remSec}s before placing again`, 'error');
+      return;
+    }
 
     const orderPayload = {
       id: 'ORD-' + Date.now().toString().slice(-6),
@@ -1229,9 +1234,10 @@
     let buyer = db[phone];
     if (buyer && buyer.pin !== pin) { err.textContent = 'Incorrect PIN for this phone number.'; return; }
     if (!buyer) {
-      buyer = { phone, name, pin, accountType: 'Public', gstin: '', businessName: '', favorites: [], prefs: { mode: 'Dine-In', payment: 'UPI', address: '', note: '' } };
+      buyer = { buyerId: buildBuyerId(phone), phone, name, pin, accountType: 'Public', gstin: '', businessName: '', favorites: [], prefs: { mode: 'Dine-In', payment: 'UPI', address: '', note: '' } };
     } else {
       buyer.name = name;
+      if (!buyer.buyerId) buyer.buyerId = buildBuyerId(phone);
       if (!buyer.accountType) buyer.accountType = 'Public';
     }
 
@@ -1380,8 +1386,11 @@
   window.openBuyerProfileModal = function () {
     const buyer = getActiveBuyer();
     if (!buyer) return;
+    const resolvedBuyerId = buyer.buyerId || buildBuyerId(buyer.phone);
     document.getElementById('profile-modal-name').textContent = buyer.name;
     document.getElementById('profile-modal-phone').textContent = `📱 ${buyer.phone}`;
+    const bidBadge = document.getElementById('profile-buyer-id-badge');
+    if (bidBadge) bidBadge.textContent = `ID: ${resolvedBuyerId}`;
     document.getElementById('profile-b2b-business-name').value = buyer.businessName || '';
     document.getElementById('profile-b2b-gstin-input').value = buyer.gstin || '';
     draftB2BState = { accountType: buyer.accountType || 'Public', gstin: buyer.gstin || '', businessName: buyer.businessName || '' };
@@ -1425,6 +1434,7 @@
   window.saveBuyerProfileAll = async function () {
     const buyer = getActiveBuyer();
     if (!buyer) return;
+    if (!buyer.buyerId) buyer.buyerId = buildBuyerId(buyer.phone);
     const db = getBuyersDB();
     if (draftB2BState) {
       buyer.accountType = draftB2BState.accountType || 'Public';
@@ -1485,7 +1495,38 @@
     setTimeout(() => { if (el.parentNode) el.remove(); }, 3000);
   }
 
+  function syncCloudBuyersIntoLocalDb() {
+    const st = API.getState();
+    if (!Array.isArray(st.buyers) || !st.buyers.length) return;
+    const db = getBuyersDB();
+    let changed = false;
+    st.buyers.forEach(cb => {
+      const p10 = normalizePhone10(cb.phone);
+      if (!p10) return;
+      const bid = String(cb.buyerId || '').trim() || buildBuyerId(p10);
+      if (!db[p10]) {
+        db[p10] = {
+          buyerId: bid,
+          phone: p10,
+          name: cb.name || 'Buyer',
+          pin: String(cb.pin || ''),
+          accountType: cb.accountType || 'Public',
+          gstin: cb.gstin || '',
+          businessName: cb.businessName || '',
+          favorites: Array.isArray(cb.favorites) ? cb.favorites : [],
+          prefs: (cb.prefs && typeof cb.prefs === 'object') ? cb.prefs : { mode: 'Dine-In', payment: 'UPI', address: '', note: '' }
+        };
+        changed = true;
+      } else if (db[p10].buyerId !== bid) {
+        db[p10].buyerId = bid;
+        changed = true;
+      }
+    });
+    if (changed) setBuyersDB(db);
+  }
+
   function syncBuyerUI() {
+    syncCloudBuyersIntoLocalDb();
     renderBuyerProfileHeader();
     renderDynamicHeaderAndBanners();
     renderPinnedNoticeBanner();
@@ -1842,28 +1883,80 @@
     }
   };
 
+  let pendingUpiConfirmedInfo = { orderId: '', token: '', mode: '', amount: 0 };
+
+  window.openUpiOrderConfirmedPopup = function (info = {}) {
+    const tokenVal = String(info.token || '').trim();
+    const orderIdVal = String(info.orderId || '').trim();
+    const modeVal = String(info.mode || 'Dine-In').trim();
+    const amtNum = Number(info.amount || 0);
+    pendingUpiConfirmedInfo = { orderId: orderIdVal, token: tokenVal, mode: modeVal, amount: amtNum };
+
+    const tBadge = document.getElementById('upi-confirmed-token-badge');
+    const oEl = document.getElementById('upi-confirmed-order-id');
+    const mEl = document.getElementById('upi-confirmed-mode');
+    const aEl = document.getElementById('upi-confirmed-amount');
+    if (tBadge) tBadge.textContent = `TOKEN #${tokenVal || '—'}`;
+    if (oEl) oEl.textContent = orderIdVal || '—';
+    if (mEl) mEl.textContent = modeVal || '—';
+    if (aEl) aEl.textContent = `₹${amtNum.toFixed(2)}`;
+
+    openModal('modal-upi-order-confirmed');
+  };
+
+  window.closeUpiConfirmedAndGoHome = function () {
+    closeModal('modal-upi-order-confirmed');
+    const t = pendingUpiConfirmedInfo.token;
+    pendingUpiConfirmedInfo = { orderId: '', token: '', mode: '', amount: 0 };
+    redirectToOrderHomeNow(t);
+  };
+
+  window.closeUpiConfirmedAndOpenHistory = function () {
+    closeModal('modal-upi-order-confirmed');
+    const t = pendingUpiConfirmedInfo.token;
+    if (t) {
+      localStorage.setItem(K.PERSONAL_PIN, JSON.stringify({
+        token: t,
+        note: 'UPI Payment Confirmed • Order Active'
+      }));
+      rememberToken(t);
+      renderPersonalPin();
+    }
+    pendingUpiConfirmedInfo = { orderId: '', token: '', mode: '', amount: 0 };
+    openOrderHistoryFromRedirect();
+  };
+
   window.triggerPaymentSuccessRedirect = function (orderId = '', token = '') {
+    let matchedOrder = null;
     if (orderId) {
-      const ord = (API.getState().orders || []).find(o => String(o.id) === String(orderId));
-      if (ord && ord.status === 'Awaiting Payment') {
+      matchedOrder = (API.getState().orders || []).find(o => String(o.id) === String(orderId)) || null;
+      if (matchedOrder && matchedOrder.status === 'Awaiting Payment') {
         if (typeof API.pushMutationBackground === 'function') {
-          API.pushMutationBackground('updateOrderStatus', { orderId: ord.id, status: 'Pending' });
+          API.pushMutationBackground('updateOrderStatus', { orderId: matchedOrder.id, status: 'Pending' });
         } else {
-          API.pushMutation('updateOrderStatus', { orderId: ord.id, status: 'Pending' });
+          API.pushMutation('updateOrderStatus', { orderId: matchedOrder.id, status: 'Pending' });
         }
       }
     }
     closeModal('modal-receipt');
-    let resolvedToken = String(token || '');
-    if (!resolvedToken) {
-      try {
-        const pending = JSON.parse(sessionStorage.getItem('cc_pending_gw_order') || '{}');
-        if (pending.token) resolvedToken = String(pending.token);
-        else if (pending.orderId) {
-          const found = (API.getState().orders || []).find(o => String(o.id) === String(pending.orderId));
-          if (found && found.token) resolvedToken = String(found.token);
-        }
-      } catch (_) {}
+
+    let resolvedToken = String(token || (matchedOrder && matchedOrder.token) || '');
+    let resolvedOrderId = String(orderId || (matchedOrder && matchedOrder.id) || '');
+    let pendingMeta = {};
+    try {
+      pendingMeta = JSON.parse(sessionStorage.getItem('cc_pending_gw_order') || '{}') || {};
+    } catch (_) {}
+
+    if (!resolvedToken && pendingMeta.token) resolvedToken = String(pendingMeta.token);
+    if (!resolvedOrderId && pendingMeta.orderId) resolvedOrderId = String(pendingMeta.orderId);
+
+    if (!matchedOrder && (resolvedOrderId || resolvedToken)) {
+      matchedOrder = (API.getState().orders || []).find(o =>
+        (resolvedOrderId && String(o.id) === resolvedOrderId) ||
+        (resolvedToken && String(o.token) === resolvedToken)
+      ) || null;
+      if (matchedOrder && !resolvedToken && matchedOrder.token) resolvedToken = String(matchedOrder.token);
+      if (matchedOrder && !resolvedOrderId && matchedOrder.id) resolvedOrderId = String(matchedOrder.id);
     }
 
     if (resolvedToken) {
@@ -1879,6 +1972,29 @@
     }
 
     sessionStorage.removeItem('cc_pending_gw_order');
+
+    const isUpiOrder = Boolean(
+      (matchedOrder && String(matchedOrder.paymentMethod || 'UPI').toUpperCase() === 'UPI') ||
+      (lastReceiptOrder && String(lastReceiptOrder.id) === resolvedOrderId && String(lastReceiptOrder.paymentMethod || 'UPI').toUpperCase() === 'UPI') ||
+      !matchedOrder
+    );
+
+    if (isUpiOrder) {
+      const cleanUrl = `${window.location.origin}${window.location.pathname}`;
+      if (window.history && window.history.replaceState) {
+        window.history.replaceState({}, document.title, cleanUrl);
+      }
+      const modeVal = (matchedOrder && matchedOrder.mode) || (lastReceiptOrder && lastReceiptOrder.mode) || cartMode || 'Dine-In';
+      const amtVal = Number((matchedOrder && matchedOrder.totalAmount) ?? (lastReceiptOrder && lastReceiptOrder.totalAmount) ?? 0);
+      openUpiOrderConfirmedPopup({
+        orderId: resolvedOrderId,
+        token: resolvedToken,
+        mode: modeVal,
+        amount: amtVal
+      });
+      return;
+    }
+
     let secs = 4;
     const banner = document.getElementById('buyer-payment-success-banner');
     if (!banner) {

@@ -260,6 +260,32 @@
   </footer>
 
   <!-- MODALS -->
+  <!-- UPI PAYMENT SUCCESS: YOUR ORDER CONFIRMED POPUP -->
+  <div id="modal-upi-order-confirmed" class="fixed inset-0 z-50 hidden bg-stone-950/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border border-emerald-200 space-y-4 text-center">
+      <div class="w-14 h-14 rounded-2xl bg-gradient-to-br from-emerald-500 to-green-600 text-white flex items-center justify-center text-2xl mx-auto shadow-md">✅</div>
+      <div class="space-y-1">
+        <span class="inline-block px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-extrabold uppercase">UPI Payment Confirmed</span>
+        <h3 class="text-lg font-extrabold text-stone-900">Your Order Confirmed!</h3>
+        <p class="text-xs text-stone-500">Your UPI payment is successful and your order is now with the kitchen.</p>
+      </div>
+      <div class="bg-emerald-50/80 border border-emerald-200 rounded-2xl p-3.5 space-y-1.5 font-mono text-xs">
+        <div id="upi-confirmed-token-badge" class="inline-block px-3.5 py-1 rounded-xl bg-stone-900 text-amber-400 font-extrabold text-base">TOKEN #—</div>
+        <div class="text-stone-700">Order ID: <strong id="upi-confirmed-order-id" class="text-stone-950">—</strong></div>
+        <div class="text-stone-700">Delivery Mode: <strong id="upi-confirmed-mode" class="text-emerald-800">—</strong></div>
+        <div class="text-stone-700">Paid Amount: <strong id="upi-confirmed-amount" class="text-emerald-700">₹0.00</strong></div>
+      </div>
+      <div class="grid grid-cols-2 gap-2.5 pt-1">
+        <button type="button" onclick="closeUpiConfirmedAndGoHome()" class="py-2.5 px-3 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold shadow-sm transition">
+          🏠 Home
+        </button>
+        <button type="button" onclick="closeUpiConfirmedAndOpenHistory()" class="py-2.5 px-3 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-extrabold shadow-sm transition">
+          📜 Order History
+        </button>
+      </div>
+    </div>
+  </div>
+
   <!-- THANK YOU / ORDER SAVED POPUP (ON CASHFREE MODAL CANCEL / YES, LEAVE) -->
   <div id="modal-thank-you-return" class="fixed inset-0 z-50 hidden bg-stone-950/75 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border border-amber-200 space-y-4 text-center">
@@ -352,6 +378,7 @@
           <div class="flex items-center gap-2">
             <h3 id="profile-modal-name" class="text-base font-extrabold text-stone-900">Buyer Profile</h3>
             <span id="profile-account-badge" class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-stone-100 text-stone-700">Public</span>
+            <span id="profile-buyer-id-badge" class="px-2 py-0.5 rounded-full text-[10px] font-mono font-extrabold bg-amber-100 text-amber-900 border border-amber-300">BUY-—</span>
           </div>
           <p id="profile-modal-phone" class="text-xs font-mono text-stone-500"></p>
         </div>
