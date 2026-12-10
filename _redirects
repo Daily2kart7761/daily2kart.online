@@ -1,5 +1,5 @@
-/delivery    /modules/delivery/delivery.html   200
-/delivery/*  /modules/delivery/delivery.html   200
-/admin       /admin.html                       200
-/admin/*     /admin.html                       200
-/*           /index.html                       200
+/delivery    /delivery/index.html            200
+/delivery/*  /delivery/index.html            200
+/admin       /admin.html                   200
+/admin/*     /admin.html                   200
+/*           /index.html                   200
