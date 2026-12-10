@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/buyer.js — LUXURY BUYER PORTAL + CASHFREE PG SDK CHECKOUT & REDIRECT (V6.20.14 - LIVE)
+ * js/buyer.js — LUXURY BUYER PORTAL + CASHFREE PG SDK CHECKOUT & REDIRECT (V6.20.15 - LIVE)
  * ============================================================================
  */
 
@@ -1217,13 +1217,176 @@
     }
   }
 
-  window.openBuyerLoginModal = function () { document.getElementById('buyer-login-error').textContent = ''; openModal('modal-buyer-login'); };
+  let otpCooldownTimer = null;
+
+  window.switchBuyerAuthMode = function (mode = 'login') {
+    const isReset = mode === 'reset';
+    const loginPanel = document.getElementById('buyer-login-panel');
+    const resetPanel = document.getElementById('buyer-reset-panel');
+    const titleEl = document.getElementById('buyer-auth-modal-title');
+    const subEl = document.getElementById('buyer-auth-modal-sub');
+    if (loginPanel) loginPanel.classList.toggle('hidden', isReset);
+    if (resetPanel) resetPanel.classList.toggle('hidden', !isReset);
+    if (titleEl) titleEl.textContent = isReset ? '🔑 Reset 4-Digit PIN via Gmail OTP' : '👤 Public Sign-Up / Sign-In';
+    if (subEl) subEl.textContent = isReset ? 'Verify 6-digit OTP sent to your Gmail' : 'Default Public account • Gmail enables OTP PIN reset';
+    const statusEl = document.getElementById('buyer-reset-status');
+    if (statusEl) statusEl.textContent = '';
+    if (isReset) {
+      const loginPhone = normalizePhone10(document.getElementById('buyer-login-phone')?.value || '');
+      const loginEmail = String(document.getElementById('buyer-login-email')?.value || '').trim();
+      const rPhoneInp = document.getElementById('buyer-reset-phone');
+      const rEmailInp = document.getElementById('buyer-reset-email');
+      if (rPhoneInp && loginPhone && !rPhoneInp.value) rPhoneInp.value = loginPhone;
+      if (rEmailInp && loginEmail && !rEmailInp.value) rEmailInp.value = loginEmail;
+    }
+  };
+
+  window.openBuyerLoginModal = function () {
+    document.getElementById('buyer-login-error').textContent = '';
+    switchBuyerAuthMode('login');
+    openModal('modal-buyer-login');
+  };
+
+  window.sendBuyerResetOtpAction = async function () {
+    const phone = normalizePhone10(document.getElementById('buyer-reset-phone')?.value || '');
+    const email = String(document.getElementById('buyer-reset-email')?.value || '').trim().toLowerCase();
+    const statusEl = document.getElementById('buyer-reset-status');
+    const sendBtn = document.getElementById('btn-send-buyer-otp');
+
+    if (phone.length !== 10) {
+      statusEl.className = 'text-xs font-semibold text-rose-600 min-h-[16px]';
+      statusEl.textContent = 'Enter your registered 10-digit mobile number.';
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      statusEl.className = 'text-xs font-semibold text-rose-600 min-h-[16px]';
+      statusEl.textContent = 'Enter a valid Gmail address.';
+      return;
+    }
+
+    if (sendBtn) {
+      sendBtn.disabled = true;
+      sendBtn.textContent = '⏳ Sending Gmail OTP...';
+    }
+    statusEl.textContent = '';
+
+    try {
+      const res = await API.pushMutation('sendBuyerResetOtp', { phone, email });
+      const payload = (res && res.result) || res || {};
+      if (!res || res.ok === false || payload.ok === false) {
+        statusEl.className = 'text-xs font-semibold text-rose-600 min-h-[16px]';
+        statusEl.textContent = payload.error || res.error || 'Could not send OTP. Check phone/Gmail & GAS URL.';
+        if (sendBtn) {
+          sendBtn.disabled = false;
+          sendBtn.textContent = '📩 Send 6-Digit Gmail OTP';
+        }
+        return;
+      }
+
+      const step2 = document.getElementById('buyer-reset-step2');
+      if (step2) step2.classList.remove('hidden');
+      statusEl.className = 'text-xs font-semibold text-emerald-700 min-h-[16px]';
+      statusEl.textContent = payload.message || `✅ 6-digit OTP sent to ${email}`;
+      showToast('📩 Gmail OTP sent! Check your inbox/spam.', 'success');
+
+      let sec = 45;
+      if (otpCooldownTimer) clearInterval(otpCooldownTimer);
+      otpCooldownTimer = setInterval(() => {
+        sec -= 1;
+        if (sec <= 0) {
+          clearInterval(otpCooldownTimer);
+          otpCooldownTimer = null;
+          if (sendBtn) {
+            sendBtn.disabled = false;
+            sendBtn.textContent = '📩 Resend Gmail OTP';
+          }
+        } else if (sendBtn) {
+          sendBtn.disabled = true;
+          sendBtn.textContent = `Resend OTP in ${sec}s`;
+        }
+      }, 1000);
+    } catch (err) {
+      statusEl.className = 'text-xs font-semibold text-rose-600 min-h-[16px]';
+      statusEl.textContent = err.message || 'Failed to send OTP.';
+      if (sendBtn) {
+        sendBtn.disabled = false;
+        sendBtn.textContent = '📩 Send 6-Digit Gmail OTP';
+      }
+    }
+  };
+
+  window.verifyBuyerResetOtpAction = async function () {
+    const phone = normalizePhone10(document.getElementById('buyer-reset-phone')?.value || '');
+    const email = String(document.getElementById('buyer-reset-email')?.value || '').trim().toLowerCase();
+    const otp = String(document.getElementById('buyer-reset-otp')?.value || '').trim();
+    const newPin = String(document.getElementById('buyer-reset-new-pin')?.value || '').trim();
+    const confirmPin = String(document.getElementById('buyer-reset-confirm-pin')?.value || '').trim();
+    const statusEl = document.getElementById('buyer-reset-status');
+    const verifyBtn = document.getElementById('btn-verify-buyer-otp');
+
+    if (!/^\d{6}$/.test(otp)) {
+      statusEl.className = 'text-xs font-semibold text-rose-600 min-h-[16px]';
+      statusEl.textContent = 'Enter the 6-digit OTP from Gmail.';
+      return;
+    }
+    if (!/^\d{4}$/.test(newPin)) {
+      statusEl.className = 'text-xs font-semibold text-rose-600 min-h-[16px]';
+      statusEl.textContent = 'New PIN must be 4 numeric digits.';
+      return;
+    }
+    if (newPin !== confirmPin) {
+      statusEl.className = 'text-xs font-semibold text-rose-600 min-h-[16px]';
+      statusEl.textContent = 'New PIN and Confirm PIN do not match.';
+      return;
+    }
+
+    if (verifyBtn) {
+      verifyBtn.disabled = true;
+      verifyBtn.textContent = '⏳ Verifying OTP...';
+    }
+
+    try {
+      const res = await API.pushMutation('verifyBuyerResetOtp', { phone, email, otp, newPin });
+      const payload = (res && res.result) || res || {};
+      if (!res || res.ok === false || payload.ok === false) {
+        statusEl.className = 'text-xs font-semibold text-rose-600 min-h-[16px]';
+        statusEl.textContent = payload.error || res.error || 'OTP verification failed.';
+        return;
+      }
+
+      const db = getBuyersDB();
+      if (db[phone]) {
+        db[phone].pin = newPin;
+        if (email) db[phone].email = email;
+        setBuyersDB(db);
+      }
+
+      document.getElementById('buyer-reset-otp').value = '';
+      document.getElementById('buyer-reset-new-pin').value = '';
+      document.getElementById('buyer-reset-confirm-pin').value = '';
+      document.getElementById('buyer-login-phone').value = phone;
+      if (email) document.getElementById('buyer-login-email').value = email;
+      document.getElementById('buyer-login-pin').value = newPin;
+
+      switchBuyerAuthMode('login');
+      document.getElementById('buyer-login-error').className = 'text-xs font-semibold text-emerald-700 min-h-[16px]';
+      document.getElementById('buyer-login-error').textContent = '✅ PIN reset! Click Continue to sign in.';
+      showToast('✅ 4-digit PIN reset & synced to Buyers Sheet!', 'success');
+    } finally {
+      if (verifyBtn) {
+        verifyBtn.disabled = false;
+        verifyBtn.textContent = '✅ Verify OTP & Reset PIN';
+      }
+    }
+  };
 
   window.submitBuyerLogin = async function () {
     const phone = normalizePhone10(document.getElementById('buyer-login-phone').value);
     const name = document.getElementById('buyer-login-name').value.trim();
+    const emailInput = String(document.getElementById('buyer-login-email')?.value || '').trim().toLowerCase();
     const pin = document.getElementById('buyer-login-pin').value.trim();
     const err = document.getElementById('buyer-login-error');
+    err.className = 'text-xs font-semibold text-rose-600 min-h-[16px]';
 
     if (phone.length < 8 || !name || !/^\d{4}$/.test(pin)) {
       err.textContent = 'Enter valid phone, name, and 4-digit PIN.';
@@ -1234,9 +1397,10 @@
     let buyer = db[phone];
     if (buyer && buyer.pin !== pin) { err.textContent = 'Incorrect PIN for this phone number.'; return; }
     if (!buyer) {
-      buyer = { buyerId: buildBuyerId(phone), phone, name, pin, accountType: 'Public', gstin: '', businessName: '', favorites: [], prefs: { mode: 'Dine-In', payment: 'UPI', address: '', note: '' } };
+      buyer = { buyerId: buildBuyerId(phone), phone, email: emailInput, name, pin, accountType: 'Public', gstin: '', businessName: '', favorites: [], prefs: { mode: 'Dine-In', payment: 'UPI', address: '', note: '' } };
     } else {
       buyer.name = name;
+      if (emailInput) buyer.email = emailInput;
       if (!buyer.buyerId) buyer.buyerId = buildBuyerId(phone);
       if (!buyer.accountType) buyer.accountType = 'Public';
     }
@@ -1396,6 +1560,8 @@
     draftB2BState = { accountType: buyer.accountType || 'Public', gstin: buyer.gstin || '', businessName: buyer.businessName || '' };
     updateProfileAccountBadge(draftB2BState, false);
 
+    const profEmailEl = document.getElementById('profile-email-input');
+    if (profEmailEl) profEmailEl.value = buyer.email || '';
     document.getElementById('profile-pref-mode').value = buyer.prefs?.mode || 'Dine-In';
     document.getElementById('profile-pref-payment').value = (buyer.prefs?.payment === 'Cash' ? 'Cash' : 'UPI');
     document.getElementById('profile-pref-address').value = buyer.prefs?.address || '';
@@ -1441,6 +1607,8 @@
       buyer.gstin = buyer.accountType === 'B2B' ? (draftB2BState.gstin || '') : '';
       buyer.businessName = buyer.accountType === 'B2B' ? (draftB2BState.businessName || '') : '';
     }
+    const profEmailVal = String(document.getElementById('profile-email-input')?.value || '').trim().toLowerCase();
+    if (profEmailVal) buyer.email = profEmailVal;
     buyer.prefs = {
       mode: document.getElementById('profile-pref-mode').value,
       payment: document.getElementById('profile-pref-payment').value,
@@ -1504,10 +1672,12 @@
       const p10 = normalizePhone10(cb.phone);
       if (!p10) return;
       const bid = String(cb.buyerId || '').trim() || buildBuyerId(p10);
+      const cEmail = String(cb.email || '').trim().toLowerCase();
       if (!db[p10]) {
         db[p10] = {
           buyerId: bid,
           phone: p10,
+          email: cEmail,
           name: cb.name || 'Buyer',
           pin: String(cb.pin || ''),
           accountType: cb.accountType || 'Public',
@@ -1517,9 +1687,10 @@
           prefs: (cb.prefs && typeof cb.prefs === 'object') ? cb.prefs : { mode: 'Dine-In', payment: 'UPI', address: '', note: '' }
         };
         changed = true;
-      } else if (db[p10].buyerId !== bid) {
-        db[p10].buyerId = bid;
-        changed = true;
+      } else {
+        if (db[p10].buyerId !== bid) { db[p10].buyerId = bid; changed = true; }
+        if (cEmail && db[p10].email !== cEmail) { db[p10].email = cEmail; changed = true; }
+        if (cb.pin && String(cb.pin).trim() && db[p10].pin !== String(cb.pin).trim()) { db[p10].pin = String(cb.pin).trim(); changed = true; }
       }
     });
     if (changed) setBuyersDB(db);
