@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * modules/delivery/delivery.js — DEDICATED DELIVERY BOY PORTAL (/delivery) (V6.20.23)
+ * modules/delivery/delivery.js — DEDICATED DELIVERY BOY PORTAL (/delivery) (V6.20.24)
  * Displays:
  * - Delivery Boy-wise & routeName (Orders AI) wise orders
  * - Customer Address (Orders W) & clickable gpsLink (Orders AG)
@@ -88,7 +88,72 @@
     renderDeliveryPortal();
   };
 
+  const RIDER_ETA_OPTIONS = ['5 min', '10 min', '15 min', 'Arriving Now', 'Done'];
+
+  window.updateDeliveryEtaFromPortal = async function (orderId, etaVal) {
+    const cleanEta = String(etaVal || '').trim();
+    if (!cleanEta) return;
+    await API.pushMutation('syncDeliveryDispatch', {
+      orderId: orderId,
+      deliveryEta: cleanEta
+    });
+    renderDeliveryPortal();
+    showToast(`ETA set to "${cleanEta}" & synced!`, 'success');
+  };
+
+  window.copyDeliveryAddressFromPortal = async function (orderId) {
+    const o = (API.getState().orders || []).find(x => String(x.id) === String(orderId));
+    if (!o) return;
+    const parts = [
+      o.buyerName ? `Buyer: ${o.buyerName} (${o.buyerPhone || ''})` : '',
+      o.routeName ? `Route: ${o.routeName}` : '',
+      o.address ? `Address: ${o.address}` : '',
+      o.gpsLink ? `Map: ${o.gpsLink}` : ''
+    ].filter(Boolean);
+    const textToCopy = parts.join(' | ');
+    if (!textToCopy) {
+      showToast('No address available to copy', 'error');
+      return;
+    }
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(textToCopy);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = textToCopy;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        ta.remove();
+      }
+      showToast('📋 Delivery address copied!', 'success');
+    } catch (_) {
+      showToast('Copied address details', 'info');
+    }
+  };
+
   window.updateDeliveryOrderStageFromPortal = async function (orderId, nextStage) {
+    const o = (API.getState().orders || []).find(x => String(x.id) === String(orderId));
+    const isCod = o && String(o.paymentMethod || '').toUpperCase() === 'CASH';
+    const amtLabel = o ? Number(o.totalAmount || 0).toFixed(2) : '0.00';
+
+    if (nextStage === 'Delivered') {
+      const confirmMsg = isCod
+        ? `Confirm Delivered? Verify ₹${amtLabel} COD Cash buyer se collect ho gaya.`
+        : `Confirm order #${o ? o.token : ''} is Delivered to customer?`;
+      if (!confirm(confirmMsg)) {
+        return;
+      }
+      await API.pushMutation('syncDeliveryDispatch', {
+        orderId: orderId,
+        deliveryStage: 'Delivered',
+        deliveryEta: 'Done'
+      });
+      renderDeliveryPortal();
+      showToast(isCod ? `✅ Delivered & ₹${amtLabel} COD added to Payable!` : 'Order marked "Delivered" & synced!', 'success');
+      return;
+    }
+
     await API.pushMutation('syncDeliveryDispatch', {
       orderId: orderId,
       deliveryStage: nextStage
@@ -96,6 +161,7 @@
     renderDeliveryPortal();
     showToast(`Order marked "${nextStage}" & synced!`, 'success');
   };
+
 
   window.renderDeliveryPortal = function () {
     const st = API.getState();
@@ -162,7 +228,12 @@
       if (selStage === 'Delivered' && o.status !== 'Delivered' && o.deliveryStage !== 'Delivered') return false;
       if (selStage === 'active' && (o.status === 'Delivered' || o.deliveryStage === 'Delivered' || o.status === 'Cancelled' || o.status === 'Returned')) return false;
       return true;
-    }).sort((a, b) => Number(b.token || 0) - Number(a.token || 0));
+    }).sort((a, b) => {
+      const aDone = (a.status === 'Delivered' || a.status === 'Completed' || a.deliveryStage === 'Delivered') ? 1 : 0;
+      const bDone = (b.status === 'Delivered' || b.status === 'Completed' || b.deliveryStage === 'Delivered') ? 1 : 0;
+      if (aDone !== bDone) return aDone - bDone;
+      return Number(b.token || 0) - Number(a.token || 0);
+    });
 
     // Calculate COD Cash Collection from Buyer & Delivery Boy Payable Amount
     const validOrders = filtered.filter(o => o.status !== 'Cancelled' && o.status !== 'Returned');
@@ -283,7 +354,11 @@
                 <span class="font-extrabold text-sky-950">🗺️ Route (AI): <span class="px-2 py-0.5 rounded bg-amber-100 text-amber-950">${API.escapeHTML(o.routeName || 'General Area')}</span></span>
                 ${o.deliveryEta ? `<span class="font-mono text-[10px] font-bold text-sky-800">⏱️ ETA: ${API.escapeHTML(o.deliveryEta)}</span>` : ''}
               </div>
-              <div class="text-stone-800"><strong>📍 Address (W):</strong> ${API.escapeHTML(o.address || 'Address not provided')}</div>
+              <div class="flex items-start justify-between gap-2">
+                <div class="text-stone-800 min-w-0"><strong>📍 Address (W):</strong> ${API.escapeHTML(o.address || 'Address not provided')}</div>
+                <button type="button" onclick="copyDeliveryAddressFromPortal('${API.escapeHTML(String(o.id))}')"
+                  class="px-2 py-0.5 rounded-md bg-white hover:bg-amber-50 border border-stone-300 text-[10px] font-bold text-stone-800 shrink-0 no-print">📋 Copy</button>
+              </div>
               <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
                 ${hasGps
                   ? `<a href="${API.escapeHTML(o.gpsLink)}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-700 hover:bg-sky-800 text-white text-[11px] font-extrabold shadow-sm">📍 Open GPS Pin (AG) ↗</a>`
@@ -312,8 +387,27 @@
             </div>
           </div>
 
+          <!-- Quick 1-Tap ETA Chips -->
+          <div class="pt-2 border-t border-stone-100 space-y-1.5 no-print">
+            <div class="flex items-center justify-between">
+              <span class="text-[10px] font-extrabold uppercase tracking-wider text-amber-900">⏱️ ETA Update</span>
+              <span class="font-mono text-[10px] font-bold text-stone-500">${API.escapeHTML(o.deliveryEta || 'Not Set')}</span>
+            </div>
+            <div class="flex flex-wrap gap-1">
+              ${RIDER_ETA_OPTIONS.map(etaOpt => {
+                const isEtaActive = String(o.deliveryEta || '').trim().toLowerCase() === etaOpt.toLowerCase();
+                return `
+                  <button type="button" onclick="updateDeliveryEtaFromPortal('${API.escapeHTML(String(o.id))}', '${API.escapeHTML(etaOpt)}')"
+                    class="px-2 py-1 rounded-md border text-[10px] font-mono font-extrabold transition ${isEtaActive ? 'bg-amber-600 text-white border-amber-700 shadow-sm' : 'bg-amber-50/70 hover:bg-amber-100 text-amber-950 border-amber-200'}">
+                    ${API.escapeHTML(etaOpt)}
+                  </button>
+                `;
+              }).join('')}
+            </div>
+          </div>
+
           <!-- Quick Delivery Stage Controls -->
-          <div class="pt-2 border-t border-stone-100 flex flex-wrap gap-1.5 no-print">
+          <div class="pt-1.5 flex flex-wrap gap-1.5 no-print">
             ${stages.map(stg => {
               const isCur = String(o.deliveryStage || '') === stg || (stg === 'Delivered' && isDelivered);
               return `
