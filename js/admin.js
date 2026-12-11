@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.29 - LIVE)
+ * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.30 - LIVE)
  * ============================================================================
  */
 
@@ -126,7 +126,7 @@
   };
 
   window.backupDatabaseJson = function () {
-    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.29', state: API.getState() };
+    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.30', state: API.getState() };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -617,25 +617,33 @@
   window.renderMultiLedgerReportView = function () {
     const bodyEl = document.getElementById('mlr-printable-body');
     if (!bodyEl) return;
+    const st = API.getState();
     const sel = document.getElementById('mlr-ledger-select');
+    const ldgVal = sel ? sel.value : 'all';
     const ledgerName = sel && sel.options[sel.selectedIndex] ? sel.options[sel.selectedIndex].text : 'All Ledgers';
     const fromD = document.getElementById('mlr-from-date')?.value || 'Start';
     const toD = document.getElementById('mlr-to-date')?.value || 'Today';
     const rows = getMultiLedgerFilteredRows();
 
+    let openingBal = 0;
+    if (ldgVal && ldgVal !== 'all' && !String(ldgVal).startsWith('mode:')) {
+      const lObj = (st.ledgers || []).find(l => String(l.id) === String(ldgVal));
+      if (lObj) openingBal = Number(lObj.openingBalance || 0);
+    }
+
     let drSum = 0;
     let crSum = 0;
-    let runBal = 0;
+    let runBal = openingBal;
 
     const tableRows = rows.map(r => {
       const amt = Number(r.amount || 0);
       const isDr = r.entrySide === 'Dr';
       if (isDr) {
         drSum += amt;
-        runBal += amt;
+        runBal = Number((runBal - amt).toFixed(2));
       } else {
         crSum += amt;
-        runBal -= amt;
+        runBal = Number((runBal + amt).toFixed(2));
       }
       return `
         <tr>
@@ -645,20 +653,21 @@
           <td class="border border-stone-300 py-1.5 px-2 text-stone-600">${API.escapeHTML(r.narration || r.paymentMode || '')}</td>
           <td class="border border-stone-300 py-1.5 px-2 text-right font-mono text-rose-700">${isDr ? amt.toFixed(2) : '0.00'}</td>
           <td class="border border-stone-300 py-1.5 px-2 text-right font-mono text-emerald-700">${!isDr ? amt.toFixed(2) : '0.00'}</td>
-          <td class="border border-stone-300 py-1.5 px-2 text-right font-mono font-bold">₹${runBal.toFixed(2)}</td>
+          <td class="border border-stone-300 py-1.5 px-2 text-right font-mono font-bold">${runBal.toFixed(2)}</td>
         </tr>
       `;
     }).join('');
 
+    const closingBal = Number((openingBal + crSum - drSum).toFixed(2));
+
     bodyEl.innerHTML = `
       <div class="p-3 rounded-xl bg-stone-50 border border-stone-200 flex flex-wrap items-center justify-between gap-2">
         <div>
-          <div class="font-extrabold text-sm text-stone-900">${API.escapeHTML(ledgerName)}</div>
+          <div class="font-extrabold text-sm text-stone-900">DAILY2KART ERP — ${API.escapeHTML(ledgerName)}</div>
           <div class="text-[11px] text-stone-500">Period: <strong>${API.escapeHTML(fromD)}</strong> to <strong>${API.escapeHTML(toD)}</strong> • Entries: <strong>${rows.length}</strong></div>
         </div>
-        <div class="flex gap-3 font-mono text-xs font-extrabold">
-          <span class="text-rose-700">Total Dr: ₹${drSum.toFixed(2)}</span>
-          <span class="text-emerald-700">Total Cr: ₹${crSum.toFixed(2)}</span>
+        <div class="font-mono text-xs font-extrabold text-stone-900">
+          Opening Cash Amount: <span class="text-sky-800">${openingBal.toFixed(2)}</span>
         </div>
       </div>
       <div class="overflow-x-auto border border-stone-200 rounded-xl">
@@ -669,13 +678,19 @@
               <th class="border border-stone-300 py-2 px-2">Voucher</th>
               <th class="border border-stone-300 py-2 px-2">Ledger Name</th>
               <th class="border border-stone-300 py-2 px-2">Narration</th>
-              <th class="border border-stone-300 py-2 px-2 text-right">Dr. (₹)</th>
-              <th class="border border-stone-300 py-2 px-2 text-right">Cr. (₹)</th>
-              <th class="border border-stone-300 py-2 px-2 text-right">Net Bal</th>
+              <th class="border border-stone-300 py-2 px-2 text-right">DR</th>
+              <th class="border border-stone-300 py-2 px-2 text-right">CR</th>
+              <th class="border border-stone-300 py-2 px-2 text-right">NET BAL</th>
             </tr>
           </thead>
           <tbody>
             ${tableRows || `<tr><td colspan="7" class="border border-stone-300 py-5 text-center text-stone-400">No ledger entries in selected range.</td></tr>`}
+            <tr class="bg-stone-100 font-extrabold">
+              <td colspan="4" class="border border-stone-300 py-2 px-2">Total (Closing Bal: ${closingBal.toFixed(2)})</td>
+              <td class="border border-stone-300 py-2 px-2 text-right font-mono text-rose-700">${drSum.toFixed(2)}</td>
+              <td class="border border-stone-300 py-2 px-2 text-right font-mono text-emerald-700">${crSum.toFixed(2)}</td>
+              <td class="border border-stone-300 py-2 px-2 text-right font-mono text-stone-900">${closingBal.toFixed(2)}</td>
+            </tr>
           </tbody>
         </table>
       </div>
