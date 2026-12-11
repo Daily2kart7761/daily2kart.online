@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/buyer.js — LUXURY BUYER PORTAL + CASHFREE PG SDK CHECKOUT & REDIRECT (V6.20.25 - LIVE)
+ * js/buyer.js — LUXURY BUYER PORTAL + CASHFREE PG SDK CHECKOUT & REDIRECT (V6.20.26 - LIVE)
  * ============================================================================
  */
 

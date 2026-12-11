@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * modules/delivery/delivery.js — DEDICATED DELIVERY BOY PORTAL (/delivery) (V6.20.25)
+ * modules/delivery/delivery.js — DEDICATED DELIVERY BOY PORTAL (/delivery) (V6.20.26)
  * Displays:
  * - Delivery Boy-wise & routeName (Orders AI) wise orders
  * - Customer Address (Orders W) & clickable gpsLink (Orders AG)
@@ -315,15 +315,26 @@
     const kpiEl = document.getElementById('del-portal-kpi-cards');
     if (kpiEl) {
       kpiEl.innerHTML = `
-        <div class="bg-white rounded-2xl border border-amber-300 p-4 shadow-sm">
-          <div class="text-[10px] font-extrabold uppercase text-amber-900">💵 COD Cash Collection (From Buyer)</div>
-          <div class="text-2xl font-mono font-extrabold text-amber-950 mt-1">₹${totalCodFromBuyer.toFixed(2)}</div>
-          <div class="text-[11px] text-stone-600 mt-1">Collected: <strong>₹${codCollected.toFixed(0)}</strong> • Pending: <strong>₹${codPending.toFixed(0)}</strong></div>
+        <div class="bg-white rounded-2xl border border-amber-300 p-4 shadow-sm flex flex-col justify-between gap-2">
+          <div>
+            <div class="text-[10px] font-extrabold uppercase text-amber-900">💵 COD Cash Collection (From Buyer)</div>
+            <div class="text-2xl font-mono font-extrabold text-amber-950 mt-1">₹${totalCodFromBuyer.toFixed(2)}</div>
+            <div class="text-[11px] text-stone-600 mt-1">Collected: <strong>₹${codCollected.toFixed(0)}</strong> • Pending: <strong>₹${codPending.toFixed(0)}</strong></div>
+          </div>
+          <button type="button" id="btn-del-cash-handover" onclick="requestCodCashHandoverAtCounter()"
+            class="w-full py-2 px-3 rounded-xl bg-amber-500 hover:bg-amber-600 active:scale-[0.99] text-stone-950 text-xs font-extrabold shadow-sm transition no-print">
+            💵 Cash Deposited at Counter
+          </button>
         </div>
-        <div class="bg-white rounded-2xl border border-rose-300 p-4 shadow-sm">
-          <div class="text-[10px] font-extrabold uppercase text-rose-800">🏦 Delivery Boy Payable Amount</div>
-          <div class="text-2xl font-mono font-extrabold text-rose-700 mt-1">₹${deliveryBoyPayable.toFixed(2)}</div>
-          <div class="text-[11px] text-stone-600 mt-1">Collected COD cash payable to Counter</div>
+        <div class="bg-white rounded-2xl border border-rose-300 p-4 shadow-sm flex flex-col justify-between gap-2">
+          <div>
+            <div class="text-[10px] font-extrabold uppercase text-rose-800">🏦 Delivery Boy Payable Amount</div>
+            <div class="text-2xl font-mono font-extrabold text-rose-700 mt-1">₹${deliveryBoyPayable.toFixed(2)}</div>
+            <div class="text-[11px] text-stone-600 mt-1">Collected COD cash payable to Counter</div>
+          </div>
+          <span class="inline-block w-fit px-2 py-0.5 rounded bg-rose-50 text-rose-800 border border-rose-200 font-mono text-[10px] font-bold">
+            COD Orders: ${codOrders.length}
+          </span>
         </div>
         <div class="bg-white rounded-2xl border border-emerald-300 p-4 shadow-sm">
           <div class="text-[10px] font-extrabold uppercase text-emerald-800">📱 Online / UPI Paid Orders</div>
@@ -368,6 +379,10 @@
             <span class="text-amber-900">COD Total: <strong>₹${(rm.codCollected + rm.codPending).toFixed(0)}</strong></span>
             <span class="text-rose-700">Payable: <strong>₹${rm.codCollected.toFixed(0)}</strong></span>
           </div>
+          <button type="button" onclick="requestCodCashHandoverAtCounter()"
+            class="mt-1.5 w-full py-1.5 px-2.5 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-300 text-[11px] font-extrabold no-print">
+            💵 Cash Deposited at Counter
+          </button>
         </div>
       `).join('');
     }
