@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * modules/support/support.js — ADMIN HELP & SUPPORT DESK (V6.20.24 - LIVE)
+ * modules/support/support.js — ADMIN HELP & SUPPORT DESK (V6.20.25 - LIVE)
  * ============================================================================
  */
 

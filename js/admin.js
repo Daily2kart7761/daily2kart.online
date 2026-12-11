@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.24 - LIVE)
+ * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.25 - LIVE)
  * ============================================================================
  */
 
@@ -126,7 +126,7 @@
   };
 
   window.backupDatabaseJson = function () {
-    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.24', state: API.getState() };
+    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.25', state: API.getState() };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -1769,7 +1769,12 @@
                       <div>${API.escapeHTML(o.address || '—')}</div>
                       ${o.gpsLink ? `<a href="${API.escapeHTML(o.gpsLink)}" target="_blank" rel="noopener noreferrer" class="text-[10px] font-bold text-sky-700 underline">📍 Map Pin ↗</a>` : ''}
                     </td>
-                    <td class="py-2 px-3 text-right font-mono font-bold">₹${Number(o.totalAmount || 0).toFixed(2)}</td>
+                    <td class="py-2 px-3 text-right font-mono font-bold">
+                      <div>₹${Number(o.totalAmount || 0).toFixed(2)}</div>
+                      ${(isCod && String(o.deliveryStage || '') !== 'Cash Verified' && o.status !== 'Cancelled' && o.status !== 'Returned')
+                        ? `<button type="button" onclick="verifyRiderCodHandoverAction('${API.escapeHTML(String(o.id))}')" class="mt-1 px-2 py-0.5 rounded bg-emerald-600 hover:bg-emerald-700 text-white font-sans text-[10px] font-extrabold">✅ Verify Cash</button>`
+                        : (isCod && String(o.deliveryStage || '') === 'Cash Verified' ? `<div class="text-[9px] font-sans font-extrabold text-emerald-700">✅ Cash Verified</div>` : '')}
+                    </td>
                   </tr>
                 `;
                 }).join('')}
@@ -1828,6 +1833,23 @@
     if (ovPanel) ovPanel.classList.toggle('hidden', reportSubTab === 'delivery');
     if (delPanel) delPanel.classList.toggle('hidden', reportSubTab !== 'delivery');
     renderReportsModule();
+  };
+
+  window.verifyRiderCodHandoverAction = async function (orderId) {
+    const admin = getActiveAdmin();
+    await API.pushMutation('syncDeliveryDispatch', {
+      orderId: orderId,
+      deliveryStage: 'Cash Verified'
+    });
+    if (admin) {
+      await API.pushMutation('updateOrderStatus', {
+        orderId: orderId,
+        status: 'Delivered',
+        processedBy: admin.name
+      });
+    }
+    renderReportsModule();
+    showToast('✅ COD Cash verified & settled at Counter!', 'success');
   };
 
   window.openDeliveryBoyReportFocus = function () {

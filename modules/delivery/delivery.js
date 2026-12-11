@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * modules/delivery/delivery.js — DEDICATED DELIVERY BOY PORTAL (/delivery) (V6.20.24)
+ * modules/delivery/delivery.js — DEDICATED DELIVERY BOY PORTAL (/delivery) (V6.20.25)
  * Displays:
  * - Delivery Boy-wise & routeName (Orders AI) wise orders
  * - Customer Address (Orders W) & clickable gpsLink (Orders AG)
@@ -130,6 +130,66 @@
     } catch (_) {
       showToast('Copied address details', 'info');
     }
+  };
+
+  window.markBuyerNotReceivedFromPortal = async function (orderId) {
+    const o = (API.getState().orders || []).find(x => String(x.id) === String(orderId));
+    if (!confirm(`Mark Token #${o ? o.token : ''} as "Buyer Not Received"? (COD will not be added to Payable)`)) {
+      return;
+    }
+    const prevNote = String(o?.note || '').trim();
+    const nextNote = prevNote.toLowerCase().includes('buyer not received')
+      ? prevNote
+      : [prevNote, 'Buyer Not Received'].filter(Boolean).join(' • ');
+    await API.pushMutation('syncDeliveryDispatch', {
+      orderId: orderId,
+      deliveryStage: 'Buyer Not Received',
+      cancelReason: 'Buyer Not Received',
+      note: nextNote
+    });
+    renderDeliveryPortal();
+    showToast('Marked "Buyer Not Received" & synced!', 'info');
+  };
+
+  window.requestCodCashHandoverAtCounter = async function () {
+    const st = API.getState();
+    const allDel = (st.orders || []).filter(o => String(o.mode || '').trim() === 'Delivery');
+    const riderSelVal = document.getElementById('del-portal-rider-filter')?.value || 'all';
+    const eligibleCod = allDel.filter(o => {
+      if (String(o.paymentMethod || '').toUpperCase() !== 'CASH') return false;
+      const doneStage = o.status === 'Delivered' || o.status === 'Completed' || o.deliveryStage === 'Delivered';
+      if (!doneStage) return false;
+      if (activeRiderPhone && !supervisorMode) {
+        const matchP = norm10(o.deliveryBoyPhone) === activeRiderPhone;
+        const riders = st.deliveryRiders || [];
+        const lr = riders.find(r => norm10(r.phone) === activeRiderPhone);
+        const matchN = lr && String(o.deliveryBoyName || '').trim().toLowerCase() === String(lr.name || '').trim().toLowerCase();
+        if (!matchP && !matchN) return false;
+      } else if (riderSelVal !== 'all') {
+        const rName = String(o.deliveryBoyName || '').trim() || 'Unassigned';
+        if (rName !== riderSelVal) return false;
+      }
+      return true;
+    });
+
+    const totalCash = eligibleCod.reduce((s, o) => s + Number(o.totalAmount || 0), 0);
+    if (!eligibleCod.length || totalCash <= 0) {
+      showToast('No delivered COD cash pending handover', 'info');
+      return;
+    }
+
+    if (!confirm(`Confirm "Cash Deposited at Counter" for ₹${totalCash.toFixed(2)} across ${eligibleCod.length} COD order(s)?`)) {
+      return;
+    }
+
+    for (let i = 0; i < eligibleCod.length; i++) {
+      await API.pushMutation('syncDeliveryDispatch', {
+        orderId: eligibleCod[i].id,
+        deliveryStage: 'Handover Pending'
+      });
+    }
+    renderDeliveryPortal();
+    showToast(`💵 Cash handover request (₹${totalCash.toFixed(2)}) sent for Admin verification!`, 'success');
   };
 
   window.updateDeliveryOrderStageFromPortal = async function (orderId, nextStage) {
@@ -417,6 +477,10 @@
                 </button>
               `;
             }).join('')}
+            <button type="button" onclick="markBuyerNotReceivedFromPortal('${API.escapeHTML(String(o.id))}')"
+              class="w-full py-1.5 px-2 rounded-lg border text-[10px] font-extrabold transition ${String(o.deliveryStage || '') === 'Buyer Not Received' ? 'bg-rose-600 text-white border-rose-700' : 'bg-rose-50 hover:bg-rose-100 text-rose-800 border-rose-200'}">
+              ⚠️ Buyer Not Received
+            </button>
           </div>
         </div>
       `;

@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.24 - LIVE)
+ * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.25 - LIVE)
  * ============================================================================
  */
 
@@ -996,13 +996,19 @@
         if (payload.deliveryBoyPhone !== undefined) st.orders[idx].deliveryBoyPhone = payload.deliveryBoyPhone;
         if (payload.deliveryStage !== undefined) {
           st.orders[idx].deliveryStage = payload.deliveryStage;
-          if (payload.deliveryStage === 'Delivered') st.orders[idx].status = 'Delivered';
-          else if (['Pickup Done', 'On the Way', 'Nearby Your Location'].includes(payload.deliveryStage)) {
+          if (payload.deliveryStage === 'Delivered' || payload.deliveryStage === 'Cash Verified' || payload.deliveryStage === 'Handover Pending') {
+            st.orders[idx].status = 'Delivered';
+          } else if (payload.deliveryStage === 'Buyer Not Received') {
+            st.orders[idx].status = 'Returned';
+            st.orders[idx].cancelReason = payload.cancelReason || 'Buyer Not Received';
+          } else if (['Pickup Done', 'On the Way', 'Nearby Your Location'].includes(payload.deliveryStage)) {
             if (st.orders[idx].status === 'Pending' || st.orders[idx].status === 'Preparing') {
               st.orders[idx].status = 'Out for Delivery';
             }
           }
         }
+        if (payload.note !== undefined) st.orders[idx].note = payload.note;
+        if (payload.cancelReason !== undefined) st.orders[idx].cancelReason = payload.cancelReason;
         if (payload.deliveryEta !== undefined) st.orders[idx].deliveryEta = payload.deliveryEta;
         if (payload.routeName !== undefined) st.orders[idx].routeName = payload.routeName;
         if (payload.gpsLink !== undefined) st.orders[idx].gpsLink = payload.gpsLink;
