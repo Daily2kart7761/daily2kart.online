@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.39 - LIVE)
+ * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.40 - LIVE)
  * ============================================================================
  */
 
@@ -408,14 +408,21 @@
       localStorage.setItem(K.ORDERS, JSON.stringify(expireStaleAwaitingOrdersLocal(partial.orders)));
     }
     if (Array.isArray(partial.admins) && partial.admins.length > 0) {
-      localStorage.setItem(K.ADMINS, JSON.stringify(partial.admins.map((a, idx) => ({
-        id: String(a.id || a.id_admin || ('ADM-' + (idx + 1))).trim(),
-        name: String(a.name || a.Name || 'Admin').trim(),
-        role: String(a.role || a.Role || 'Owner').trim(),
-        pin: String(a.pin || a.PIN || '').trim(),
-        active: a.active === true || String(a.active).toLowerCase() === 'true',
-        updatedAt: a.updatedAt || a.date || new Date().toISOString()
-      }))));
+      const normAdmins = partial.admins.map((a, idx) => {
+        const rawPin = a.pin !== undefined && a.pin !== null ? a.pin : (a.PIN !== undefined && a.PIN !== null ? a.PIN : '');
+        const cleanPin = String(rawPin).replace(/\.0$/, '').trim();
+        const actRaw = a.active !== undefined ? a.active : a.Active;
+        const isAct = actRaw === true || actRaw === 1 || ['true', '1', 'yes', 'active'].includes(String(actRaw ?? '').trim().toLowerCase());
+        return {
+          id: String(a.id || a.id_admin || ('ADM-' + (idx + 1))).trim(),
+          name: String(a.name || a.Name || 'Admin').trim(),
+          role: String(a.role || a.Role || 'Owner').trim(),
+          pin: cleanPin,
+          active: isAct,
+          updatedAt: a.updatedAt || a.date || new Date().toISOString()
+        };
+      });
+      localStorage.setItem(K.ADMINS, JSON.stringify(normAdmins));
     }
     if (Array.isArray(partial.ledgers)) {
       localStorage.setItem(K.LEDGERS, JSON.stringify(partial.ledgers.map(l => ({

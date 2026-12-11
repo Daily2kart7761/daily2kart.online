@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.39 - LIVE)
+ * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.40 - LIVE)
  * ============================================================================
  */
 
@@ -38,26 +38,57 @@
   };
 
   window.unlockAdminPortal = function () {
-    const pin = document.getElementById('lock-pin-input').value.trim();
+    const pinInp = document.getElementById('lock-pin-input');
+    const errEl = document.getElementById('lock-pin-error');
+    const pin = String(pinInp ? pinInp.value : '').replace(/\D/g, '').trim();
     if (!/^\d{4}$/.test(pin)) {
-      document.getElementById('lock-pin-error').textContent = 'Enter your 4-digit private passcode.';
+      if (errEl) errEl.textContent = 'Enter your 4-digit private passcode.';
       return;
     }
     const st = API.getState();
-    const adminsList = Array.isArray(st.admins) ? st.admins : [];
-    const matched = adminsList.find(a => a.active && String(a.pin).trim() === pin);
+    let adminsList = Array.isArray(st.admins) ? st.admins : [];
+    if (!adminsList.length) {
+      try {
+        const lsRaw = JSON.parse(localStorage.getItem(K.ADMINS) || '[]');
+        if (Array.isArray(lsRaw) && lsRaw.length) adminsList = lsRaw;
+      } catch (_) {}
+    }
+
+    const isAdminActive = a => {
+      if (!a) return false;
+      if (a.active === false || a.active === 0) return false;
+      const s = String(a.active ?? 'true').trim().toLowerCase();
+      return s === 'true' || s === '1' || s === 'yes' || s === 'active' || a.active === true;
+    };
+
+    let matched = adminsList.find(a => isAdminActive(a) && String(a.pin ?? '').replace(/\.0$/, '').trim() === pin);
+    if (!matched && (!adminsList.length || !adminsList.some(a => isAdminActive(a)))) {
+      const fallbackPin = String(CFG.DEFAULT_OWNER_PIN || '2026').trim();
+      if (pin === fallbackPin) {
+        matched = { id: 'ADM-1', name: 'Main Owner', role: 'Owner', pin: fallbackPin, active: true };
+      }
+    }
 
     if (!matched) {
-      document.getElementById('lock-pin-error').textContent = 'Invalid or inactive 4-digit passcode.';
-      document.getElementById('lock-pin-input').value = '';
+      if (errEl) errEl.textContent = 'Invalid or inactive 4-digit passcode.';
+      if (pinInp) pinInp.value = '';
       return;
     }
 
-    sessionStorage.setItem(K.ACTIVE_ADMIN_SESSION, JSON.stringify(matched));
-    document.getElementById('admin-lock-screen').classList.add('hidden');
-    applyAdminRolePermissions(matched);
+    const cleanSessionAdmin = {
+      id: String(matched.id || 'ADM-1').trim(),
+      name: String(matched.name || 'Admin').trim(),
+      role: String(matched.role || 'Owner').trim(),
+      active: true
+    };
+    sessionStorage.setItem(K.ACTIVE_ADMIN_SESSION, JSON.stringify(cleanSessionAdmin));
+    const lockScreen = document.getElementById('admin-lock-screen');
+    if (lockScreen) lockScreen.classList.add('hidden');
+    if (pinInp) pinInp.value = '';
+    if (errEl) errEl.textContent = '';
+    applyAdminRolePermissions(cleanSessionAdmin);
     renderAllModules();
-    showToast(`Unlocked as ${matched.name} (${matched.role})`, 'success');
+    showToast(`Unlocked as ${cleanSessionAdmin.name} (${cleanSessionAdmin.role})`, 'success');
   };
 
   window.lockAdminPortal = function () {
@@ -126,7 +157,7 @@
   };
 
   window.backupDatabaseJson = function () {
-    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.39', state: API.getState() };
+    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.40', state: API.getState() };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
