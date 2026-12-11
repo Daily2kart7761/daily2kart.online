@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.34 - LIVE)
+ * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.35 - LIVE)
  * ============================================================================
  */
 
@@ -126,7 +126,7 @@
   };
 
   window.backupDatabaseJson = function () {
-    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.34', state: API.getState() };
+    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.35', state: API.getState() };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -322,7 +322,19 @@
       const raw = st.settings && st.settings.cash_bank_accounts;
       if (raw) {
         const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
-        if (Array.isArray(parsed)) list = parsed;
+        if (Array.isArray(parsed)) {
+          list = parsed
+            .filter(item => item && String(item.name || item.accountName || '').trim() !== '')
+            .map(item => ({
+              id: String(item.id || '').trim() || ('CBA-' + Date.now().toString().slice(-6)),
+              ledgerId: String(item.ledgerId || '').trim(),
+              name: String(item.name || item.accountName || '').trim(),
+              subType: String(item.subType || item.accountType || 'Cash').trim(),
+              accountRef: String(item.accountRef || '-').trim() || '-',
+              openingBalance: Number(item.openingBalance || 0),
+              isDefault: item.isDefault === true || String(item.isDefault).toLowerCase() === 'true' || String(item.id || '').trim() === 'CBA-CASH-DEFAULT'
+            }));
+        }
       }
     } catch (e) {}
 
@@ -482,7 +494,7 @@
           ledgerId
         });
       });
-      await API.pushMutation('saveLedgerHead', {
+      await API.pushMutation('saveLedger', {
         ledger: {
           id: ledgerId,
           name: ledgerId === 'LDG-5' ? 'Cash & Bank Balance' : `${name} (${subType})`,
@@ -490,13 +502,19 @@
           openingBalance
         }
       });
+      const withClosing = updated.map(item => Object.assign({}, item, {
+        accountName: item.name,
+        accountType: item.subType,
+        closingBalance: computeCashBankAccountClosing(item),
+        updatedAt: new Date().toISOString()
+      }));
       await API.pushMutation('saveSettings', {
-        settings: { cash_bank_accounts: JSON.stringify(updated) }
+        settings: { cash_bank_accounts: JSON.stringify(withClosing) }
       });
     } else {
       const newId = 'CBA-' + Date.now().toString().slice(-6);
       ledgerId = 'LDG-' + Date.now().toString().slice(-6);
-      await API.pushMutation('saveLedgerHead', {
+      await API.pushMutation('saveLedger', {
         ledger: {
           id: ledgerId,
           name: `${name} (${subType})`,
@@ -513,8 +531,14 @@
         openingBalance,
         isDefault: false
       }];
+      const withClosing = updated.map(item => Object.assign({}, item, {
+        accountName: item.name,
+        accountType: item.subType,
+        closingBalance: computeCashBankAccountClosing(item),
+        updatedAt: new Date().toISOString()
+      }));
       await API.pushMutation('saveSettings', {
-        settings: { cash_bank_accounts: JSON.stringify(updated) }
+        settings: { cash_bank_accounts: JSON.stringify(withClosing) }
       });
     }
 
@@ -573,6 +597,10 @@
     const entryDateEl = document.getElementById('acc-entry-date');
     if (entryDateEl && !entryDateEl.value) entryDateEl.value = API.getLocalISODate(0);
     populateDynamicAccountDropdowns();
+    const cbmModal = document.getElementById('modal-cash-bank-master');
+    if (cbmModal && !cbmModal.classList.contains('hidden')) {
+      renderCashBankMasterTable();
+    }
 
     // Populate ledger dropdowns while preserving selection
     const ldgSel = document.getElementById('acc-entry-ledger');

@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.34 - LIVE)
+ * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.35 - LIVE)
  * ============================================================================
  */
 
@@ -482,7 +482,15 @@
     }
     if (partial.settings && typeof partial.settings === 'object' && Object.keys(partial.settings).length > 0) {
       const currentSettings = JSON.parse(localStorage.getItem(K.SETTINGS) || '{}');
-      localStorage.setItem(K.SETTINGS, JSON.stringify({ ...currentSettings, ...partial.settings }));
+      const mergedSettings = { ...currentSettings, ...partial.settings };
+      if (Array.isArray(partial.cashBankAccounts) && partial.cashBankAccounts.length > 0) {
+        mergedSettings.cash_bank_accounts = partial.cashBankAccounts;
+      }
+      localStorage.setItem(K.SETTINGS, JSON.stringify(mergedSettings));
+    } else if (Array.isArray(partial.cashBankAccounts) && partial.cashBankAccounts.length > 0) {
+      const currentSettings = JSON.parse(localStorage.getItem(K.SETTINGS) || '{}');
+      currentSettings.cash_bank_accounts = partial.cashBankAccounts;
+      localStorage.setItem(K.SETTINGS, JSON.stringify(currentSettings));
     }
   }
 
@@ -823,6 +831,13 @@
       st.admins = st.admins.filter(a => String(a.id) !== String(payload.adminId));
       localStorage.setItem(K.ADMINS, JSON.stringify(st.admins));
       return { deleted: payload.adminId };
+    }
+
+    if (action === 'saveSettings') {
+      const sObj = payload.settings || {};
+      Object.assign(st.settings, sObj);
+      localStorage.setItem(K.SETTINGS, JSON.stringify(st.settings));
+      return st.settings;
     }
 
     if (action === 'saveSetting') {
