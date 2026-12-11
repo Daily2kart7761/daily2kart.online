@@ -1,11 +1,10 @@
 /**
  * ============================================================================
- * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.41 - LIVE)
+ * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.42 - LIVE)
  * ============================================================================
  */
 
 (function () {
-  const CFG = window.POS_CONFIG;
   const CFG = window.POS_CONFIG || {};
   const K = CFG.STORAGE_KEYS;
 
