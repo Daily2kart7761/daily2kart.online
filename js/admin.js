@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.32 - LIVE)
+ * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.34 - LIVE)
  * ============================================================================
  */
 
@@ -126,7 +126,7 @@
   };
 
   window.backupDatabaseJson = function () {
-    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.32', state: API.getState() };
+    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.34', state: API.getState() };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -398,12 +398,7 @@
         const icon = a.subType === 'Cash' ? '💵' : (a.subType === 'Bank' ? '🏦' : (a.subType === 'Card' ? '💳' : '📱'));
         return `<option value="${API.escapeHTML(a.name)}">${icon} ${API.escapeHTML(a.name)} (${API.escapeHTML(a.subType)})</option>`;
       }).join('');
-      const genericOpts = `
-        <option value="Bank Transfer">🏦 Bank Transfer (General)</option>
-        <option value="UPI">📱 UPI (General)</option>
-        <option value="Card">💳 Card (General)</option>
-      `;
-      modeSel.innerHTML = accOpts + genericOpts;
+      modeSel.innerHTML = accOpts;
       if (prevMode && Array.from(modeSel.options).some(o => o.value === prevMode)) {
         modeSel.value = prevMode;
       }
