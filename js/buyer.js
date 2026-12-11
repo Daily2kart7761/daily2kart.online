@@ -1,11 +1,11 @@
 /**
  * ============================================================================
- * js/buyer.js — LUXURY BUYER PORTAL + CASHFREE PG SDK CHECKOUT & REDIRECT (V6.20.43 - LIVE)
+ * js/buyer.js — LUXURY BUYER PORTAL + CASHFREE PG SDK CHECKOUT & REDIRECT (V6.20.37 - LIVE)
  * ============================================================================
  */
 
 (function () {
-  const CFG = window.POS_CONFIG || {};
+  const CFG = window.POS_CONFIG;
   const K = CFG.STORAGE_KEYS;
   const API = window.POS_API;
 
