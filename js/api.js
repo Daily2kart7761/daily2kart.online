@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.37 - LIVE)
+ * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.39 - LIVE)
  * ============================================================================
  */
 
@@ -667,6 +667,8 @@
     const amt = saleVch ? Number(saleVch.amount || 0) : Number(orderObj.totalAmount || 0);
 
     if (saleVch && !alreadyRev && amt > 0) {
+      const isDeliveryCod = String(orderObj.mode || '').trim() === 'Delivery' && String(orderObj.paymentMethod || '').toUpperCase() === 'CASH';
+      const riderTag = String(orderObj.deliveryBoyName || '').trim() || 'Unassigned';
       st.accountingEntries.unshift({
         id: revId,
         date: now.slice(0, 10),
@@ -676,11 +678,30 @@
         accountType: 'Income',
         entrySide: 'Dr',
         amount: amt,
-        paymentMode: orderObj.paymentMethod || 'Cash',
+        paymentMode: isDeliveryCod ? 'COD Receivable' : (orderObj.paymentMethod || 'Cash'),
         narration: `Auto-reversal for ${status} Order #${orderObj.token} (${orderObj.buyerName || 'Guest'})`,
         createdBy: orderObj.processedBy || 'Auto-POS',
         updatedAt: now
       });
+      if (isDeliveryCod) {
+        const codRevId = 'VCH-CODREV-' + String(orderObj.id).trim();
+        if (!st.accountingEntries.some(e => String(e.id).trim() === codRevId)) {
+          st.accountingEntries.unshift({
+            id: codRevId,
+            date: now.slice(0, 10),
+            voucherNo: 'REV-#' + (orderObj.token || ''),
+            ledgerId: 'LDG-8',
+            ledgerName: 'Sundry Debtors (COD Receivable)',
+            accountType: 'Asset',
+            entrySide: 'Cr',
+            amount: amt,
+            paymentMode: 'COD Receivable',
+            narration: `COD Receivable Reversal (${status}) Order #${orderObj.token} • Rider: ${riderTag}`,
+            createdBy: orderObj.processedBy || 'Auto-POS',
+            updatedAt: now
+          });
+        }
+      }
       localStorage.setItem(K.ACCOUNTING_ENTRIES, JSON.stringify(st.accountingEntries));
     }
   }
@@ -750,6 +771,26 @@
       updatedAt: now,
       subAccountId: resolvedSubId
     });
+    if (isDeliveryCod) {
+      const recId = 'VCH-CODREC-' + String(orderObj.id).trim();
+      st.accountingEntries = st.accountingEntries.filter(e => String(e.id) !== recId);
+      const riderTag = String(orderObj.deliveryBoyName || '').trim() || 'Unassigned';
+      st.accountingEntries.unshift({
+        id: recId,
+        date: orderObj.date || getLocalISODate(0),
+        voucherNo: 'SALE-#' + (orderObj.token || ''),
+        ledgerId: 'LDG-8',
+        ledgerName: 'Sundry Debtors (COD Receivable)',
+        accountType: 'Asset',
+        entrySide: 'Dr',
+        amount: amt,
+        paymentMode: 'COD Receivable',
+        narration: `COD Receivable (Baki) Order #${orderObj.token} • Rider: ${riderTag} (${orderObj.buyerName || 'Guest'})`,
+        createdBy: orderObj.processedBy || 'Auto-POS',
+        updatedAt: now,
+        subAccountId: ''
+      });
+    }
     localStorage.setItem(K.ACCOUNTING_ENTRIES, JSON.stringify(st.accountingEntries));
   }
 

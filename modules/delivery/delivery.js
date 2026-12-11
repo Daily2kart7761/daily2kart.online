@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * modules/delivery/delivery.js — DEDICATED DELIVERY BOY PORTAL (/delivery) (V6.20.37)
+ * modules/delivery/delivery.js — DEDICATED DELIVERY BOY PORTAL (/delivery) (V6.20.39)
  * Displays:
  * - Delivery Boy-wise & routeName (Orders AI) wise orders
  * - Customer Address (Orders W) & clickable gpsLink (Orders AG)
@@ -341,31 +341,31 @@
     const kpiEl = document.getElementById('del-portal-kpi-cards');
     if (kpiEl) {
       kpiEl.innerHTML = `
-        <div class="bg-white rounded-2xl border border-amber-300 p-4 shadow-sm flex flex-col justify-between gap-2">
+        <div class="bg-white rounded-2xl border-2 border-rose-300 p-4 shadow-sm flex flex-col justify-between gap-2">
           <div>
-            <div class="text-[10px] font-extrabold uppercase text-amber-900">💵 COD Cash Collection (From Buyer)</div>
-            <div class="text-2xl font-mono font-extrabold text-amber-950 mt-1">₹${totalCodFromBuyer.toFixed(2)}</div>
-            <div class="text-[11px] text-stone-600 mt-1">Collected: <strong>₹${codCollected.toFixed(0)}</strong> • Un-delivered COD: <strong>₹${codPendingDelivery.toFixed(0)}</strong></div>
+            <div class="text-[10px] font-extrabold uppercase text-rose-800">💵 Cash Payable (To Deposit at Counter)</div>
+            <div class="text-2xl font-mono font-extrabold text-rose-700 mt-1">₹${deliveryBoyPayable.toFixed(2)}</div>
+            <div class="text-[11px] text-stone-600 mt-1">Collected Cash Due Now • In-Transit COD: <strong>₹${codPendingDelivery.toFixed(0)}</strong></div>
           </div>
           <button type="button" id="btn-del-cash-handover" onclick="requestCodCashHandoverAtCounter()"
             class="w-full py-2.5 px-3 rounded-xl bg-amber-500 hover:bg-amber-600 active:scale-[0.99] text-stone-950 text-xs font-extrabold shadow-md ring-2 ring-amber-300 transition no-print">
             💵 Cash Deposited at Counter
           </button>
         </div>
-        <div class="bg-white rounded-2xl border border-rose-300 p-4 shadow-sm flex flex-col justify-between gap-2">
+        <div class="bg-white rounded-2xl border border-amber-300 p-4 shadow-sm flex flex-col justify-between gap-2">
           <div>
-            <div class="text-[10px] font-extrabold uppercase text-rose-800">🏦 Delivery Boy Payable Amount</div>
-            <div class="text-2xl font-mono font-extrabold text-rose-700 mt-1">₹${deliveryBoyPayable.toFixed(2)}</div>
-            <div class="text-[11px] text-stone-600 mt-1">Handover Pending: <strong>₹${codHandoverPending.toFixed(0)}</strong> • Verified: <strong>₹${codVerified.toFixed(0)}</strong></div>
+            <div class="text-[10px] font-extrabold uppercase text-amber-900">🧾 Counter Deposit &amp; Verification Status</div>
+            <div class="text-lg font-mono font-extrabold text-amber-950 mt-1">Pending Verify: ₹${codHandoverPending.toFixed(2)}</div>
+            <div class="text-[11px] text-emerald-800 mt-1">✅ Verified by Admin: <strong>₹${codVerified.toFixed(2)}</strong> • Total COD: <strong>₹${totalCodFromBuyer.toFixed(0)}</strong></div>
           </div>
-          <span class="inline-block w-fit px-2 py-0.5 rounded bg-rose-50 text-rose-800 border border-rose-200 font-mono text-[10px] font-bold">
+          <span class="inline-block w-fit px-2 py-0.5 rounded bg-amber-50 text-amber-900 border border-amber-200 font-mono text-[10px] font-bold">
             COD Orders: ${codOrders.length}
           </span>
         </div>
         <div class="bg-white rounded-2xl border border-emerald-300 p-4 shadow-sm">
           <div class="text-[10px] font-extrabold uppercase text-emerald-800">📱 Online / UPI Paid Orders</div>
           <div class="text-2xl font-mono font-extrabold text-emerald-700 mt-1">₹${onlinePrepaidTotal.toFixed(2)}</div>
-          <div class="text-[11px] text-stone-600 mt-1">${onlineOrders.length} prepaid order(s) (₹0 cash due)</div>
+          <div class="text-[11px] text-stone-600 mt-1">${onlineOrders.length} prepaid order(s) (₹0 cash payable)</div>
         </div>
         <div class="bg-white rounded-2xl border border-sky-300 p-4 shadow-sm">
           <div class="text-[10px] font-extrabold uppercase text-sky-800">🛵 Total Assigned Deliveries</div>
