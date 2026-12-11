@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.30 - LIVE)
+ * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.31 - LIVE)
  * ============================================================================
  */
 
@@ -126,7 +126,7 @@
   };
 
   window.backupDatabaseJson = function () {
-    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.30', state: API.getState() };
+    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.31', state: API.getState() };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -546,7 +546,7 @@
           ledgerId: 'LDG-5',
           ledgerName: 'Cash & Bank Balance',
           accountType: 'Asset',
-          entrySide: 'Dr',
+          entrySide: 'Cr',
           amount: Number(totalAmt.toFixed(2)),
           paymentMode: 'Cash',
           narration: expectedNarration,
@@ -561,7 +561,7 @@
     showToast(`💵 ₹${totalAmt.toFixed(2)} COD Cash verified & added to Admin Cash!`, 'success');
   };
 
-  const MULTI_LEDGER_MODES = ['Cash', 'Bank Transfer', 'UPI', 'Card'];
+  const MULTI_LEDGER_MODES = ['Cash', 'Bank Transfer', 'UPI', 'Card', 'COD Receivable'];
 
   window.openMultiLedgerReportModal = function () {
     const st = API.getState();
@@ -602,6 +602,26 @@
             const rowType = String(e.accountType || '').trim().toLowerCase();
             const normTarget = targetMode === 'bank transfer' ? 'bank' : targetMode;
             const normRow = rowMode === 'bank transfer' ? 'bank' : rowMode;
+            if (normTarget === 'cash') {
+              const vch = String(e.voucherNo || '').trim();
+              if (vch.startsWith('SALE-#')) {
+                const tokNum = Number(vch.replace('SALE-#', '').trim());
+                const linkedOrd = (st.orders || []).find(o => Number(o.token) === tokNum);
+                if (linkedOrd && String(linkedOrd.mode || '').trim() === 'Delivery' && String(linkedOrd.paymentMethod || '').toUpperCase() === 'CASH') {
+                  return false;
+                }
+              }
+            }
+            if (normTarget === 'cod receivable') {
+              const vch = String(e.voucherNo || '').trim();
+              const isLegacyDelCod = vch.startsWith('SALE-#') && (() => {
+                const tokNum = Number(vch.replace('SALE-#', '').trim());
+                const linkedOrd = (st.orders || []).find(o => Number(o.token) === tokNum);
+                return Boolean(linkedOrd && String(linkedOrd.mode || '').trim() === 'Delivery' && String(linkedOrd.paymentMethod || '').toUpperCase() === 'CASH');
+              })();
+              if (normRow !== 'cod receivable' && !isLegacyDelCod) return false;
+              return true;
+            }
             if (normRow !== normTarget && rowType !== targetMode) return false;
           } else if (String(e.ledgerId) !== String(ldgId)) {
             return false;
@@ -746,14 +766,42 @@
     showToast(`Ledger "${name}" created & synced!`, 'success');
   };
 
+  window.focusJournalEntryForm = function () {
+    const card = document.getElementById('acc-journal-entry-card');
+    if (card && card.scrollIntoView) {
+      card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+    const amtInp = document.getElementById('acc-entry-amount');
+    if (amtInp) amtInp.focus();
+  };
+
+  window.handleJournalEntryTypeChange = function () {
+    const typeVal = document.getElementById('acc-entry-type')?.value || 'expense_dr';
+    const primaryLbl = document.getElementById('acc-primary-ledger-label');
+    const modeLbl = document.getElementById('acc-account-mode-label');
+    if (!primaryLbl || !modeLbl) return;
+
+    if (typeVal === 'receipt_cr') {
+      primaryLbl.textContent = 'Income / Ledger Head (Cr.)';
+      modeLbl.textContent = 'Received In (Cash / Bank / UPI / Card)';
+    } else if (typeVal === 'contra') {
+      primaryLbl.textContent = 'To Account (Deposit Into)';
+      modeLbl.textContent = 'From Account (Transfer Out)';
+    } else {
+      primaryLbl.textContent = 'Expense / Ledger Head (Dr.)';
+      modeLbl.textContent = 'Paid From (Cash / Bank / UPI / Card)';
+    }
+  };
+
   window.saveAccountingEntryForm = async function () {
     const ldgId = document.getElementById('acc-entry-ledger').value;
     const ledger = (API.getState().ledgers || []).find(l => String(l.id) === String(ldgId));
     const date = document.getElementById('acc-entry-date').value || API.getLocalISODate(0);
-    const entrySide = document.getElementById('acc-entry-side').value;
+    const entryType = document.getElementById('acc-entry-type')?.value || 'expense_dr';
     const amount = Number(document.getElementById('acc-entry-amount').value);
     const paymentMode = document.getElementById('acc-entry-mode').value;
-    const narration = document.getElementById('acc-entry-narration').value.trim();
+    const partyRef = (document.getElementById('acc-entry-party')?.value || '').trim();
+    const noteText = (document.getElementById('acc-entry-narration')?.value || '').trim();
     const admin = getActiveAdmin();
 
     if (!ledger || !amount || amount <= 0) {
@@ -761,25 +809,65 @@
       return;
     }
 
-    await API.pushMutation('addAccountingEntry', {
-      entry: {
-        date,
-        voucherNo: 'JV-' + Date.now().toString().slice(-5),
-        ledgerId: ledger.id,
-        ledgerName: ledger.name,
-        accountType: ledger.accountType,
-        entrySide,
-        amount,
-        paymentMode,
-        narration,
-        createdBy: admin ? admin.name : 'Owner'
-      }
-    });
+    const prefix = entryType === 'receipt_cr' ? 'RCP-' : (entryType === 'contra' ? 'CNT-' : 'EXP-');
+    const vchNo = prefix + Date.now().toString().slice(-5);
+    const baseNarration = [partyRef ? `[${partyRef}]` : '', noteText].filter(Boolean).join(' ');
+
+    if (entryType === 'contra') {
+      await API.pushMutation('addAccountingEntry', {
+        entry: {
+          date,
+          voucherNo: vchNo,
+          ledgerId: ledger.id,
+          ledgerName: ledger.name,
+          accountType: ledger.accountType,
+          entrySide: 'Cr',
+          amount,
+          paymentMode: paymentMode,
+          narration: `Contra Deposit Into ${ledger.name} from ${paymentMode}${baseNarration ? ' — ' + baseNarration : ''}`,
+          createdBy: admin ? admin.name : 'Owner'
+        }
+      });
+      await API.pushMutation('addAccountingEntry', {
+        entry: {
+          date,
+          voucherNo: vchNo,
+          ledgerId: 'LDG-5',
+          ledgerName: `${paymentMode} Account`,
+          accountType: 'Asset',
+          entrySide: 'Dr',
+          amount,
+          paymentMode: paymentMode,
+          narration: `Contra Transfer Out (${paymentMode}) to ${ledger.name}${baseNarration ? ' — ' + baseNarration : ''}`,
+          createdBy: admin ? admin.name : 'Owner'
+        }
+      });
+    } else {
+      const entrySide = entryType === 'receipt_cr' ? 'Cr' : 'Dr';
+      const tagLabel = entryType === 'receipt_cr' ? `Received In ${paymentMode}` : `Paid From ${paymentMode}`;
+      const fullNarration = [tagLabel, baseNarration].filter(Boolean).join(' • ');
+
+      await API.pushMutation('addAccountingEntry', {
+        entry: {
+          date,
+          voucherNo: vchNo,
+          ledgerId: ledger.id,
+          ledgerName: ledger.name,
+          accountType: ledger.accountType,
+          entrySide,
+          amount,
+          paymentMode,
+          narration: fullNarration,
+          createdBy: admin ? admin.name : 'Owner'
+        }
+      });
+    }
 
     document.getElementById('acc-entry-amount').value = '';
+    if (document.getElementById('acc-entry-party')) document.getElementById('acc-entry-party').value = '';
     document.getElementById('acc-entry-narration').value = '';
     renderAccountingModule();
-    showToast('Accounting voucher saved & synced!', 'success');
+    showToast('Journal Entry saved & synced to Sheet!', 'success');
   };
 
   window.deleteAccountingEntryAction = async function (entryId) {
@@ -1239,14 +1327,19 @@
       const tpl = templates[idx];
       if (!tpl) return;
       const st = API.getState();
+      const typeEl = document.getElementById('acc-entry-type');
+      if (typeEl) {
+        typeEl.value = 'expense_dr';
+        handleJournalEntryTypeChange();
+      }
       const matchedLdg = (st.ledgers || []).find(l => String(l.name || '').toLowerCase().includes(tpl.ledgerName.split(' ')[0].toLowerCase()) && l.accountType === 'Expense')
         || (st.ledgers || []).find(l => l.accountType === 'Expense');
-      document.getElementById('acc-entry-side').value = 'Dr';
       if (matchedLdg) document.getElementById('acc-entry-ledger').value = matchedLdg.id;
-      document.getElementById('acc-entry-mode').value = tpl.mode;
+      const modeVal = tpl.mode === 'Bank' ? 'Bank Transfer' : tpl.mode;
+      document.getElementById('acc-entry-mode').value = modeVal;
       document.getElementById('acc-entry-narration').value = tpl.note;
       document.getElementById('acc-entry-amount').focus();
-      showToast(`Filled Dr. template: ${tpl.label}`, 'info');
+      showToast(`Filled Expense (Dr.) template: ${tpl.label}`, 'info');
     };
 
     const st = API.getState();

@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.30 - LIVE)
+ * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.31 - LIVE)
  * ============================================================================
  */
 
@@ -83,7 +83,8 @@
         { id: 'LDG-4', name: 'Counter & B2B Sales Income', accountType: 'Income', openingBalance: 0, createdAt: now, updatedAt: now },
         { id: 'LDG-5', name: 'Cash & Bank Balance', accountType: 'Asset', openingBalance: 5000, createdAt: now, updatedAt: now },
         { id: 'LDG-6', name: 'Kitchen Equipment', accountType: 'Asset', openingBalance: 25000, createdAt: now, updatedAt: now },
-        { id: 'LDG-7', name: 'Vendor Payables & Dues', accountType: 'Liability', openingBalance: 0, createdAt: now, updatedAt: now }
+        { id: 'LDG-7', name: 'Vendor Payables & Dues', accountType: 'Liability', openingBalance: 0, createdAt: now, updatedAt: now },
+        { id: 'LDG-8', name: 'Sundry Debtors (COD Receivable)', accountType: 'Asset', openingBalance: 0, createdAt: now, updatedAt: now }
       ]));
     }
 
@@ -683,6 +684,13 @@
     const autoId = 'VCH-SALE-' + String(orderObj.id).trim();
     if (st.accountingEntries.some(e => String(e.id) === autoId)) return;
 
+    const isDeliveryCod = String(orderObj.mode || '').trim() === 'Delivery' && String(orderObj.paymentMethod || '').toUpperCase() === 'CASH';
+    const effectivePayMode = isDeliveryCod ? 'COD Receivable' : (orderObj.paymentMethod || 'UPI');
+    const sourceLabel = String(orderObj.source || 'Online').trim();
+    const narrationText = isDeliveryCod
+      ? `Auto-posted COD Credit Sale Order #${orderObj.token} (${orderObj.buyerName || 'Guest'}) [Baki / Receivable]`
+      : `Auto-posted ${sourceLabel} Order #${orderObj.token} (${orderObj.buyerName || 'Guest'})`;
+
     st.accountingEntries.unshift({
       id: autoId,
       date: orderObj.date || getLocalISODate(0),
@@ -692,8 +700,8 @@
       accountType: 'Income',
       entrySide: 'Cr',
       amount: amt,
-      paymentMode: orderObj.paymentMethod || 'UPI',
-      narration: `Auto-posted ${orderObj.source || 'Online'} Order #${orderObj.token} (${orderObj.buyerName || 'Guest'})`,
+      paymentMode: effectivePayMode,
+      narration: narrationText,
       createdBy: orderObj.processedBy || 'Auto-POS',
       updatedAt: now
     });

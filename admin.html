@@ -24,7 +24,7 @@
         <div class="w-14 h-14 rounded-2xl bg-gradient-to-br from-amber-400 to-orange-600 text-white flex items-center justify-center text-2xl mx-auto shadow-lg">🔐</div>
         <h1 class="text-xl font-extrabold text-stone-900">Admin ERP Portal</h1>
         <p class="text-xs text-stone-500">Enter 4-digit Admin Passcode to unlock</p>
-        <p class="text-[10px] font-mono text-amber-700 font-bold">Build: V6.20.30 • DAILY2KART ERP</p>
+        <p class="text-[10px] font-mono text-amber-700 font-bold">Build: V6.20.31 • DAILY2KART ERP</p>
       </div>
 
       <div class="space-y-2">
@@ -66,7 +66,7 @@
           <div class="flex items-center gap-2">
             <span id="admin-header-title" class="font-extrabold text-sm sm:text-base tracking-tight truncate">DAILY2KART ERP</span>
             <span id="active-admin-badge" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">Owner</span>
-            <span id="admin-version-badge" class="px-2 py-0.5 rounded-full text-[10px] font-mono font-extrabold bg-amber-400/20 text-amber-200 border border-amber-300/30">V6.20.30</span>
+            <span id="admin-version-badge" class="px-2 py-0.5 rounded-full text-[10px] font-mono font-extrabold bg-amber-400/20 text-amber-200 border border-amber-300/30">V6.20.31</span>
           </div>
           <div class="text-[11px] text-amber-200/80">3s Real-Time Cloud Sync Active</div>
         </div>
@@ -939,6 +939,9 @@
           <button type="button" onclick="openLedgerHeadModal()" class="px-3.5 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold shadow-sm">
             + Create Ledger Head
           </button>
+          <button type="button" onclick="focusJournalEntryForm()" class="px-3.5 py-2 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white text-xs font-extrabold shadow-sm">
+            📝 Journal Entry
+          </button>
           <button type="button" onclick="openLedgerPdfReportModal()" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-sm">
             🖨️ Custom Date Ledger PDF
           </button>
@@ -961,9 +964,11 @@
       </div>
 
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        <!-- Left: Post Accounting Voucher (Dr. / Cr.) -->
-        <div class="lg:col-span-5 bg-white rounded-2xl border border-stone-200 p-4 sm:p-5 shadow-sm space-y-3.5">
-          <h3 class="font-extrabold text-sm text-stone-900 pb-2 border-b border-stone-100">✍️ Record Accounting Entry</h3>
+        <!-- Left: New Journal Entry (Expense Dr. / Receipt Cr. / Contra) -->
+        <div id="acc-journal-entry-card" class="lg:col-span-5 bg-white rounded-2xl border border-indigo-200 p-4 sm:p-5 shadow-sm space-y-3.5">
+          <div class="flex items-center justify-between pb-2 border-b border-stone-100">
+            <h3 class="font-extrabold text-sm text-stone-900">📝 New Journal Entry (Expense Dr. / Receipt Cr. / Contra)</h3>
+          </div>
 
           <div class="grid grid-cols-2 gap-2.5">
             <div>
@@ -971,42 +976,48 @@
               <input id="acc-entry-date" type="date" class="w-full px-2.5 py-2 rounded-xl border border-stone-300 text-xs font-mono" />
             </div>
             <div>
-              <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">Dr. / Cr. Side</label>
-              <select id="acc-entry-side" class="w-full px-2.5 py-2 rounded-xl border border-stone-300 text-xs font-extrabold bg-stone-50">
-                <option value="Dr">Debit (Dr.)</option>
-                <option value="Cr">Credit (Cr.)</option>
+              <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">Entry Type *</label>
+              <select id="acc-entry-type" onchange="handleJournalEntryTypeChange()" class="w-full px-2.5 py-2 rounded-xl border border-indigo-300 text-xs font-extrabold bg-indigo-50/40 text-stone-900">
+                <option value="expense_dr">💸 1. Expense / Payment (Dr.)</option>
+                <option value="receipt_cr">💰 2. Receipt / Income (Cr.)</option>
+                <option value="contra">🔄 3. Contra / Transfer</option>
               </select>
             </div>
           </div>
 
-          <div>
-            <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">Ledger Head (Expense / Income / Asset / Liability)</label>
-            <select id="acc-entry-ledger" class="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs font-bold bg-white"></select>
-          </div>
-
-          <div class="grid grid-cols-2 gap-2.5">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div>
-              <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">Amount (₹) *</label>
-              <input id="acc-entry-amount" type="number" min="1" step="0.01" placeholder="0.00" class="w-full px-2.5 py-2 rounded-xl border border-stone-300 font-mono text-xs" />
+              <label id="acc-primary-ledger-label" class="block text-[10px] font-bold uppercase text-stone-500 mb-1">Expense / Ledger Head (Dr.)</label>
+              <select id="acc-entry-ledger" class="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs font-bold bg-white"></select>
             </div>
             <div>
-              <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">Payment Mode</label>
+              <label id="acc-account-mode-label" class="block text-[10px] font-bold uppercase text-stone-500 mb-1">Paid From (Cash / Bank / UPI / Card)</label>
               <select id="acc-entry-mode" class="w-full px-2.5 py-2 rounded-xl border border-stone-300 text-xs font-bold bg-white">
-                <option value="Cash">💵 Cash</option>
+                <option value="Cash">💵 Cash in Hand (Cash)</option>
+                <option value="Bank Transfer">🏦 Bank Transfer</option>
                 <option value="UPI">📱 UPI</option>
-                <option value="Bank">🏦 Bank Transfer</option>
                 <option value="Card">💳 Card</option>
               </select>
             </div>
           </div>
 
-          <div>
-            <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">Narration / Particulars</label>
-            <input id="acc-entry-narration" type="text" placeholder="e.g. Milk bill, Electricity bill, Advance..." class="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs" />
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <div>
+              <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">Amount (₹) *</label>
+              <input id="acc-entry-amount" type="number" min="0.01" step="0.01" placeholder="0.00" class="w-full px-2.5 py-2 rounded-xl border border-stone-300 font-mono text-xs" />
+            </div>
+            <div>
+              <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">Party / Reference</label>
+              <input id="acc-entry-party" type="text" placeholder="e.g. Petrol Pump / Staff" class="w-full px-2.5 py-2 rounded-xl border border-stone-300 text-xs" />
+            </div>
+            <div>
+              <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">Narration / Note</label>
+              <input id="acc-entry-narration" type="text" placeholder="Details..." class="w-full px-2.5 py-2 rounded-xl border border-stone-300 text-xs" />
+            </div>
           </div>
 
-          <button type="button" onclick="saveAccountingEntryForm()" class="w-full py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold shadow-sm transition">
-            💾 Save Voucher &amp; Sync to Sheet
+          <button type="button" onclick="saveAccountingEntryForm()" class="w-full py-2.5 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white text-xs font-extrabold shadow-sm transition">
+            💾 Save Journal Entry
           </button>
 
           <!-- Ledger Heads Quick Balances -->
