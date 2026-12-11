@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.27 - LIVE)
+ * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.28 - LIVE)
  * ============================================================================
  */
 
@@ -126,7 +126,7 @@
   };
 
   window.backupDatabaseJson = function () {
-    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.27', state: API.getState() };
+    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.28', state: API.getState() };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -550,15 +550,21 @@
     showToast(`💵 ₹${totalAmt.toFixed(2)} COD Cash verified & added to Admin Cash!`, 'success');
   };
 
+  const MULTI_LEDGER_MODES = ['Cash', 'Bank Transfer', 'UPI', 'Card'];
+
   window.openMultiLedgerReportModal = function () {
     const st = API.getState();
     const ledgers = st.ledgers || [];
     const sel = document.getElementById('mlr-ledger-select');
     if (sel) {
       const prev = sel.value || 'all';
-      sel.innerHTML = `<option value="all">All Ledgers</option>` +
+      const modeOpts = MULTI_LEDGER_MODES.map(m => `<option value="mode:${API.escapeHTML(m)}">${API.escapeHTML(m)} (Mode)</option>`).join('');
+      sel.innerHTML =
+        `<option value="all">All Ledgers &amp; Modes</option>` +
+        modeOpts +
         ledgers.map(l => `<option value="${API.escapeHTML(String(l.id))}">${API.escapeHTML(l.name)} (${API.escapeHTML(l.accountType)})</option>`).join('');
-      if (prev && (prev === 'all' || ledgers.some(l => String(l.id) === prev))) sel.value = prev;
+      const validVals = ['all', ...MULTI_LEDGER_MODES.map(m => 'mode:' + m), ...ledgers.map(l => String(l.id))];
+      if (prev && validVals.includes(prev)) sel.value = prev;
     }
     const fromEl = document.getElementById('mlr-from-date');
     const toEl = document.getElementById('mlr-to-date');
@@ -578,7 +584,18 @@
 
     return entries
       .filter(e => {
-        if (ldgId !== 'all' && String(e.ledgerId) !== String(ldgId)) return false;
+        if (ldgId !== 'all') {
+          if (String(ldgId).startsWith('mode:')) {
+            const targetMode = String(ldgId).slice(5).trim().toLowerCase();
+            const rowMode = String(e.paymentMode || '').trim().toLowerCase();
+            const rowType = String(e.accountType || '').trim().toLowerCase();
+            const normTarget = targetMode === 'bank transfer' ? 'bank' : targetMode;
+            const normRow = rowMode === 'bank transfer' ? 'bank' : rowMode;
+            if (normRow !== normTarget && rowType !== targetMode) return false;
+          } else if (String(e.ledgerId) !== String(ldgId)) {
+            return false;
+          }
+        }
         if (fromD && String(e.date || '') < fromD) return false;
         if (toD && String(e.date || '') > toD) return false;
         return true;

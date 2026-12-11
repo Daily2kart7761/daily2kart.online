@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.27 - LIVE)
+ * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.28 - LIVE)
  * ============================================================================
  */
 
@@ -1177,11 +1177,12 @@
     }
 
     if (syncTimer) clearInterval(syncTimer);
+    const pollMs = Math.max(2500, Number(intervalMs) || 3000);
     syncTimer = setInterval(() => {
-      if (document.visibilityState === 'visible' && isAutoSyncEnabled()) {
+      if (isAutoSyncEnabled()) {
         pullFromCloud(role);
       }
-    }, intervalMs);
+    }, pollMs);
 
     window.addEventListener('storage', (e) => {
       if (Object.values(K).includes(e.key) && typeof onStateUpdatedCallback === 'function') {
