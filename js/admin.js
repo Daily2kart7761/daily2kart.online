@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.28 - LIVE)
+ * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.29 - LIVE)
  * ============================================================================
  */
 
@@ -126,7 +126,7 @@
   };
 
   window.backupDatabaseJson = function () {
-    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.28', state: API.getState() };
+    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.29', state: API.getState() };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -529,20 +529,31 @@
       });
     }
 
-    await API.pushMutation('addAccountingEntry', {
-      entry: {
-        date: API.getLocalISODate(0),
-        voucherNo: 'COD-' + Date.now().toString().slice(-5),
-        ledgerId: 'LDG-5',
-        ledgerName: 'Cash & Bank Balance',
-        accountType: 'Asset',
-        entrySide: 'Dr',
-        amount: Number(totalAmt.toFixed(2)),
-        paymentMode: 'Cash',
-        narration: `COD Cash Received from ${riderLabel} • Tokens: ${tokenList}`,
-        createdBy: admin ? admin.name : 'Owner'
-      }
-    });
+    const todayStr = API.getLocalISODate(0);
+    const expectedNarration = `COD Cash Received from ${riderLabel} • Tokens: ${tokenList}`;
+    const existingEntries = (API.getState().accountingEntries || []);
+    const alreadyRecorded = existingEntries.some(e =>
+      String(e.date || '').trim() === todayStr &&
+      Number(e.amount || 0).toFixed(2) === Number(totalAmt).toFixed(2) &&
+      String(e.narration || '').trim() === expectedNarration
+    );
+
+    if (!alreadyRecorded) {
+      await API.pushMutation('addAccountingEntry', {
+        entry: {
+          date: todayStr,
+          voucherNo: 'COD-' + Date.now().toString().slice(-5),
+          ledgerId: 'LDG-5',
+          ledgerName: 'Cash & Bank Balance',
+          accountType: 'Asset',
+          entrySide: 'Dr',
+          amount: Number(totalAmt.toFixed(2)),
+          paymentMode: 'Cash',
+          narration: expectedNarration,
+          createdBy: admin ? admin.name : 'Owner'
+        }
+      });
+    }
 
     closeModal('modal-cash-collection');
     if (currentModule === 'accounting') renderAccountingModule();

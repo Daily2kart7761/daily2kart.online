@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * modules/delivery/delivery.js — DEDICATED DELIVERY BOY PORTAL (/delivery) (V6.20.28)
+ * modules/delivery/delivery.js — DEDICATED DELIVERY BOY PORTAL (/delivery) (V6.20.29)
  * Displays:
  * - Delivery Boy-wise & routeName (Orders AI) wise orders
  * - Customer Address (Orders W) & clickable gpsLink (Orders AG)
@@ -348,7 +348,7 @@
             <div class="text-[11px] text-stone-600 mt-1">Collected: <strong>₹${codCollected.toFixed(0)}</strong> • Un-delivered COD: <strong>₹${codPendingDelivery.toFixed(0)}</strong></div>
           </div>
           <button type="button" id="btn-del-cash-handover" onclick="requestCodCashHandoverAtCounter()"
-            class="w-full py-2 px-3 rounded-xl bg-amber-500 hover:bg-amber-600 active:scale-[0.99] text-stone-950 text-xs font-extrabold shadow-sm transition no-print">
+            class="w-full py-2.5 px-3 rounded-xl bg-amber-500 hover:bg-amber-600 active:scale-[0.99] text-stone-950 text-xs font-extrabold shadow-md ring-2 ring-amber-300 transition no-print">
             💵 Cash Deposited at Counter
           </button>
         </div>
@@ -407,10 +407,7 @@
             <span class="text-amber-900">COD Total: <strong>₹${(rm.codCollected + rm.codPending).toFixed(0)}</strong></span>
             <span class="text-rose-700">Payable: <strong>₹${rm.codCollected.toFixed(0)}</strong></span>
           </div>
-          <button type="button" onclick="requestCodCashHandoverAtCounter()"
-            class="mt-1.5 w-full py-1.5 px-2.5 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-300 text-[11px] font-extrabold no-print">
-            💵 Cash Deposited at Counter
-          </button>
+
         </div>
       `).join('');
     }
