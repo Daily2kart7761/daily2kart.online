@@ -1,11 +1,12 @@
 /**
  * ============================================================================
- * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.38 - LIVE)
+ * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.41 - LIVE)
  * ============================================================================
  */
 
 (function () {
   const CFG = window.POS_CONFIG;
+  const CFG = window.POS_CONFIG || {};
   const K = CFG.STORAGE_KEYS;
   const API = window.POS_API;
 
@@ -38,26 +39,57 @@
   };
 
   window.unlockAdminPortal = function () {
-    const pin = document.getElementById('lock-pin-input').value.trim();
+    const pinInp = document.getElementById('lock-pin-input');
+    const errEl = document.getElementById('lock-pin-error');
+    const pin = String(pinInp ? pinInp.value : '').replace(/\D/g, '').trim();
     if (!/^\d{4}$/.test(pin)) {
-      document.getElementById('lock-pin-error').textContent = 'Enter your 4-digit private passcode.';
+      if (errEl) errEl.textContent = 'Enter your 4-digit private passcode.';
       return;
     }
     const st = API.getState();
-    const adminsList = Array.isArray(st.admins) ? st.admins : [];
-    const matched = adminsList.find(a => a.active && String(a.pin).trim() === pin);
+    let adminsList = Array.isArray(st.admins) ? st.admins : [];
+    if (!adminsList.length) {
+      try {
+        const lsRaw = JSON.parse(localStorage.getItem(K.ADMINS) || '[]');
+        if (Array.isArray(lsRaw) && lsRaw.length) adminsList = lsRaw;
+      } catch (_) {}
+    }
+
+    const isAdminActive = a => {
+      if (!a) return false;
+      if (a.active === false || a.active === 0) return false;
+      const s = String(a.active ?? 'true').trim().toLowerCase();
+      return s === 'true' || s === '1' || s === 'yes' || s === 'active' || a.active === true;
+    };
+
+    let matched = adminsList.find(a => isAdminActive(a) && String(a.pin ?? '').replace(/\.0$/, '').trim() === pin);
+    if (!matched && (!adminsList.length || !adminsList.some(a => isAdminActive(a)))) {
+      const fallbackPin = String(CFG.DEFAULT_OWNER_PIN || '2026').trim();
+      if (pin === fallbackPin) {
+        matched = { id: 'ADM-1', name: 'Main Owner', role: 'Owner', pin: fallbackPin, active: true };
+      }
+    }
 
     if (!matched) {
-      document.getElementById('lock-pin-error').textContent = 'Invalid or inactive 4-digit passcode.';
-      document.getElementById('lock-pin-input').value = '';
+      if (errEl) errEl.textContent = `Invalid or inactive 4-digit passcode (${adminsList.length} admins loaded).`;
+      if (pinInp) pinInp.value = '';
       return;
     }
 
-    sessionStorage.setItem(K.ACTIVE_ADMIN_SESSION, JSON.stringify(matched));
-    document.getElementById('admin-lock-screen').classList.add('hidden');
-    applyAdminRolePermissions(matched);
+    const cleanSessionAdmin = {
+      id: String(matched.id || 'ADM-1').trim(),
+      name: String(matched.name || 'Admin').trim(),
+      role: String(matched.role || 'Owner').trim(),
+      active: true
+    };
+    sessionStorage.setItem(K.ACTIVE_ADMIN_SESSION, JSON.stringify(cleanSessionAdmin));
+    const lockScreen = document.getElementById('admin-lock-screen');
+    if (lockScreen) lockScreen.classList.add('hidden');
+    if (pinInp) pinInp.value = '';
+    if (errEl) errEl.textContent = '';
+    applyAdminRolePermissions(cleanSessionAdmin);
     renderAllModules();
-    showToast(`Unlocked as ${matched.name} (${matched.role})`, 'success');
+    showToast(`Unlocked as ${cleanSessionAdmin.name} (${cleanSessionAdmin.role})`, 'success');
   };
 
   window.lockAdminPortal = function () {
@@ -126,7 +158,7 @@
   };
 
   window.backupDatabaseJson = function () {
-    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.38', state: API.getState() };
+    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.41', state: API.getState() };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -605,6 +637,74 @@
     }
   };
 
+  function computeRiderCodSubLedgers() {
+    const st = API.getState();
+    const riders = Array.isArray(st.deliveryRiders) ? st.deliveryRiders : [];
+    const orders = Array.isArray(st.orders) ? st.orders : [];
+    const map = new Map();
+
+    const ensureRider = (rawName, phone) => {
+      const name = String(rawName || '').trim() || 'Unassigned';
+      const key = name.toLowerCase();
+      if (!map.has(key)) {
+        map.set(key, {
+          name,
+          phone: String(phone || '').trim(),
+          inTransitAmt: 0,
+          pendingDepositAmt: 0,
+          handoverPendingAmt: 0,
+          verifiedSettledAmt: 0,
+          orderCount: 0
+        });
+      }
+      const rec = map.get(key);
+      if (!rec.phone && phone) rec.phone = String(phone).trim();
+      return rec;
+    };
+
+    riders.forEach(r => {
+      if (r && r.name) ensureRider(r.name, r.phone);
+    });
+
+    orders.forEach(o => {
+      if (String(o.mode || '').trim() !== 'Delivery') return;
+      if (String(o.paymentMethod || '').toUpperCase() !== 'CASH') return;
+      const stg = String(o.deliveryStage || '').trim();
+      if (o.status === 'Cancelled' || o.status === 'Returned' || stg === 'Buyer Not Received') return;
+
+      const amt = Number(o.totalAmount || 0);
+      if (amt <= 0) return;
+      const rec = ensureRider(o.deliveryBoyName, o.deliveryBoyPhone);
+      rec.orderCount += 1;
+
+      if (stg === 'Cash Verified') {
+        rec.verifiedSettledAmt = Number((rec.verifiedSettledAmt + amt).toFixed(2));
+      } else if (stg === 'Handover Pending') {
+        rec.handoverPendingAmt = Number((rec.handoverPendingAmt + amt).toFixed(2));
+      } else if (o.status === 'Delivered' || o.status === 'Completed' || stg === 'Delivered') {
+        rec.pendingDepositAmt = Number((rec.pendingDepositAmt + amt).toFixed(2));
+      } else {
+        rec.inTransitAmt = Number((rec.inTransitAmt + amt).toFixed(2));
+      }
+    });
+
+    return Array.from(map.values()).map(r => Object.assign({}, r, {
+      activeReceivable: Number((r.pendingDepositAmt + r.handoverPendingAmt).toFixed(2))
+    }));
+  }
+
+  window.openRiderCodSubLedgerReport = function (riderName) {
+    openMultiLedgerReportModal();
+    const sel = document.getElementById('mlr-ledger-select');
+    if (sel) {
+      const targetVal = 'ridercod:' + String(riderName || '').trim();
+      if (Array.from(sel.options).some(o => o.value === targetVal)) {
+        sel.value = targetVal;
+        renderMultiLedgerReportView();
+      }
+    }
+  };
+
   function renderAccountingModule() {
     renderAccountingExtras();
     const st = API.getState();
@@ -665,7 +765,8 @@
       </div>
     `;
 
-    // Ledger Balances List
+    // Ledger Balances List (with dynamic Delivery Boy sub-ledger breakdown under LDG-8)
+    const riderSubLedgers = computeRiderCodSubLedgers();
     document.getElementById('acc-ledger-balances').innerHTML = ledgers.map(l => {
       let bal = Number(l.openingBalance || 0);
       entries.filter(e => String(e.ledgerId) === String(l.id)).forEach(e => {
@@ -673,13 +774,46 @@
         if (l.accountType === 'Expense' || l.accountType === 'Asset') bal += (e.entrySide === 'Cr' ? -amt : amt);
         else bal += (e.entrySide === 'Dr' ? -amt : amt);
       });
+
+      let subHtml = '';
+      if (String(l.id) === 'LDG-8' && riderSubLedgers.length > 0) {
+        const activeRiders = riderSubLedgers.filter(r => r.orderCount > 0 || r.activeReceivable > 0 || r.verifiedSettledAmt > 0);
+        if (activeRiders.length > 0) {
+          subHtml = `
+            <div class="mt-2 pt-2 border-t border-amber-200/80 space-y-1">
+              <div class="text-[10px] font-extrabold uppercase text-amber-900">🛵 Delivery Boy Sub-Ledgers (COD Receivable)</div>
+              ${activeRiders.map(r => `
+                <div onclick="openRiderCodSubLedgerReport('${API.escapeHTML(r.name)}')" title="Click to view Rider COD Statement"
+                  class="cursor-pointer flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-white hover:bg-amber-50 border border-amber-200/70 text-[11px] transition">
+                  <div class="min-w-0">
+                    <div class="font-extrabold text-stone-900 truncate">🛵 ${API.escapeHTML(r.name)}</div>
+                    <div class="text-[10px] text-stone-500">
+                      With Rider: <strong class="text-rose-700">₹${r.pendingDepositAmt.toFixed(0)}</strong> •
+                      At Counter: <strong class="text-amber-800">₹${r.handoverPendingAmt.toFixed(0)}</strong> •
+                      Settled: <strong class="text-emerald-700">₹${r.verifiedSettledAmt.toFixed(0)}</strong>
+                    </div>
+                  </div>
+                  <div class="text-right shrink-0">
+                    <div class="font-mono font-extrabold ${r.activeReceivable > 0 ? 'text-rose-700' : 'text-emerald-700'}">₹${r.activeReceivable.toFixed(2)}</div>
+                    <div class="text-[9px] text-stone-400">Baki Due</div>
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          `;
+        }
+      }
+
       return `
-        <div class="flex items-center justify-between px-3 py-2 rounded-xl bg-stone-50 border border-stone-200/80 text-xs">
-          <div class="min-w-0">
-            <div class="font-bold text-stone-800 truncate">${API.escapeHTML(l.name)}</div>
-            <div class="text-[10px] text-stone-500">${API.escapeHTML(l.accountType)}</div>
+        <div class="px-3 py-2 rounded-xl ${String(l.id) === 'LDG-8' ? 'bg-amber-50/60 border-amber-200' : 'bg-stone-50 border-stone-200/80'} border text-xs">
+          <div class="flex items-center justify-between gap-2">
+            <div class="min-w-0">
+              <div class="font-bold text-stone-800 truncate">${API.escapeHTML(l.name)}</div>
+              <div class="text-[10px] text-stone-500">${API.escapeHTML(l.accountType)} • ${API.escapeHTML(l.id)}</div>
+            </div>
+            <span class="font-mono font-extrabold text-stone-900 shrink-0">₹${bal.toFixed(2)}</span>
           </div>
-          <span class="font-mono font-extrabold text-stone-900 shrink-0">₹${bal.toFixed(2)}</span>
+          ${subHtml}
         </div>
       `;
     }).join('');
@@ -887,13 +1021,16 @@
         const label = a.isDefault ? `Cash (${a.name})` : `${a.name} (${a.subType})`;
         return `<option value="cba:${API.escapeHTML(String(a.id))}">${icon} ${API.escapeHTML(label)}</option>`;
       }).join('');
+      const riderSubs = computeRiderCodSubLedgers();
+      const riderOpts = riderSubs.map(r => `<option value="ridercod:${API.escapeHTML(r.name)}">🛵 LDG-8 Rider: ${API.escapeHTML(r.name)} (COD Receivable)</option>`).join('');
       const modeOpts = MULTI_LEDGER_MODES.map(m => `<option value="mode:${API.escapeHTML(m)}">${API.escapeHTML(m)} (Mode)</option>`).join('');
       sel.innerHTML =
         `<option value="all">All Ledgers &amp; Modes</option>` +
         cbOpts +
         modeOpts +
+        riderOpts +
         ledgers.map(l => `<option value="${API.escapeHTML(String(l.id))}">${API.escapeHTML(l.name)} (${API.escapeHTML(l.accountType)})</option>`).join('');
-      const validVals = ['all', ...cbAccounts.map(a => 'cba:' + a.id), ...MULTI_LEDGER_MODES.map(m => 'mode:' + m), ...ledgers.map(l => String(l.id))];
+      const validVals = ['all', ...cbAccounts.map(a => 'cba:' + a.id), ...MULTI_LEDGER_MODES.map(m => 'mode:' + m), ...riderSubs.map(r => 'ridercod:' + r.name), ...ledgers.map(l => String(l.id))];
       if (prev && validVals.includes(prev)) sel.value = prev;
     }
     const fromEl = document.getElementById('mlr-from-date');
@@ -907,6 +1044,20 @@
 
   function entryMatchesMultiLedgerFilter(e, ldgId, st) {
     if (ldgId === 'all') return true;
+    if (String(ldgId).startsWith('ridercod:')) {
+      const targetRiderLow = String(ldgId).slice(9).trim().toLowerCase();
+      if (String(e.ledgerId || '') !== 'LDG-8') return false;
+      const narLow = String(e.narration || '').trim().toLowerCase();
+      if (narLow.includes(`rider: ${targetRiderLow}`) || narLow.includes(`from ${targetRiderLow}`)) return true;
+      const vch = String(e.voucherNo || '').trim();
+      if (vch.startsWith('SALE-#') || vch.startsWith('REV-#')) {
+        const tokNum = Number(vch.replace(/^SALE-#|^REV-#/, '').trim());
+        const linkedOrd = (st.orders || []).find(o => Number(o.token) === tokNum);
+        const ordRiderLow = (String(linkedOrd?.deliveryBoyName || '').trim() || 'unassigned').toLowerCase();
+        return ordRiderLow === targetRiderLow;
+      }
+      return false;
+    }
     if (String(ldgId).startsWith('cba:')) {
       const cbaId = String(ldgId).slice(4);
       const acc = getCashBankAccountsList().find(a => String(a.id) === cbaId);
