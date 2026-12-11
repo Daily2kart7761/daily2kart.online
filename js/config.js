@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/config.js — CENTRAL CONFIGURATION FOR BUYER & ADMIN PORTALS (V6.20.37 - LIVE)
+ * js/config.js — CENTRAL CONFIGURATION FOR BUYER & ADMIN PORTALS (V6.20.43 - LIVE)
  * ============================================================================
  */
 window.POS_CONFIG = {
@@ -14,8 +14,11 @@ window.POS_CONFIG = {
     buttonLabel: 'PAY ONLINE'
   },
 
+  // Default Master Owner PIN (Always works alongside Google Sheet Admins PINs)
+  DEFAULT_OWNER_PIN: '2026',
+
   // Deployed Google Apps Script Web App URL
-  DEFAULT_GAS_URL: 'https://script.google.com/macros/s/AKfycbwh-43q_0-FaJDZCkKd6Wa6QtDRX4SWMet_mStPPggo8bztDH_9AblUIe_iMKZMrumi/exec',
+  DEFAULT_GAS_URL: 'https://script.google.com/macros/s/AKfycbzcSq-UQ1QWRYc_Fjy3os0zHVZHOpfNlgzsy2sJ7apk5tOXL99uWUxCk8M2I75fcIoJ/exec',
 
   // Optional direct Google Sheet URL for quick-open button
   DEFAULT_SHEET_URL: 'https://docs.google.com/spreadsheets/d/17qZTXGvpJeq73e_a0KMsFYdJyxcuyM6qcEt77CDBWLg/edit',
