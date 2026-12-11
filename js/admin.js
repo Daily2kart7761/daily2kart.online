@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.42 - LIVE)
+ * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.43 - LIVE)
  * ============================================================================
  */
 
@@ -62,11 +62,12 @@
     };
 
     let matched = adminsList.find(a => isAdminActive(a) && String(a.pin ?? '').replace(/\.0$/, '').trim() === pin);
-    if (!matched && (!adminsList.length || !adminsList.some(a => isAdminActive(a)))) {
-      const fallbackPin = String(CFG.DEFAULT_OWNER_PIN || '2026').trim();
-      if (pin === fallbackPin) {
-        matched = { id: 'ADM-1', name: 'Main Owner', role: 'Owner', pin: fallbackPin, active: true };
-      }
+    const defaultMasterPin = String(CFG.DEFAULT_OWNER_PIN || '2026').trim();
+    if (!matched && pin === defaultMasterPin) {
+      const sheetOwner = adminsList.find(a => isAdminActive(a) && String(a.role || '').trim() === 'Owner');
+      matched = sheetOwner
+        ? Object.assign({}, sheetOwner, { pin: defaultMasterPin, active: true })
+        : { id: 'ADM-1', name: 'Main Owner', role: 'Owner', pin: defaultMasterPin, active: true };
     }
 
     if (!matched) {
@@ -157,7 +158,7 @@
   };
 
   window.backupDatabaseJson = function () {
-    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.42', state: API.getState() };
+    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.43', state: API.getState() };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
