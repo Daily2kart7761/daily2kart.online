@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.36 - LIVE)
+ * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.37 - LIVE)
  * ============================================================================
  */
 
@@ -126,7 +126,7 @@
   };
 
   window.backupDatabaseJson = function () {
-    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.36', state: API.getState() };
+    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.37', state: API.getState() };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -361,11 +361,18 @@
   }
 
   function entryMatchesCashBankAccount(e, acc, allOrders) {
+    const accId = String(acc.id || '').trim();
     const accNameLow = String(acc.name || '').trim().toLowerCase();
-    const isDefaultCash = String(acc.id) === 'CBA-CASH-DEFAULT';
+    const accSubLow = String(acc.subType || '').trim().toLowerCase();
+    const isDefaultCash = accId === 'CBA-CASH-DEFAULT' || accSubLow === 'cash';
+    const eSubId = String(e.subAccountId || '').trim();
     const eLdgNameLow = String(e.ledgerName || '').trim().toLowerCase();
     const eModeLow = String(e.paymentMode || '').trim().toLowerCase();
     const vch = String(e.voucherNo || '').trim();
+
+    if (eSubId && accId && eSubId === accId) {
+      return true;
+    }
 
     if (isDefaultCash) {
       if (vch.startsWith('SALE-#')) {
@@ -378,7 +385,29 @@
       return eModeLow === 'cash' || eModeLow === 'cash in hand' || eLdgNameLow === 'cash in hand';
     }
 
-    return eModeLow === accNameLow || eLdgNameLow === accNameLow || eLdgNameLow === `${accNameLow} (${String(acc.subType || '').toLowerCase()})`;
+    if (eModeLow === accNameLow || eLdgNameLow === accNameLow || eLdgNameLow === `${accNameLow} (${accSubLow})`) {
+      return true;
+    }
+
+    // Legacy generic paymentMode mapping ('upi', 'card', 'bank transfer') to the primary CASH_BANK sub-account of that type
+    const allCb = getCashBankAccountsList();
+    if ((accSubLow.includes('upi') || accSubLow.includes('wallet')) && eModeLow === 'upi') {
+      const firstUpi = allCb.find(a => {
+        const t = String(a.subType || '').trim().toLowerCase();
+        return t.includes('upi') || t.includes('wallet');
+      });
+      if (firstUpi && String(firstUpi.id) === accId) return true;
+    }
+    if (accSubLow === 'card' && eModeLow === 'card') {
+      const firstCard = allCb.find(a => String(a.subType || '').trim().toLowerCase() === 'card');
+      if (firstCard && String(firstCard.id) === accId) return true;
+    }
+    if (accSubLow === 'bank' && (eModeLow === 'bank' || eModeLow === 'bank transfer')) {
+      const firstBank = allCb.find(a => String(a.subType || '').trim().toLowerCase() === 'bank');
+      if (firstBank && String(firstBank.id) === accId) return true;
+    }
+
+    return false;
   }
 
   function computeCashBankAccountClosing(acc) {
@@ -810,11 +839,12 @@
           date: todayStr,
           voucherNo: 'COD-' + Date.now().toString().slice(-5),
           ledgerId: 'LDG-5',
+          subAccountId: 'CBA-CASH-DEFAULT',
           ledgerName: 'Cash & Bank Balance',
           accountType: 'Asset',
           entrySide: 'Cr',
           amount: Number(totalAmt.toFixed(2)),
-          paymentMode: 'Cash',
+          paymentMode: 'Cash in Hand',
           narration: expectedNarration,
           createdBy: admin ? admin.name : 'Owner'
         }
@@ -827,7 +857,7 @@
     showToast(`💵 ₹${totalAmt.toFixed(2)} COD Cash verified & added to Admin Cash!`, 'success');
   };
 
-  const MULTI_LEDGER_MODES = ['Cash', 'Bank Transfer', 'UPI', 'Card', 'COD Receivable'];
+  const MULTI_LEDGER_MODES = ['COD Receivable'];
 
   window.openMultiLedgerReportModal = function () {
     const st = API.getState();
@@ -836,7 +866,11 @@
     if (sel) {
       const prev = sel.value || 'all';
       const cbAccounts = getCashBankAccountsList();
-      const cbOpts = cbAccounts.map(a => `<option value="cba:${API.escapeHTML(String(a.id))}">🏦 ${API.escapeHTML(a.name)} (${API.escapeHTML(a.subType)})</option>`).join('');
+      const cbOpts = cbAccounts.map(a => {
+        const icon = a.subType === 'Cash' ? '💵' : (a.subType === 'Bank' ? '🏦' : (a.subType === 'Card' ? '💳' : '📱'));
+        const label = a.isDefault ? `Cash (${a.name})` : `${a.name} (${a.subType})`;
+        return `<option value="cba:${API.escapeHTML(String(a.id))}">${icon} ${API.escapeHTML(label)}</option>`;
+      }).join('');
       const modeOpts = MULTI_LEDGER_MODES.map(m => `<option value="mode:${API.escapeHTML(m)}">${API.escapeHTML(m)} (Mode)</option>`).join('');
       sel.innerHTML =
         `<option value="all">All Ledgers &amp; Modes</option>` +
@@ -1113,11 +1147,13 @@
         showToast('To Account and From Account cannot be the same', 'error');
         return;
       }
+      const fromAcc = cbAccounts.find(a => String(a.name).trim().toLowerCase() === String(paymentMode).trim().toLowerCase());
       await API.pushMutation('addAccountingEntry', {
         entry: {
           date,
           voucherNo: vchNo,
           ledgerId: 'LDG-5',
+          subAccountId: toAcc.id,
           ledgerName: toAcc.name,
           accountType: 'Asset',
           entrySide: 'Cr',
@@ -1132,6 +1168,7 @@
           date,
           voucherNo: vchNo,
           ledgerId: 'LDG-5',
+          subAccountId: fromAcc ? fromAcc.id : '',
           ledgerName: paymentMode,
           accountType: 'Asset',
           entrySide: 'Dr',
@@ -1150,11 +1187,13 @@
       const tagLabel = entryType === 'receipt_cr' ? `Received In ${paymentMode}` : `Paid From ${paymentMode}`;
       const fullNarration = [tagLabel, baseNarration].filter(Boolean).join(' • ');
 
+      const matchedSub = getCashBankAccountsList().find(a => String(a.name).trim().toLowerCase() === String(paymentMode).trim().toLowerCase());
       await API.pushMutation('addAccountingEntry', {
         entry: {
           date,
           voucherNo: vchNo,
           ledgerId: ledger.id,
+          subAccountId: matchedSub ? matchedSub.id : '',
           ledgerName: ledger.name,
           accountType: ledger.accountType,
           entrySide,

@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.36 - LIVE)
+ * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.37 - LIVE)
  * ============================================================================
  */
 
@@ -693,7 +693,43 @@
     if (st.accountingEntries.some(e => String(e.id) === autoId)) return;
 
     const isDeliveryCod = String(orderObj.mode || '').trim() === 'Delivery' && String(orderObj.paymentMethod || '').toUpperCase() === 'CASH';
-    const effectivePayMode = isDeliveryCod ? 'COD Receivable' : (orderObj.paymentMethod || 'UPI');
+    let resolvedSubId = '';
+    let effectivePayMode = isDeliveryCod ? 'COD Receivable' : (orderObj.paymentMethod || 'UPI');
+    if (!isDeliveryCod) {
+      let cbList = [];
+      try {
+        const rawCb = st.settings && st.settings.cash_bank_accounts;
+        const parsedCb = typeof rawCb === 'string' ? JSON.parse(rawCb) : rawCb;
+        if (Array.isArray(parsedCb)) cbList = parsedCb;
+      } catch (_) {}
+      const rawModeLow = String(orderObj.paymentMethod || 'UPI').trim().toLowerCase();
+      if (rawModeLow === 'cash' || rawModeLow === 'cash in hand') {
+        const defCash = cbList.find(a => String(a.id || '').trim() === 'CBA-CASH-DEFAULT' || String(a.subType || a.accountType || '').trim().toLowerCase() === 'cash');
+        resolvedSubId = defCash ? String(defCash.id || 'CBA-CASH-DEFAULT').trim() : 'CBA-CASH-DEFAULT';
+        effectivePayMode = defCash ? String(defCash.name || defCash.accountName || 'Cash in Hand').trim() : 'Cash in Hand';
+      } else if (rawModeLow === 'upi') {
+        const upiAcc = cbList.find(a => {
+          const t = String(a.subType || a.accountType || '').trim().toLowerCase();
+          return t.includes('upi') || t.includes('wallet');
+        });
+        if (upiAcc) {
+          resolvedSubId = String(upiAcc.id || '').trim();
+          effectivePayMode = String(upiAcc.name || upiAcc.accountName || 'UPI').trim();
+        }
+      } else if (rawModeLow === 'card') {
+        const cardAcc = cbList.find(a => String(a.subType || a.accountType || '').trim().toLowerCase() === 'card');
+        if (cardAcc) {
+          resolvedSubId = String(cardAcc.id || '').trim();
+          effectivePayMode = String(cardAcc.name || cardAcc.accountName || 'Card').trim();
+        }
+      } else if (rawModeLow === 'bank' || rawModeLow === 'bank transfer') {
+        const bankAcc = cbList.find(a => String(a.subType || a.accountType || '').trim().toLowerCase() === 'bank');
+        if (bankAcc) {
+          resolvedSubId = String(bankAcc.id || '').trim();
+          effectivePayMode = String(bankAcc.name || bankAcc.accountName || 'Bank Transfer').trim();
+        }
+      }
+    }
     const sourceLabel = String(orderObj.source || 'Online').trim();
     const narrationText = isDeliveryCod
       ? `Auto-posted COD Credit Sale Order #${orderObj.token} (${orderObj.buyerName || 'Guest'}) [Baki / Receivable]`
@@ -711,7 +747,8 @@
       paymentMode: effectivePayMode,
       narration: narrationText,
       createdBy: orderObj.processedBy || 'Auto-POS',
-      updatedAt: now
+      updatedAt: now,
+      subAccountId: resolvedSubId
     });
     localStorage.setItem(K.ACCOUNTING_ENTRIES, JSON.stringify(st.accountingEntries));
   }
