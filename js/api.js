@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.40 - LIVE)
+ * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.38 - LIVE)
  * ============================================================================
  */
 
@@ -408,21 +408,14 @@
       localStorage.setItem(K.ORDERS, JSON.stringify(expireStaleAwaitingOrdersLocal(partial.orders)));
     }
     if (Array.isArray(partial.admins) && partial.admins.length > 0) {
-      const normAdmins = partial.admins.map((a, idx) => {
-        const rawPin = a.pin !== undefined && a.pin !== null ? a.pin : (a.PIN !== undefined && a.PIN !== null ? a.PIN : '');
-        const cleanPin = String(rawPin).replace(/\.0$/, '').trim();
-        const actRaw = a.active !== undefined ? a.active : a.Active;
-        const isAct = actRaw === true || actRaw === 1 || ['true', '1', 'yes', 'active'].includes(String(actRaw ?? '').trim().toLowerCase());
-        return {
-          id: String(a.id || a.id_admin || ('ADM-' + (idx + 1))).trim(),
-          name: String(a.name || a.Name || 'Admin').trim(),
-          role: String(a.role || a.Role || 'Owner').trim(),
-          pin: cleanPin,
-          active: isAct,
-          updatedAt: a.updatedAt || a.date || new Date().toISOString()
-        };
-      });
-      localStorage.setItem(K.ADMINS, JSON.stringify(normAdmins));
+      localStorage.setItem(K.ADMINS, JSON.stringify(partial.admins.map((a, idx) => ({
+        id: String(a.id || a.id_admin || ('ADM-' + (idx + 1))).trim(),
+        name: String(a.name || a.Name || 'Admin').trim(),
+        role: String(a.role || a.Role || 'Owner').trim(),
+        pin: String(a.pin || a.PIN || '').trim(),
+        active: a.active === true || String(a.active).toLowerCase() === 'true',
+        updatedAt: a.updatedAt || a.date || new Date().toISOString()
+      }))));
     }
     if (Array.isArray(partial.ledgers)) {
       localStorage.setItem(K.LEDGERS, JSON.stringify(partial.ledgers.map(l => ({
@@ -674,8 +667,6 @@
     const amt = saleVch ? Number(saleVch.amount || 0) : Number(orderObj.totalAmount || 0);
 
     if (saleVch && !alreadyRev && amt > 0) {
-      const isDeliveryCod = String(orderObj.mode || '').trim() === 'Delivery' && String(orderObj.paymentMethod || '').toUpperCase() === 'CASH';
-      const riderTag = String(orderObj.deliveryBoyName || '').trim() || 'Unassigned';
       st.accountingEntries.unshift({
         id: revId,
         date: now.slice(0, 10),
@@ -685,30 +676,11 @@
         accountType: 'Income',
         entrySide: 'Dr',
         amount: amt,
-        paymentMode: isDeliveryCod ? 'COD Receivable' : (orderObj.paymentMethod || 'Cash'),
+        paymentMode: orderObj.paymentMethod || 'Cash',
         narration: `Auto-reversal for ${status} Order #${orderObj.token} (${orderObj.buyerName || 'Guest'})`,
         createdBy: orderObj.processedBy || 'Auto-POS',
         updatedAt: now
       });
-      if (isDeliveryCod) {
-        const codRevId = 'VCH-CODREV-' + String(orderObj.id).trim();
-        if (!st.accountingEntries.some(e => String(e.id).trim() === codRevId)) {
-          st.accountingEntries.unshift({
-            id: codRevId,
-            date: now.slice(0, 10),
-            voucherNo: 'REV-#' + (orderObj.token || ''),
-            ledgerId: 'LDG-8',
-            ledgerName: 'Sundry Debtors (COD Receivable)',
-            accountType: 'Asset',
-            entrySide: 'Cr',
-            amount: amt,
-            paymentMode: 'COD Receivable',
-            narration: `COD Receivable Reversal (${status}) Order #${orderObj.token} • Rider: ${riderTag}`,
-            createdBy: orderObj.processedBy || 'Auto-POS',
-            updatedAt: now
-          });
-        }
-      }
       localStorage.setItem(K.ACCOUNTING_ENTRIES, JSON.stringify(st.accountingEntries));
     }
   }
@@ -781,7 +753,6 @@
     if (isDeliveryCod) {
       const recId = 'VCH-CODREC-' + String(orderObj.id).trim();
       st.accountingEntries = st.accountingEntries.filter(e => String(e.id) !== recId);
-      const riderTag = String(orderObj.deliveryBoyName || '').trim() || 'Unassigned';
       st.accountingEntries.unshift({
         id: recId,
         date: orderObj.date || getLocalISODate(0),
@@ -792,7 +763,7 @@
         entrySide: 'Dr',
         amount: amt,
         paymentMode: 'COD Receivable',
-        narration: `COD Receivable (Baki) Order #${orderObj.token} • Rider: ${riderTag} (${orderObj.buyerName || 'Guest'})`,
+        narration: `COD Receivable (Baki) Order #${orderObj.token} (${orderObj.buyerName || 'Guest'})`,
         createdBy: orderObj.processedBy || 'Auto-POS',
         updatedAt: now,
         subAccountId: ''
