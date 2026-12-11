@@ -24,7 +24,7 @@
         <div class="w-14 h-14 rounded-2xl bg-gradient-to-br from-amber-400 to-orange-600 text-white flex items-center justify-center text-2xl mx-auto shadow-lg">🔐</div>
         <h1 class="text-xl font-extrabold text-stone-900">Admin ERP Portal</h1>
         <p class="text-xs text-stone-500">Enter 4-digit Admin Passcode to unlock</p>
-        <p class="text-[10px] font-mono text-amber-700 font-bold">Build: V6.20.26 • DAILY2KART ERP</p>
+        <p class="text-[10px] font-mono text-amber-700 font-bold">Build: V6.20.27 • DAILY2KART ERP</p>
       </div>
 
       <div class="space-y-2">
@@ -66,7 +66,7 @@
           <div class="flex items-center gap-2">
             <span id="admin-header-title" class="font-extrabold text-sm sm:text-base tracking-tight truncate">DAILY2KART ERP</span>
             <span id="active-admin-badge" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">Owner</span>
-            <span id="admin-version-badge" class="px-2 py-0.5 rounded-full text-[10px] font-mono font-extrabold bg-amber-400/20 text-amber-200 border border-amber-300/30">V6.20.26</span>
+            <span id="admin-version-badge" class="px-2 py-0.5 rounded-full text-[10px] font-mono font-extrabold bg-amber-400/20 text-amber-200 border border-amber-300/30">V6.20.27</span>
           </div>
           <div class="text-[11px] text-amber-200/80">3s Real-Time Cloud Sync Active</div>
         </div>
@@ -930,6 +930,12 @@
           <p class="text-xs text-stone-500">Expenses (Dr.), Income (Cr.), Assets &amp; Liabilities with Ledger Head Creation &amp; Custom Date PDF</p>
         </div>
         <div class="flex flex-wrap gap-2">
+          <button type="button" onclick="openCashCollectionVerifyModal()" class="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-stone-950 text-xs font-extrabold shadow-sm">
+            💵 Cash Collection
+          </button>
+          <button type="button" onclick="openMultiLedgerReportModal()" class="px-3.5 py-2 rounded-xl bg-sky-700 hover:bg-sky-800 text-white text-xs font-extrabold shadow-sm">
+            📊 Multi-Ledger Report
+          </button>
           <button type="button" onclick="openLedgerHeadModal()" class="px-3.5 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold shadow-sm">
             + Create Ledger Head
           </button>
@@ -1494,6 +1500,69 @@
       <div class="flex gap-2 no-print">
         <button onclick="window.print()" class="flex-1 py-2.5 px-3 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold">🖨️ Print / Save as PDF</button>
         <button onclick="closeModal('modal-receipt')" class="py-2.5 px-4 rounded-xl border border-stone-300 text-xs font-bold">Close</button>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- MODAL: CASH COLLECTION FROM DELIVERY BOYS (7. ACCOUNTS) -->
+  <div id="modal-cash-collection" class="fixed inset-0 z-50 hidden bg-stone-950/70 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+    <div class="bg-white rounded-3xl max-w-2xl w-full p-6 shadow-2xl border border-amber-200 space-y-4 my-auto">
+      <div class="flex items-center justify-between pb-3 border-b border-stone-100">
+        <div>
+          <h3 class="text-base sm:text-lg font-extrabold text-stone-900">💵 Cash Collection (Delivery Boy COD Verification)</h3>
+          <p class="text-xs text-stone-500">Verify rider COD collection &amp; undelivered orders — verified cash adds to Admin Cash</p>
+        </div>
+        <button type="button" onclick="closeModal('modal-cash-collection')" class="w-8 h-8 rounded-full hover:bg-stone-100 text-stone-500 font-bold">✕</button>
+      </div>
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <select id="cc-verify-rider-filter" onchange="renderCashCollectionVerifyModal()" class="px-3 py-2 rounded-xl border border-sky-300 bg-sky-50 text-xs font-bold">
+          <option value="all">All Delivery Boys</option>
+        </select>
+        <div id="cc-verify-summary-badges" class="flex flex-wrap gap-2 text-xs font-mono"></div>
+      </div>
+      <div id="cc-verify-orders-list" class="max-h-72 overflow-y-auto space-y-2 border border-stone-200 rounded-2xl p-3 bg-stone-50 text-xs"></div>
+      <div class="flex flex-wrap justify-end gap-2 pt-2 border-t border-stone-100">
+        <button type="button" onclick="closeModal('modal-cash-collection')" class="px-4 py-2.5 rounded-xl border border-stone-300 text-xs font-bold">Close</button>
+        <button type="button" onclick="confirmAndPostRiderCashCollection()" class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-sm">
+          ✅ Verify &amp; Add to Admin Cash
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: MULTI-LEDGER REPORT (LEDGER NAME + FROM/TO DATE + DOWNLOAD PDF + DOWNLOAD EXCEL) -->
+  <div id="modal-multi-ledger-report" class="fixed inset-0 z-50 hidden bg-stone-950/70 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+    <div class="bg-white rounded-3xl max-w-4xl w-full p-6 shadow-2xl border border-sky-200 space-y-4 my-auto">
+      <div class="flex items-center justify-between pb-3 border-b border-stone-100">
+        <div>
+          <h3 class="text-base sm:text-lg font-extrabold text-stone-900">📊 Multi-Ledger Statement Report</h3>
+          <p class="text-xs text-stone-500">Filter by Ledger Name, From Date &amp; To Date • Export as PDF or Excel</p>
+        </div>
+        <button type="button" onclick="closeModal('modal-multi-ledger-report')" class="w-8 h-8 rounded-full hover:bg-stone-100 text-stone-500 font-bold">✕</button>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 no-print">
+        <div>
+          <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">Ledger Name</label>
+          <select id="mlr-ledger-select" onchange="renderMultiLedgerReportView()" class="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white text-xs font-bold"></select>
+        </div>
+        <div>
+          <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">From Date</label>
+          <input id="mlr-from-date" type="date" onchange="renderMultiLedgerReportView()" class="w-full px-3 py-2 rounded-xl border border-stone-300 font-mono text-xs" />
+        </div>
+        <div>
+          <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">To Date</label>
+          <input id="mlr-to-date" type="date" onchange="renderMultiLedgerReportView()" class="w-full px-3 py-2 rounded-xl border border-stone-300 font-mono text-xs" />
+        </div>
+      </div>
+
+      <div id="mlr-printable-body" class="space-y-3 text-xs text-stone-900"></div>
+
+      <div class="flex flex-wrap justify-end gap-2 no-print pt-2 border-t border-stone-100">
+        <button type="button" onclick="downloadMultiLedgerExcel()" class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold">📊 Download Excel</button>
+        <button type="button" onclick="downloadMultiLedgerPdf()" class="px-4 py-2.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-extrabold">⬇️ Download PDF</button>
+        <button type="button" onclick="closeModal('modal-multi-ledger-report')" class="px-4 py-2.5 rounded-xl border border-stone-300 text-xs font-bold">Close</button>
       </div>
     </div>
   </div>

@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.26 - LIVE)
+ * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.27 - LIVE)
  * ============================================================================
  */
 
@@ -126,7 +126,7 @@
   };
 
   window.backupDatabaseJson = function () {
-    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.26', state: API.getState() };
+    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.27', state: API.getState() };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -425,6 +425,262 @@
       return true;
     });
   }
+
+  function getUnverifiedRiderCodOrders(riderFilter = 'all') {
+    const st = API.getState();
+    return (st.orders || []).filter(o => {
+      if (String(o.mode || '').trim() !== 'Delivery') return false;
+      if (String(o.paymentMethod || '').toUpperCase() !== 'CASH') return false;
+      if (o.status === 'Cancelled' || o.status === 'Returned') return false;
+      const stg = String(o.deliveryStage || '').trim();
+      if (stg === 'Buyer Not Received' || stg === 'Cash Verified') return false;
+      const isDone = (o.status === 'Delivered' || o.status === 'Completed' || stg === 'Delivered' || stg === 'Handover Pending');
+      if (!isDone) return false;
+      if (riderFilter !== 'all') {
+        const rName = String(o.deliveryBoyName || '').trim() || 'Unassigned';
+        if (rName !== riderFilter) return false;
+      }
+      return true;
+    });
+  }
+
+  window.openCashCollectionVerifyModal = function () {
+    const st = API.getState();
+    const sel = document.getElementById('cc-verify-rider-filter');
+    if (sel) {
+      const prev = sel.value || 'all';
+      const delCodAll = (st.orders || []).filter(o => String(o.mode || '').trim() === 'Delivery' && String(o.paymentMethod || '').toUpperCase() === 'CASH');
+      const names = Array.from(new Set(delCodAll.map(o => String(o.deliveryBoyName || '').trim() || 'Unassigned')));
+      sel.innerHTML = `<option value="all">All Delivery Boys (${names.length})</option>` +
+        names.map(n => `<option value="${API.escapeHTML(n)}">${API.escapeHTML(n)}</option>`).join('');
+      if (names.includes(prev)) sel.value = prev;
+    }
+    renderCashCollectionVerifyModal();
+    openModal('modal-cash-collection');
+  };
+
+  window.renderCashCollectionVerifyModal = function () {
+    const st = API.getState();
+    const riderFilter = document.getElementById('cc-verify-rider-filter')?.value || 'all';
+    const payableOrders = getUnverifiedRiderCodOrders(riderFilter);
+    const undeliveredCod = (st.orders || []).filter(o => {
+      if (String(o.mode || '').trim() !== 'Delivery') return false;
+      if (String(o.paymentMethod || '').toUpperCase() !== 'CASH') return false;
+      if (riderFilter !== 'all' && (String(o.deliveryBoyName || '').trim() || 'Unassigned') !== riderFilter) return false;
+      return String(o.deliveryStage || '').trim() === 'Buyer Not Received' || o.status === 'Returned' || o.status === 'Cancelled';
+    });
+
+    const sumPayable = payableOrders.reduce((s, o) => s + Number(o.totalAmount || 0), 0);
+    const sumUndel = undeliveredCod.reduce((s, o) => s + Number(o.totalAmount || 0), 0);
+
+    const badgesEl = document.getElementById('cc-verify-summary-badges');
+    if (badgesEl) {
+      badgesEl.innerHTML = `
+        <span class="px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-900 font-bold">Cash to Receive: ₹${sumPayable.toFixed(2)} (${payableOrders.length})</span>
+        <span class="px-2.5 py-1 rounded-lg bg-rose-100 text-rose-800 font-bold">Not Received: ₹${sumUndel.toFixed(2)} (${undeliveredCod.length})</span>
+      `;
+    }
+
+    const listEl = document.getElementById('cc-verify-orders-list');
+    if (!listEl) return;
+    if (!payableOrders.length && !undeliveredCod.length) {
+      listEl.innerHTML = `<div class="text-center text-stone-400 py-6">No pending COD orders to verify for this filter.</div>`;
+      return;
+    }
+
+    listEl.innerHTML =
+      payableOrders.map(o => `
+        <div class="p-2.5 rounded-xl bg-white border border-emerald-200 flex items-center justify-between gap-2">
+          <div>
+            <div class="font-extrabold text-stone-900">Token #${o.token} • ${API.escapeHTML(o.deliveryBoyName || 'Unassigned')} <span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-950 text-[10px]">${API.escapeHTML(o.deliveryStage || 'Delivered')}</span></div>
+            <div class="text-[11px] text-stone-600">${API.escapeHTML(o.buyerName || 'Guest')} • ${API.escapeHTML(o.routeName || o.address || '')}</div>
+          </div>
+          <div class="font-mono font-extrabold text-emerald-700 text-sm shrink-0">₹${Number(o.totalAmount || 0).toFixed(2)}</div>
+        </div>
+      `).join('') +
+      undeliveredCod.map(o => `
+        <div class="p-2.5 rounded-xl bg-rose-50/80 border border-rose-200 flex items-center justify-between gap-2">
+          <div>
+            <div class="font-extrabold text-rose-900">Token #${o.token} • ${API.escapeHTML(o.deliveryBoyName || 'Unassigned')} <span class="px-1.5 py-0.5 rounded bg-rose-200 text-rose-900 text-[10px]">${API.escapeHTML(o.deliveryStage || o.status)}</span></div>
+            <div class="text-[11px] text-rose-800">${API.escapeHTML(o.cancelReason || 'Not delivered — excluded from cash')}</div>
+          </div>
+          <div class="font-mono font-bold text-rose-700 line-through text-xs shrink-0">₹${Number(o.totalAmount || 0).toFixed(2)}</div>
+        </div>
+      `).join('');
+  };
+
+  window.confirmAndPostRiderCashCollection = async function () {
+    const riderFilter = document.getElementById('cc-verify-rider-filter')?.value || 'all';
+    const payableOrders = getUnverifiedRiderCodOrders(riderFilter);
+    const totalAmt = payableOrders.reduce((s, o) => s + Number(o.totalAmount || 0), 0);
+    if (!payableOrders.length || totalAmt <= 0) {
+      showToast('No unverified COD cash to receive', 'info');
+      return;
+    }
+
+    const admin = getActiveAdmin();
+    const tokenList = payableOrders.map(o => `#${o.token}`).join(', ');
+    const riderLabel = riderFilter === 'all' ? 'Delivery Boys' : riderFilter;
+
+    for (let i = 0; i < payableOrders.length; i++) {
+      await API.pushMutation('syncDeliveryDispatch', {
+        orderId: payableOrders[i].id,
+        deliveryStage: 'Cash Verified'
+      });
+    }
+
+    await API.pushMutation('addAccountingEntry', {
+      entry: {
+        date: API.getLocalISODate(0),
+        voucherNo: 'COD-' + Date.now().toString().slice(-5),
+        ledgerId: 'LDG-5',
+        ledgerName: 'Cash & Bank Balance',
+        accountType: 'Asset',
+        entrySide: 'Dr',
+        amount: Number(totalAmt.toFixed(2)),
+        paymentMode: 'Cash',
+        narration: `COD Cash Received from ${riderLabel} • Tokens: ${tokenList}`,
+        createdBy: admin ? admin.name : 'Owner'
+      }
+    });
+
+    closeModal('modal-cash-collection');
+    if (currentModule === 'accounting') renderAccountingModule();
+    if (currentModule === 'cashclosing') renderCashClosingModule();
+    showToast(`💵 ₹${totalAmt.toFixed(2)} COD Cash verified & added to Admin Cash!`, 'success');
+  };
+
+  window.openMultiLedgerReportModal = function () {
+    const st = API.getState();
+    const ledgers = st.ledgers || [];
+    const sel = document.getElementById('mlr-ledger-select');
+    if (sel) {
+      const prev = sel.value || 'all';
+      sel.innerHTML = `<option value="all">All Ledgers</option>` +
+        ledgers.map(l => `<option value="${API.escapeHTML(String(l.id))}">${API.escapeHTML(l.name)} (${API.escapeHTML(l.accountType)})</option>`).join('');
+      if (prev && (prev === 'all' || ledgers.some(l => String(l.id) === prev))) sel.value = prev;
+    }
+    const fromEl = document.getElementById('mlr-from-date');
+    const toEl = document.getElementById('mlr-to-date');
+    if (fromEl && !fromEl.value) fromEl.value = API.getLocalISODate(-30);
+    if (toEl && !toEl.value) toEl.value = API.getLocalISODate(0);
+
+    renderMultiLedgerReportView();
+    openModal('modal-multi-ledger-report');
+  };
+
+  function getMultiLedgerFilteredRows() {
+    const st = API.getState();
+    const ldgId = document.getElementById('mlr-ledger-select')?.value || 'all';
+    const fromD = document.getElementById('mlr-from-date')?.value || '';
+    const toD = document.getElementById('mlr-to-date')?.value || '';
+    const entries = Array.isArray(st.accountingEntries) ? [...st.accountingEntries] : [];
+
+    return entries
+      .filter(e => {
+        if (ldgId !== 'all' && String(e.ledgerId) !== String(ldgId)) return false;
+        if (fromD && String(e.date || '') < fromD) return false;
+        if (toD && String(e.date || '') > toD) return false;
+        return true;
+      })
+      .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+  }
+
+  window.renderMultiLedgerReportView = function () {
+    const bodyEl = document.getElementById('mlr-printable-body');
+    if (!bodyEl) return;
+    const sel = document.getElementById('mlr-ledger-select');
+    const ledgerName = sel && sel.options[sel.selectedIndex] ? sel.options[sel.selectedIndex].text : 'All Ledgers';
+    const fromD = document.getElementById('mlr-from-date')?.value || 'Start';
+    const toD = document.getElementById('mlr-to-date')?.value || 'Today';
+    const rows = getMultiLedgerFilteredRows();
+
+    let drSum = 0;
+    let crSum = 0;
+    let runBal = 0;
+
+    const tableRows = rows.map(r => {
+      const amt = Number(r.amount || 0);
+      const isDr = r.entrySide === 'Dr';
+      if (isDr) {
+        drSum += amt;
+        runBal += amt;
+      } else {
+        crSum += amt;
+        runBal -= amt;
+      }
+      return `
+        <tr>
+          <td class="border border-stone-300 py-1.5 px-2 font-mono whitespace-nowrap">${API.escapeHTML(r.date || '')}</td>
+          <td class="border border-stone-300 py-1.5 px-2 font-mono">${API.escapeHTML(r.voucherNo || '')}</td>
+          <td class="border border-stone-300 py-1.5 px-2 font-bold">${API.escapeHTML(r.ledgerName || '')}</td>
+          <td class="border border-stone-300 py-1.5 px-2 text-stone-600">${API.escapeHTML(r.narration || r.paymentMode || '')}</td>
+          <td class="border border-stone-300 py-1.5 px-2 text-right font-mono text-rose-700">${isDr ? amt.toFixed(2) : '0.00'}</td>
+          <td class="border border-stone-300 py-1.5 px-2 text-right font-mono text-emerald-700">${!isDr ? amt.toFixed(2) : '0.00'}</td>
+          <td class="border border-stone-300 py-1.5 px-2 text-right font-mono font-bold">₹${runBal.toFixed(2)}</td>
+        </tr>
+      `;
+    }).join('');
+
+    bodyEl.innerHTML = `
+      <div class="p-3 rounded-xl bg-stone-50 border border-stone-200 flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <div class="font-extrabold text-sm text-stone-900">${API.escapeHTML(ledgerName)}</div>
+          <div class="text-[11px] text-stone-500">Period: <strong>${API.escapeHTML(fromD)}</strong> to <strong>${API.escapeHTML(toD)}</strong> • Entries: <strong>${rows.length}</strong></div>
+        </div>
+        <div class="flex gap-3 font-mono text-xs font-extrabold">
+          <span class="text-rose-700">Total Dr: ₹${drSum.toFixed(2)}</span>
+          <span class="text-emerald-700">Total Cr: ₹${crSum.toFixed(2)}</span>
+        </div>
+      </div>
+      <div class="overflow-x-auto border border-stone-200 rounded-xl">
+        <table class="w-full text-left border-collapse text-xs">
+          <thead class="bg-stone-100 text-[10px] uppercase">
+            <tr>
+              <th class="border border-stone-300 py-2 px-2">Date</th>
+              <th class="border border-stone-300 py-2 px-2">Voucher</th>
+              <th class="border border-stone-300 py-2 px-2">Ledger Name</th>
+              <th class="border border-stone-300 py-2 px-2">Narration</th>
+              <th class="border border-stone-300 py-2 px-2 text-right">Dr. (₹)</th>
+              <th class="border border-stone-300 py-2 px-2 text-right">Cr. (₹)</th>
+              <th class="border border-stone-300 py-2 px-2 text-right">Net Bal</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${tableRows || `<tr><td colspan="7" class="border border-stone-300 py-5 text-center text-stone-400">No ledger entries in selected range.</td></tr>`}
+          </tbody>
+        </table>
+      </div>
+    `;
+  };
+
+  window.downloadMultiLedgerPdf = function () {
+    renderMultiLedgerReportView();
+    const content = document.getElementById('mlr-printable-body')?.innerHTML || '';
+    const target = document.getElementById('ledger-report-printable');
+    if (target) {
+      target.innerHTML = content;
+      openModal('modal-ledger-pdf');
+      setTimeout(() => window.print(), 120);
+    }
+  };
+
+  window.downloadMultiLedgerExcel = function () {
+    const rows = getMultiLedgerFilteredRows();
+    if (!rows.length) { showToast('No entries to export to Excel', 'error'); return; }
+    const headers = ['Date', 'VoucherNo', 'LedgerName', 'AccountType', 'Side', 'Amount', 'PaymentMode', 'Narration'];
+    const esc = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const csvLines = [headers.join(',')].concat(rows.map(r => [
+      r.date || '', r.voucherNo || '', r.ledgerName || '', r.accountType || '',
+      r.entrySide || '', Number(r.amount || 0).toFixed(2), r.paymentMode || '', r.narration || ''
+    ].map(esc).join(',')));
+    const blob = new Blob([csvLines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `daily2kart_multi_ledger_${API.getLocalISODate(0)}.csv`;
+    a.click();
+    showToast('📊 Multi-Ledger Excel (CSV) downloaded!', 'success');
+  };
 
   window.openLedgerHeadModal = function () {
     document.getElementById('ldg-new-name').value = '';
@@ -2681,9 +2937,28 @@
 
     const { cashSales, cashExpenses } = getDayCashMetrics(date);
     const admin = getActiveAdmin();
+    const expectedCash = Number((openingCash + cashSales - cashExpenses).toFixed(2));
+    const diffAmt = Number((actualCash - expectedCash).toFixed(2));
     await API.pushMutation('saveDailyCashClosing', {
       closing: { date, shift, openingCash, cashSales, cashExpenses, actualCash, notes, closedBy: admin ? admin.name : 'Owner' }
     });
+    if (Math.abs(diffAmt) > 0) {
+      const isShort = diffAmt < 0;
+      await API.pushMutation('addAccountingEntry', {
+        entry: {
+          date,
+          voucherNo: 'CLS-' + Date.now().toString().slice(-5),
+          ledgerId: isShort ? 'LDG-2' : 'LDG-4',
+          ledgerName: isShort ? 'Shop Rent & Electricity' : 'Counter & B2B Sales Income',
+          accountType: isShort ? 'Expense' : 'Income',
+          entrySide: isShort ? 'Dr' : 'Cr',
+          amount: Math.abs(diffAmt),
+          paymentMode: 'Cash',
+          narration: `Cash Closing ${isShort ? 'Short' : 'Excess'} (${shift}) on ${date}${notes ? ' — ' + notes : ''}`,
+          createdBy: admin ? admin.name : 'Owner'
+        }
+      });
+    }
     document.getElementById('cls-actual').value = '';
     document.getElementById('cls-notes').value = '';
     renderCashClosingModule();

@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * modules/delivery/delivery.js — DEDICATED DELIVERY BOY PORTAL (/delivery) (V6.20.26)
+ * modules/delivery/delivery.js — DEDICATED DELIVERY BOY PORTAL (/delivery) (V6.20.27)
  * Displays:
  * - Delivery Boy-wise & routeName (Orders AI) wise orders
  * - Customer Address (Orders W) & clickable gpsLink (Orders AG)
@@ -82,9 +82,11 @@
   };
 
   window.setDeliveryDateFilter = function (mode) {
-    const dateEl = document.getElementById('del-portal-date-filter');
-    if (!dateEl) return;
-    dateEl.value = mode === 'today' ? API.getLocalISODate(0) : '';
+    const fromEl = document.getElementById('del-portal-from-date');
+    const toEl = document.getElementById('del-portal-to-date');
+    const val = mode === 'today' ? API.getLocalISODate(0) : '';
+    if (fromEl) fromEl.value = val;
+    if (toEl) toEl.value = val;
     renderDeliveryPortal();
   };
 
@@ -157,7 +159,10 @@
     const riderSelVal = document.getElementById('del-portal-rider-filter')?.value || 'all';
     const eligibleCod = allDel.filter(o => {
       if (String(o.paymentMethod || '').toUpperCase() !== 'CASH') return false;
-      const doneStage = o.status === 'Delivered' || o.status === 'Completed' || o.deliveryStage === 'Delivered';
+      const stg = String(o.deliveryStage || '').trim();
+      const doneStage = (o.status === 'Delivered' || o.status === 'Completed' || stg === 'Delivered')
+        && stg !== 'Handover Pending'
+        && stg !== 'Cash Verified';
       if (!doneStage) return false;
       if (activeRiderPhone && !supervisorMode) {
         const matchP = norm10(o.deliveryBoyPhone) === activeRiderPhone;
@@ -269,7 +274,9 @@
 
     const selRider = riderSel ? riderSel.value : 'all';
     const selRoute = routeSel ? routeSel.value : 'all';
-    const selDate = document.getElementById('del-portal-date-filter')?.value || '';
+    const selPay = document.getElementById('del-portal-pay-filter')?.value || 'all';
+    const fromDate = document.getElementById('del-portal-from-date')?.value || '';
+    const toDate = document.getElementById('del-portal-to-date')?.value || '';
     const selStage = document.getElementById('del-portal-stage-filter')?.value || 'all';
 
     const filtered = allDelOrders.filter(o => {
@@ -284,9 +291,15 @@
         if (rName !== selRider) return false;
       }
       if (selRoute !== 'all' && String(o.routeName || '').trim() !== selRoute) return false;
-      if (selDate && String(o.date || '').trim() !== selDate) return false;
-      if (selStage === 'Delivered' && o.status !== 'Delivered' && o.deliveryStage !== 'Delivered') return false;
-      if (selStage === 'active' && (o.status === 'Delivered' || o.deliveryStage === 'Delivered' || o.status === 'Cancelled' || o.status === 'Returned')) return false;
+      const isCodRow = String(o.paymentMethod || '').toUpperCase() === 'CASH';
+      if (selPay === 'COD' && !isCodRow) return false;
+      if (selPay === 'PREPAID' && isCodRow) return false;
+      const oDate = String(o.date || '').trim();
+      if (fromDate && oDate < fromDate) return false;
+      if (toDate && oDate > toDate) return false;
+      if (selStage === 'Delivered' && o.status !== 'Delivered' && o.deliveryStage !== 'Delivered' && o.deliveryStage !== 'Handover Pending' && o.deliveryStage !== 'Cash Verified') return false;
+      if (selStage === 'Buyer Not Received' && String(o.deliveryStage || '').trim() !== 'Buyer Not Received') return false;
+      if (selStage === 'active' && (o.status === 'Delivered' || o.deliveryStage === 'Delivered' || o.deliveryStage === 'Handover Pending' || o.deliveryStage === 'Cash Verified' || o.status === 'Cancelled' || o.status === 'Returned')) return false;
       return true;
     }).sort((a, b) => {
       const aDone = (a.status === 'Delivered' || a.status === 'Completed' || a.deliveryStage === 'Delivered') ? 1 : 0;
@@ -300,17 +313,30 @@
     const codOrders = validOrders.filter(o => String(o.paymentMethod || '').toUpperCase() === 'CASH');
     const onlineOrders = validOrders.filter(o => String(o.paymentMethod || '').toUpperCase() !== 'CASH');
 
-    const codCollected = codOrders
-      .filter(o => o.status === 'Delivered' || o.status === 'Completed' || o.deliveryStage === 'Delivered')
+    const codHandoverPending = codOrders
+      .filter(o => String(o.deliveryStage || '').trim() === 'Handover Pending')
       .reduce((s, o) => s + Number(o.totalAmount || 0), 0);
-    const codPending = codOrders
-      .filter(o => !(o.status === 'Delivered' || o.status === 'Completed' || o.deliveryStage === 'Delivered'))
+    const codVerified = codOrders
+      .filter(o => String(o.deliveryStage || '').trim() === 'Cash Verified')
       .reduce((s, o) => s + Number(o.totalAmount || 0), 0);
-    const totalCodFromBuyer = codCollected + codPending;
+    const codPayableNow = codOrders
+      .filter(o => {
+        const stg = String(o.deliveryStage || '').trim();
+        const isDone = (o.status === 'Delivered' || o.status === 'Completed' || stg === 'Delivered');
+        return isDone && stg !== 'Handover Pending' && stg !== 'Cash Verified';
+      })
+      .reduce((s, o) => s + Number(o.totalAmount || 0), 0);
+    const codPendingDelivery = codOrders
+      .filter(o => {
+        const stg = String(o.deliveryStage || '').trim();
+        const isDone = (o.status === 'Delivered' || o.status === 'Completed' || stg === 'Delivered' || stg === 'Handover Pending' || stg === 'Cash Verified');
+        return !isDone;
+      })
+      .reduce((s, o) => s + Number(o.totalAmount || 0), 0);
+    const codCollected = codPayableNow + codHandoverPending + codVerified;
+    const totalCodFromBuyer = codCollected + codPendingDelivery;
     const onlinePrepaidTotal = onlineOrders.reduce((s, o) => s + Number(o.totalAmount || 0), 0);
-
-    // Delivery Boy Payable Amount = COD Cash collected from buyers that rider must remit/deposit at counter
-    const deliveryBoyPayable = codCollected;
+    const deliveryBoyPayable = codPayableNow;
 
     const kpiEl = document.getElementById('del-portal-kpi-cards');
     if (kpiEl) {
@@ -319,7 +345,7 @@
           <div>
             <div class="text-[10px] font-extrabold uppercase text-amber-900">💵 COD Cash Collection (From Buyer)</div>
             <div class="text-2xl font-mono font-extrabold text-amber-950 mt-1">₹${totalCodFromBuyer.toFixed(2)}</div>
-            <div class="text-[11px] text-stone-600 mt-1">Collected: <strong>₹${codCollected.toFixed(0)}</strong> • Pending: <strong>₹${codPending.toFixed(0)}</strong></div>
+            <div class="text-[11px] text-stone-600 mt-1">Collected: <strong>₹${codCollected.toFixed(0)}</strong> • Un-delivered COD: <strong>₹${codPendingDelivery.toFixed(0)}</strong></div>
           </div>
           <button type="button" id="btn-del-cash-handover" onclick="requestCodCashHandoverAtCounter()"
             class="w-full py-2 px-3 rounded-xl bg-amber-500 hover:bg-amber-600 active:scale-[0.99] text-stone-950 text-xs font-extrabold shadow-sm transition no-print">
@@ -330,7 +356,7 @@
           <div>
             <div class="text-[10px] font-extrabold uppercase text-rose-800">🏦 Delivery Boy Payable Amount</div>
             <div class="text-2xl font-mono font-extrabold text-rose-700 mt-1">₹${deliveryBoyPayable.toFixed(2)}</div>
-            <div class="text-[11px] text-stone-600 mt-1">Collected COD cash payable to Counter</div>
+            <div class="text-[11px] text-stone-600 mt-1">Handover Pending: <strong>₹${codHandoverPending.toFixed(0)}</strong> • Verified: <strong>₹${codVerified.toFixed(0)}</strong></div>
           </div>
           <span class="inline-block w-fit px-2 py-0.5 rounded bg-rose-50 text-rose-800 border border-rose-200 font-mono text-[10px] font-bold">
             COD Orders: ${codOrders.length}
@@ -358,8 +384,10 @@
       const amt = Number(o.totalAmount || 0);
       const isCod = String(o.paymentMethod || '').toUpperCase() === 'CASH';
       const isDelDone = o.status === 'Delivered' || o.status === 'Completed' || o.deliveryStage === 'Delivered';
+      const dStg = String(o.deliveryStage || '').trim();
       if (isCod) {
-        if (isDelDone) riderMap[rKey].codCollected += amt;
+        if (isDelDone && dStg !== 'Handover Pending' && dStg !== 'Cash Verified') riderMap[rKey].codCollected += amt;
+        else if (dStg === 'Handover Pending' || dStg === 'Cash Verified') riderMap[rKey].codSettled = (riderMap[rKey].codSettled || 0) + amt;
         else riderMap[rKey].codPending += amt;
       } else {
         riderMap[rKey].online += amt;

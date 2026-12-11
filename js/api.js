@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.26 - LIVE)
+ * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.27 - LIVE)
  * ============================================================================
  */
 
@@ -646,6 +646,36 @@
     }
   }
 
+  function applyLocalOrderReversalIfNeeded(st, orderObj, now) {
+    if (!orderObj || !orderObj.id) return;
+    const status = String(orderObj.status || '').trim();
+    if (status !== 'Cancelled' && status !== 'Returned') return;
+
+    const saleId = 'VCH-SALE-' + String(orderObj.id).trim();
+    const revId = 'VCH-REV-' + String(orderObj.id).trim();
+    const saleVch = st.accountingEntries.find(e => String(e.id).trim() === saleId);
+    const alreadyRev = st.accountingEntries.some(e => String(e.id).trim() === revId);
+    const amt = saleVch ? Number(saleVch.amount || 0) : Number(orderObj.totalAmount || 0);
+
+    if (saleVch && !alreadyRev && amt > 0) {
+      st.accountingEntries.unshift({
+        id: revId,
+        date: now.slice(0, 10),
+        voucherNo: 'REV-#' + (orderObj.token || ''),
+        ledgerId: 'LDG-4',
+        ledgerName: 'Counter & B2B Sales Income',
+        accountType: 'Income',
+        entrySide: 'Dr',
+        amount: amt,
+        paymentMode: orderObj.paymentMethod || 'Cash',
+        narration: `Auto-reversal for ${status} Order #${orderObj.token} (${orderObj.buyerName || 'Guest'})`,
+        createdBy: orderObj.processedBy || 'Auto-POS',
+        updatedAt: now
+      });
+      localStorage.setItem(K.ACCOUNTING_ENTRIES, JSON.stringify(st.accountingEntries));
+    }
+  }
+
   function applyLocalOrderSaleToAccounting(st, orderObj, now) {
     if (orderObj.status !== 'Completed' && orderObj.status !== 'Delivered') return;
     const amt = Number(orderObj.totalAmount || 0);
@@ -700,6 +730,7 @@
         st.orders[idx].updatedAt = now;
         localStorage.setItem(K.ORDERS, JSON.stringify(st.orders));
         applyLocalOrderSaleToAccounting(st, st.orders[idx], now);
+        applyLocalOrderReversalIfNeeded(st, st.orders[idx], now);
         return st.orders[idx];
       }
     }

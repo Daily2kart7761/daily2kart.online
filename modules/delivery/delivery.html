@@ -22,7 +22,7 @@
         <div class="w-14 h-14 rounded-2xl bg-gradient-to-br from-sky-500 to-blue-700 text-white flex items-center justify-center text-2xl mx-auto shadow-lg">🛵</div>
         <h1 class="text-xl font-extrabold text-stone-900">DAILY2KART Delivery Portal</h1>
         <p class="text-xs text-stone-500">Enter your registered Delivery Boy Mobile Number</p>
-        <p class="text-[10px] font-mono text-sky-700 font-bold">Build: V6.20.26 • Live Route &amp; COD Tracker</p>
+        <p class="text-[10px] font-mono text-sky-700 font-bold">Build: V6.20.27 • Live Route &amp; COD Tracker</p>
       </div>
 
       <div class="space-y-3">
@@ -54,7 +54,7 @@
           <div class="flex items-center gap-2 flex-wrap">
             <span id="del-header-brand" class="font-extrabold text-sm sm:text-base tracking-tight truncate">DAILY2KART Delivery</span>
             <span id="del-active-rider-badge" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-400/20 text-sky-200 border border-sky-300/30">All Riders</span>
-            <span class="px-2 py-0.5 rounded-full text-[10px] font-mono font-extrabold bg-amber-400/20 text-amber-200 border border-amber-300/30">V6.20.26</span>
+            <span class="px-2 py-0.5 rounded-full text-[10px] font-mono font-extrabold bg-amber-400/20 text-amber-200 border border-amber-300/30">V6.20.27</span>
           </div>
           <div class="text-[11px] text-sky-200/80">3s Auto-Sync • Route, GPS Pin &amp; COD Settlement</div>
         </div>
@@ -96,7 +96,7 @@
         </div>
       </div>
 
-      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
         <div>
           <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">🛵 Delivery Boy Wise</label>
           <select id="del-portal-rider-filter" onchange="renderDeliveryPortal()" class="w-full px-3 py-2 rounded-xl border border-sky-300 bg-sky-50/40 text-xs font-bold text-stone-900">
@@ -110,8 +110,19 @@
           </select>
         </div>
         <div>
-          <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">📅 Order Date</label>
-          <input id="del-portal-date-filter" type="date" onchange="renderDeliveryPortal()" class="w-full px-3 py-2 rounded-xl border border-stone-300 font-mono text-xs" />
+          <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">💳 COD / Pre Paid</label>
+          <select id="del-portal-pay-filter" onchange="renderDeliveryPortal()" class="w-full px-3 py-2 rounded-xl border border-emerald-300 bg-emerald-50/40 text-xs font-bold text-stone-900">
+            <option value="all">All (COD + Pre Paid)</option>
+            <option value="COD">💵 COD (Cash)</option>
+            <option value="PREPAID">📱 Pre Paid (Online/UPI)</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">📅 From / To Custom Date</label>
+          <div class="grid grid-cols-2 gap-1">
+            <input id="del-portal-from-date" type="date" title="From Date" onchange="renderDeliveryPortal()" class="w-full px-1.5 py-2 rounded-xl border border-stone-300 font-mono text-[11px]" />
+            <input id="del-portal-to-date" type="date" title="To Date" onchange="renderDeliveryPortal()" class="w-full px-1.5 py-2 rounded-xl border border-stone-300 font-mono text-[11px]" />
+          </div>
         </div>
         <div>
           <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">📦 Delivery Stage</label>
@@ -119,6 +130,7 @@
             <option value="all">All Active &amp; Delivered</option>
             <option value="active">⏳ Pending / Out for Delivery</option>
             <option value="Delivered">✅ Delivered Only</option>
+            <option value="Buyer Not Received">⚠️ Buyer Not Received</option>
           </select>
         </div>
       </div>
