@@ -24,7 +24,7 @@
         <div class="w-14 h-14 rounded-2xl bg-gradient-to-br from-amber-400 to-orange-600 text-white flex items-center justify-center text-2xl mx-auto shadow-lg">🔐</div>
         <h1 class="text-xl font-extrabold text-stone-900">Admin ERP Portal</h1>
         <p class="text-xs text-stone-500">Enter 4-digit Admin Passcode to unlock</p>
-        <p class="text-[10px] font-mono text-amber-700 font-bold">Build: V6.20.31 • DAILY2KART ERP</p>
+        <p class="text-[10px] font-mono text-amber-700 font-bold">Build: V6.20.32 • DAILY2KART ERP</p>
       </div>
 
       <div class="space-y-2">
@@ -66,7 +66,7 @@
           <div class="flex items-center gap-2">
             <span id="admin-header-title" class="font-extrabold text-sm sm:text-base tracking-tight truncate">DAILY2KART ERP</span>
             <span id="active-admin-badge" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">Owner</span>
-            <span id="admin-version-badge" class="px-2 py-0.5 rounded-full text-[10px] font-mono font-extrabold bg-amber-400/20 text-amber-200 border border-amber-300/30">V6.20.31</span>
+            <span id="admin-version-badge" class="px-2 py-0.5 rounded-full text-[10px] font-mono font-extrabold bg-amber-400/20 text-amber-200 border border-amber-300/30">V6.20.32</span>
           </div>
           <div class="text-[11px] text-amber-200/80">3s Real-Time Cloud Sync Active</div>
         </div>
@@ -936,6 +936,9 @@
           <button type="button" onclick="openMultiLedgerReportModal()" class="px-3.5 py-2 rounded-xl bg-sky-700 hover:bg-sky-800 text-white text-xs font-extrabold shadow-sm">
             📊 Multi-Ledger Report
           </button>
+          <button type="button" onclick="openCashBankMasterModal()" class="px-3.5 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-extrabold shadow-sm">
+            🏦 Cash / Bank Master
+          </button>
           <button type="button" onclick="openLedgerHeadModal()" class="px-3.5 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold shadow-sm">
             + Create Ledger Head
           </button>
@@ -1577,6 +1580,73 @@
         <button type="button" onclick="downloadMultiLedgerExcel()" class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold">📊 Download Excel</button>
         <button type="button" onclick="downloadMultiLedgerPdf()" class="px-4 py-2.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-extrabold">⬇️ Download PDF</button>
         <button type="button" onclick="closeModal('modal-multi-ledger-report')" class="px-4 py-2.5 rounded-xl border border-stone-300 text-xs font-bold">Close</button>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- MODAL: CASH / BANK / UPI-WALLET / CARD MASTER (7. ACCOUNTS) -->
+  <div id="modal-cash-bank-master" class="fixed inset-0 z-50 hidden bg-stone-950/70 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+    <div class="bg-white rounded-3xl max-w-4xl w-full p-6 shadow-2xl border border-teal-200 space-y-4 my-auto">
+      <div class="flex items-center justify-between pb-3 border-b border-stone-100">
+        <div>
+          <h3 class="text-base sm:text-lg font-extrabold text-stone-900">🏦 Add / Edit Cash, Bank Account, UPI-Wallet or Card</h3>
+          <p class="text-xs text-stone-500">All Asset accounts sync with Journal Entries (Expense / Receipt / Contra) &amp; Multi-Ledger Reports</p>
+        </div>
+        <button type="button" onclick="closeModal('modal-cash-bank-master')" class="w-8 h-8 rounded-full hover:bg-stone-100 text-stone-500 font-bold">✕</button>
+      </div>
+
+      <input id="cbm-edit-id" type="hidden" value="" />
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 bg-stone-50 p-3.5 rounded-2xl border border-stone-200">
+        <div>
+          <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">Account Name *</label>
+          <input id="cbm-acc-name" type="text" placeholder="e.g. SBI SB Account 77865" class="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white text-xs font-bold" />
+        </div>
+        <div>
+          <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">Account Type *</label>
+          <select id="cbm-acc-type" class="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white text-xs font-bold">
+            <option value="Cash">💵 Cash</option>
+            <option value="Bank">🏦 Bank Account</option>
+            <option value="UPI/Wallet">📱 Digital Wallet (UPI/Paytm)</option>
+            <option value="Card">💳 Card</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">Account No / UPI ID (Optional)</label>
+          <input id="cbm-acc-ref" type="text" placeholder="e.g. A/c 77865 or dairy@upi" class="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white text-xs font-mono" />
+        </div>
+        <div>
+          <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">Opening Balance (₹)</label>
+          <input id="cbm-acc-opening" type="number" step="0.01" value="0" class="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white text-xs font-mono font-bold" />
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex gap-2">
+          <button type="button" onclick="saveCashBankMasterAccount()" class="px-4 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-extrabold shadow-sm">
+            💾 Save Account
+          </button>
+          <button type="button" onclick="resetCashBankMasterForm()" class="px-3.5 py-2 rounded-xl border border-stone-300 hover:bg-stone-50 text-xs font-bold">
+            Reset Form
+          </button>
+        </div>
+        <div id="cbm-total-badge" class="text-xs font-mono font-extrabold text-teal-900 bg-teal-50 border border-teal-200 px-3 py-1.5 rounded-xl"></div>
+      </div>
+
+      <div class="overflow-x-auto border border-stone-200 rounded-2xl max-h-80 overflow-y-auto">
+        <table class="w-full text-left border-collapse text-xs">
+          <thead class="bg-stone-100 text-[10px] uppercase text-stone-600 sticky top-0">
+            <tr>
+              <th class="py-2.5 px-3">Account Name</th>
+              <th class="py-2.5 px-3">Type</th>
+              <th class="py-2.5 px-3">A/C / UPI</th>
+              <th class="py-2.5 px-3 text-right">Opening (₹)</th>
+              <th class="py-2.5 px-3 text-right">Closing Balance (₹)</th>
+              <th class="py-2.5 px-3 text-right">Action</th>
+            </tr>
+          </thead>
+          <tbody id="cbm-accounts-tbody" class="divide-y divide-stone-100"></tbody>
+        </table>
       </div>
     </div>
   </div>

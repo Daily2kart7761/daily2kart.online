@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.31 - LIVE)
+ * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.32 - LIVE)
  * ============================================================================
  */
 
@@ -126,7 +126,7 @@
   };
 
   window.backupDatabaseJson = function () {
-    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.31', state: API.getState() };
+    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.32', state: API.getState() };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -315,6 +315,260 @@
   // --------------------------------------------------------------------------
   // MODULE 7: ACCOUNTING BOOK (EXPENSES (DR.), INCOME (CR.), ASSETS, LIABILITY)
   // --------------------------------------------------------------------------
+  function getCashBankAccountsList() {
+    const st = API.getState();
+    let list = [];
+    try {
+      const raw = st.settings && st.settings.cash_bank_accounts;
+      if (raw) {
+        const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+        if (Array.isArray(parsed)) list = parsed;
+      }
+    } catch (e) {}
+
+    const defaultCashLedger = (st.ledgers || []).find(l => String(l.id) === 'LDG-5');
+    const defaultOpening = defaultCashLedger ? Number(defaultCashLedger.openingBalance || 0) : 0;
+    const hasDefaultCash = list.some(a => String(a.id) === 'CBA-CASH-DEFAULT');
+    if (!hasDefaultCash) {
+      list.unshift({
+        id: 'CBA-CASH-DEFAULT',
+        ledgerId: 'LDG-5',
+        name: 'Cash in Hand',
+        subType: 'Cash',
+        accountRef: '-',
+        openingBalance: defaultOpening,
+        isDefault: true
+      });
+    } else {
+      list = list.map(a => String(a.id) === 'CBA-CASH-DEFAULT'
+        ? Object.assign({}, a, { subType: 'Cash', isDefault: true, ledgerId: a.ledgerId || 'LDG-5' })
+        : a
+      );
+    }
+    return list;
+  }
+
+  function computeCashBankAccountClosing(acc) {
+    const st = API.getState();
+    const entries = Array.isArray(st.accountingEntries) ? st.accountingEntries : [];
+    const opening = Number(acc.openingBalance || 0);
+    const accNameLow = String(acc.name || '').trim().toLowerCase();
+    const accLdgId = String(acc.ledgerId || '').trim();
+    const isDefaultCash = String(acc.id) === 'CBA-CASH-DEFAULT';
+
+    let crTotal = 0;
+    let drTotal = 0;
+
+    entries.forEach(e => {
+      const amt = Number(e.amount || 0);
+      if (!amt) return;
+      const eLdgId = String(e.ledgerId || '').trim();
+      const eLdgNameLow = String(e.ledgerName || '').trim().toLowerCase();
+      const eModeLow = String(e.paymentMode || '').trim().toLowerCase();
+      const eNarLow = String(e.narration || '').trim().toLowerCase();
+
+      const matchedByLedger = (accLdgId && !isDefaultCash && eLdgId === accLdgId) || (eLdgNameLow === accNameLow);
+      const matchedByModeOrName =
+        (isDefaultCash && (eModeLow === 'cash' || eModeLow === 'cash in hand' || eLdgId === 'LDG-5')) ||
+        (!isDefaultCash && (eModeLow === accNameLow || eNarLow.includes(accNameLow)));
+
+      if (!matchedByLedger && !matchedByModeOrName) return;
+
+      if (isDefaultCash && String(e.voucherNo || '').trim().startsWith('SALE-#')) {
+        const tokNum = Number(String(e.voucherNo || '').replace('SALE-#', '').trim());
+        const linkedOrd = (st.orders || []).find(o => Number(o.token) === tokNum);
+        if (linkedOrd && String(linkedOrd.mode || '').trim() === 'Delivery' && String(linkedOrd.paymentMethod || '').toUpperCase() === 'CASH') {
+          return;
+        }
+      }
+
+      if (e.entrySide === 'Cr') crTotal += amt;
+      else drTotal += amt;
+    });
+
+    return Number((opening + crTotal - drTotal).toFixed(2));
+  }
+
+  function populateDynamicAccountDropdowns() {
+    const accounts = getCashBankAccountsList();
+    const modeSel = document.getElementById('acc-entry-mode');
+    if (modeSel) {
+      const prevMode = modeSel.value;
+      const accOpts = accounts.map(a => {
+        const icon = a.subType === 'Cash' ? '💵' : (a.subType === 'Bank' ? '🏦' : (a.subType === 'Card' ? '💳' : '📱'));
+        return `<option value="${API.escapeHTML(a.name)}">${icon} ${API.escapeHTML(a.name)} (${API.escapeHTML(a.subType)})</option>`;
+      }).join('');
+      const genericOpts = `
+        <option value="Bank Transfer">🏦 Bank Transfer (General)</option>
+        <option value="UPI">📱 UPI (General)</option>
+        <option value="Card">💳 Card (General)</option>
+      `;
+      modeSel.innerHTML = accOpts + genericOpts;
+      if (prevMode && Array.from(modeSel.options).some(o => o.value === prevMode)) {
+        modeSel.value = prevMode;
+      }
+    }
+  }
+
+  window.openCashBankMasterModal = function () {
+    resetCashBankMasterForm();
+    renderCashBankMasterTable();
+    openModal('modal-cash-bank-master');
+  };
+
+  window.resetCashBankMasterForm = function () {
+    if (document.getElementById('cbm-edit-id')) document.getElementById('cbm-edit-id').value = '';
+    if (document.getElementById('cbm-acc-name')) {
+      document.getElementById('cbm-acc-name').value = '';
+      document.getElementById('cbm-acc-name').disabled = false;
+    }
+    if (document.getElementById('cbm-acc-type')) {
+      document.getElementById('cbm-acc-type').value = 'Cash';
+      document.getElementById('cbm-acc-type').disabled = false;
+    }
+    if (document.getElementById('cbm-acc-ref')) document.getElementById('cbm-acc-ref').value = '';
+    if (document.getElementById('cbm-acc-opening')) document.getElementById('cbm-acc-opening').value = '0';
+  };
+
+  window.editCashBankMasterAccount = function (accId) {
+    const acc = getCashBankAccountsList().find(a => String(a.id) === String(accId));
+    if (!acc) return;
+    document.getElementById('cbm-edit-id').value = acc.id;
+    document.getElementById('cbm-acc-name').value = acc.name || '';
+    document.getElementById('cbm-acc-type').value = acc.subType || 'Cash';
+    document.getElementById('cbm-acc-ref').value = acc.accountRef === '-' ? '' : (acc.accountRef || '');
+    document.getElementById('cbm-acc-opening').value = Number(acc.openingBalance || 0);
+    document.getElementById('cbm-acc-type').disabled = Boolean(acc.isDefault);
+  };
+
+  window.deleteCashBankMasterAccount = async function (accId) {
+    const list = getCashBankAccountsList();
+    const target = list.find(a => String(a.id) === String(accId));
+    if (!target) return;
+    if (target.isDefault || String(target.id) === 'CBA-CASH-DEFAULT') {
+      showToast('Default Cash in Hand account cannot be deleted', 'error');
+      return;
+    }
+    if (!confirm(`Delete account "${target.name}"?`)) return;
+    const updated = list.filter(a => String(a.id) !== String(accId));
+    await API.pushMutation('saveSettings', {
+      settings: { cash_bank_accounts: JSON.stringify(updated) }
+    });
+    renderCashBankMasterTable();
+    renderAccountingModule();
+    showToast('Account removed!', 'info');
+  };
+
+  window.saveCashBankMasterAccount = async function () {
+    const editId = (document.getElementById('cbm-edit-id')?.value || '').trim();
+    const name = (document.getElementById('cbm-acc-name')?.value || '').trim();
+    const subType = document.getElementById('cbm-acc-type')?.value || 'Cash';
+    const accountRef = (document.getElementById('cbm-acc-ref')?.value || '').trim() || '-';
+    const openingBalance = Number(document.getElementById('cbm-acc-opening')?.value || 0);
+
+    if (!name) {
+      showToast('Enter Account Name (e.g. SBI SB Account 77865)', 'error');
+      return;
+    }
+
+    const list = getCashBankAccountsList();
+    let ledgerId = '';
+
+    if (editId) {
+      const existing = list.find(a => String(a.id) === editId);
+      ledgerId = existing && existing.ledgerId ? existing.ledgerId : ('LDG-CBA-' + Date.now().toString().slice(-5));
+      const updated = list.map(a => {
+        if (String(a.id) !== editId) return a;
+        return Object.assign({}, a, {
+          name,
+          subType: a.isDefault ? 'Cash' : subType,
+          accountRef,
+          openingBalance,
+          ledgerId
+        });
+      });
+      await API.pushMutation('saveLedgerHead', {
+        ledger: {
+          id: ledgerId,
+          name: ledgerId === 'LDG-5' ? 'Cash & Bank Balance' : `${name} (${subType})`,
+          accountType: 'Asset',
+          openingBalance
+        }
+      });
+      await API.pushMutation('saveSettings', {
+        settings: { cash_bank_accounts: JSON.stringify(updated) }
+      });
+    } else {
+      const newId = 'CBA-' + Date.now().toString().slice(-6);
+      ledgerId = 'LDG-' + Date.now().toString().slice(-6);
+      await API.pushMutation('saveLedgerHead', {
+        ledger: {
+          id: ledgerId,
+          name: `${name} (${subType})`,
+          accountType: 'Asset',
+          openingBalance
+        }
+      });
+      const updated = [...list, {
+        id: newId,
+        ledgerId,
+        name,
+        subType,
+        accountRef,
+        openingBalance,
+        isDefault: false
+      }];
+      await API.pushMutation('saveSettings', {
+        settings: { cash_bank_accounts: JSON.stringify(updated) }
+      });
+    }
+
+    resetCashBankMasterForm();
+    renderCashBankMasterTable();
+    renderAccountingModule();
+    showToast('🏦 Cash / Bank / Wallet account saved & synced!', 'success');
+  };
+
+  window.renderCashBankMasterTable = function () {
+    const tbody = document.getElementById('cbm-accounts-tbody');
+    if (!tbody) return;
+    const list = getCashBankAccountsList();
+    let totalClosing = 0;
+
+    tbody.innerHTML = list.map(acc => {
+      const closing = computeCashBankAccountClosing(acc);
+      totalClosing += closing;
+      const badgeCls = acc.subType === 'Cash'
+        ? 'bg-emerald-100 text-emerald-800'
+        : (acc.subType === 'Bank'
+          ? 'bg-sky-100 text-sky-800'
+          : (acc.subType === 'Card' ? 'bg-purple-100 text-purple-800' : 'bg-amber-100 text-amber-900'));
+      return `
+        <tr class="hover:bg-stone-50">
+          <td class="py-2.5 px-3 font-extrabold text-stone-900">
+            ${API.escapeHTML(acc.name)}
+            ${acc.isDefault ? `<span class="ml-1.5 px-1.5 py-0.5 rounded bg-stone-200 text-stone-700 text-[9px] font-bold">DEFAULT</span>` : ''}
+          </td>
+          <td class="py-2.5 px-3">
+            <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold ${badgeCls}">${API.escapeHTML(acc.subType)}</span>
+          </td>
+          <td class="py-2.5 px-3 font-mono text-stone-600">${API.escapeHTML(acc.accountRef || '-')}</td>
+          <td class="py-2.5 px-3 text-right font-mono font-bold">₹${Number(acc.openingBalance || 0).toFixed(2)}</td>
+          <td class="py-2.5 px-3 text-right font-mono font-extrabold ${closing >= 0 ? 'text-emerald-700' : 'text-rose-700'}">₹${closing.toFixed(2)}</td>
+          <td class="py-2.5 px-3 text-right whitespace-nowrap space-x-1">
+            <button type="button" onclick="editCashBankMasterAccount('${API.escapeHTML(String(acc.id))}')" title="Edit" class="px-2 py-1 rounded-lg border border-stone-300 hover:bg-stone-100 text-[11px] font-bold">✏️</button>
+            ${acc.isDefault ? '' : `<button type="button" onclick="deleteCashBankMasterAccount('${API.escapeHTML(String(acc.id))}')" title="Delete" class="px-2 py-1 rounded-lg border border-rose-200 hover:bg-rose-50 text-rose-700 text-[11px] font-bold">🗑️</button>`}
+          </td>
+        </tr>
+      `;
+    }).join('');
+
+    const totalBadge = document.getElementById('cbm-total-badge');
+    if (totalBadge) {
+      totalBadge.textContent = `Total Cash + Bank + Wallet Closing: ₹${totalClosing.toFixed(2)}`;
+    }
+  };
+
   function renderAccountingModule() {
     renderAccountingExtras();
     const st = API.getState();
@@ -323,6 +577,7 @@
 
     const entryDateEl = document.getElementById('acc-entry-date');
     if (entryDateEl && !entryDateEl.value) entryDateEl.value = API.getLocalISODate(0);
+    populateDynamicAccountDropdowns();
 
     // Populate ledger dropdowns while preserving selection
     const ldgSel = document.getElementById('acc-entry-ledger');
@@ -569,12 +824,15 @@
     const sel = document.getElementById('mlr-ledger-select');
     if (sel) {
       const prev = sel.value || 'all';
+      const cbAccounts = getCashBankAccountsList();
+      const cbOpts = cbAccounts.map(a => `<option value="cba:${API.escapeHTML(String(a.id))}">🏦 ${API.escapeHTML(a.name)} (${API.escapeHTML(a.subType)})</option>`).join('');
       const modeOpts = MULTI_LEDGER_MODES.map(m => `<option value="mode:${API.escapeHTML(m)}">${API.escapeHTML(m)} (Mode)</option>`).join('');
       sel.innerHTML =
         `<option value="all">All Ledgers &amp; Modes</option>` +
+        cbOpts +
         modeOpts +
         ledgers.map(l => `<option value="${API.escapeHTML(String(l.id))}">${API.escapeHTML(l.name)} (${API.escapeHTML(l.accountType)})</option>`).join('');
-      const validVals = ['all', ...MULTI_LEDGER_MODES.map(m => 'mode:' + m), ...ledgers.map(l => String(l.id))];
+      const validVals = ['all', ...cbAccounts.map(a => 'cba:' + a.id), ...MULTI_LEDGER_MODES.map(m => 'mode:' + m), ...ledgers.map(l => String(l.id))];
       if (prev && validVals.includes(prev)) sel.value = prev;
     }
     const fromEl = document.getElementById('mlr-from-date');
@@ -596,7 +854,29 @@
     return entries
       .filter(e => {
         if (ldgId !== 'all') {
-          if (String(ldgId).startsWith('mode:')) {
+          if (String(ldgId).startsWith('cba:')) {
+            const cbaId = String(ldgId).slice(4);
+            const acc = getCashBankAccountsList().find(a => String(a.id) === cbaId);
+            if (!acc) return false;
+            const accNameLow = String(acc.name || '').trim().toLowerCase();
+            const accLdgId = String(acc.ledgerId || '').trim();
+            const isDefCash = String(acc.id) === 'CBA-CASH-DEFAULT';
+            const eLdgId = String(e.ledgerId || '').trim();
+            const eLdgNameLow = String(e.ledgerName || '').trim().toLowerCase();
+            const eModeLow = String(e.paymentMode || '').trim().toLowerCase();
+            const eNarLow = String(e.narration || '').trim().toLowerCase();
+            const mLdg = (accLdgId && !isDefCash && eLdgId === accLdgId) || (eLdgNameLow === accNameLow);
+            const mMode = (isDefCash && (eModeLow === 'cash' || eModeLow === 'cash in hand' || eLdgId === 'LDG-5')) ||
+              (!isDefCash && (eModeLow === accNameLow || eNarLow.includes(accNameLow)));
+            if (!mLdg && !mMode) return false;
+            if (isDefCash && String(e.voucherNo || '').trim().startsWith('SALE-#')) {
+              const tokNum = Number(String(e.voucherNo || '').replace('SALE-#', '').trim());
+              const linkedOrd = (st.orders || []).find(o => Number(o.token) === tokNum);
+              if (linkedOrd && String(linkedOrd.mode || '').trim() === 'Delivery' && String(linkedOrd.paymentMethod || '').toUpperCase() === 'CASH') {
+                return false;
+              }
+            }
+          } else if (String(ldgId).startsWith('mode:')) {
             const targetMode = String(ldgId).slice(5).trim().toLowerCase();
             const rowMode = String(e.paymentMode || '').trim().toLowerCase();
             const rowType = String(e.accountType || '').trim().toLowerCase();
@@ -646,7 +926,10 @@
     const rows = getMultiLedgerFilteredRows();
 
     let openingBal = 0;
-    if (ldgVal && ldgVal !== 'all' && !String(ldgVal).startsWith('mode:')) {
+    if (ldgVal && String(ldgVal).startsWith('cba:')) {
+      const acc = getCashBankAccountsList().find(a => String(a.id) === String(ldgVal).slice(4));
+      if (acc) openingBal = Number(acc.openingBalance || 0);
+    } else if (ldgVal && ldgVal !== 'all' && !String(ldgVal).startsWith('mode:')) {
       const lObj = (st.ledgers || []).find(l => String(l.id) === String(ldgVal));
       if (lObj) openingBal = Number(lObj.openingBalance || 0);
     }
@@ -779,17 +1062,32 @@
     const typeVal = document.getElementById('acc-entry-type')?.value || 'expense_dr';
     const primaryLbl = document.getElementById('acc-primary-ledger-label');
     const modeLbl = document.getElementById('acc-account-mode-label');
+    const ldgSel = document.getElementById('acc-entry-ledger');
     if (!primaryLbl || !modeLbl) return;
+
+    populateDynamicAccountDropdowns();
+    const st = API.getState();
+    const ledgers = st.ledgers || [];
 
     if (typeVal === 'receipt_cr') {
       primaryLbl.textContent = 'Income / Ledger Head (Cr.)';
       modeLbl.textContent = 'Received In (Cash / Bank / UPI / Card)';
+      if (ldgSel) {
+        ldgSel.innerHTML = ledgers.map(l => `<option value="${API.escapeHTML(String(l.id))}">${API.escapeHTML(l.name)} (${API.escapeHTML(l.accountType)})</option>`).join('');
+      }
     } else if (typeVal === 'contra') {
       primaryLbl.textContent = 'To Account (Deposit Into)';
       modeLbl.textContent = 'From Account (Transfer Out)';
+      if (ldgSel) {
+        const cbAccounts = getCashBankAccountsList();
+        ldgSel.innerHTML = cbAccounts.map(a => `<option value="${API.escapeHTML(String(a.ledgerId))}">${API.escapeHTML(a.name)} (${API.escapeHTML(a.subType)})</option>`).join('');
+      }
     } else {
       primaryLbl.textContent = 'Expense / Ledger Head (Dr.)';
       modeLbl.textContent = 'Paid From (Cash / Bank / UPI / Card)';
+      if (ldgSel) {
+        ldgSel.innerHTML = ledgers.map(l => `<option value="${API.escapeHTML(String(l.id))}">${API.escapeHTML(l.name)} (${API.escapeHTML(l.accountType)})</option>`).join('');
+      }
     }
   };
 
