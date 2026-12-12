@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.49 - LIVE)
+ * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.50 - LIVE)
  * ============================================================================
  */
 
@@ -173,7 +173,7 @@
   };
 
   window.backupDatabaseJson = function () {
-    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.49', state: API.getState() };
+    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.50', state: API.getState() };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -3682,6 +3682,43 @@
     showToast('GST slab removed', 'info');
   };
 
+  let purchaseVoucherRows = [];
+
+  function buildCashBankSelectOptions(selectedId) {
+    const cbList = getCashBankAccountsList();
+    return cbList.map(acc => {
+      const icon = acc.subType === 'Cash' ? '💵' : (acc.subType === 'Bank' ? '🏦' : (acc.subType === 'Card' ? '💳' : '📱'));
+      const selAttr = String(acc.id) === String(selectedId) ? ' selected' : '';
+      return `<option value="${API.escapeHTML(String(acc.id))}"${selAttr}>${icon} ${API.escapeHTML(acc.name)} (${API.escapeHTML(acc.subType)}) [LDG-5]</option>`;
+    }).join('');
+  }
+
+  function populatePurchaseAndVendorCashBankDropdowns() {
+    const cbList = getCashBankAccountsList();
+    const defaultId = cbList.length ? cbList[0].id : 'CBA-CASH-DEFAULT';
+
+    const purPaySel = document.getElementById('pur-vch-paymode');
+    if (purPaySel) {
+      const prev = purPaySel.value || defaultId;
+      purPaySel.innerHTML = buildCashBankSelectOptions(cbList.some(a => String(a.id) === String(prev)) ? prev : defaultId);
+    }
+
+    const supPaySel = document.getElementById('sup-tx-mode');
+    if (supPaySel) {
+      const prevSup = supPaySel.value || defaultId;
+      supPaySel.innerHTML = buildCashBankSelectOptions(cbList.some(a => String(a.id) === String(prevSup)) ? prevSup : defaultId);
+    }
+  }
+
+  window.toggleVendorPaymentAccountWrap = function () {
+    const txType = document.getElementById('sup-tx-type')?.value || 'VendorPayment';
+    const modeSel = document.getElementById('sup-tx-mode');
+    if (modeSel) {
+      modeSel.disabled = (txType === 'CreditPurchase');
+      modeSel.classList.toggle('opacity-50', txType === 'CreditPurchase');
+    }
+  };
+
   window.togglePurchasePayMode = function () {
     const vType = document.getElementById('pur-vch-type')?.value || 'Credit';
     const wrap = document.getElementById('pur-vch-paymode-wrap');
@@ -3691,14 +3728,121 @@
     }
   };
 
-  window.onPurchaseItemChange = function () {
-    const itemId = document.getElementById('pur-vch-item')?.value || '';
-    const item = (API.getState().inventory || []).find(i => String(i.id) === String(itemId));
-    const rateEl = document.getElementById('pur-vch-rate');
-    if (item && rateEl) {
-      rateEl.value = Number(item.unitCost || 0);
+  function ensurePurchaseVoucherRowsInitialized() {
+    const invList = API.getState().inventory || [];
+    const slabs = getGstSlabsList();
+    const defaultItem = invList[0] || { id: '', unitCost: 0 };
+    const defaultSlab = slabs[0] || { id: 'gst-0' };
+    if (!Array.isArray(purchaseVoucherRows) || purchaseVoucherRows.length === 0) {
+      purchaseVoucherRows = [{
+        itemId: defaultItem.id || '',
+        qtyReceived: 1,
+        unitAmt: Number(defaultItem.unitCost || 0),
+        gstSlabId: defaultSlab.id || 'gst-0'
+      }];
     }
+  }
+
+  window.addPurchaseVoucherRow = function () {
+    const invList = API.getState().inventory || [];
+    const slabs = getGstSlabsList();
+    const defaultItem = invList[0] || { id: '', unitCost: 0 };
+    const defaultSlab = slabs[0] || { id: 'gst-0' };
+    purchaseVoucherRows.push({
+      itemId: defaultItem.id || '',
+      qtyReceived: 1,
+      unitAmt: Number(defaultItem.unitCost || 0),
+      gstSlabId: defaultSlab.id || 'gst-0'
+    });
+    renderPurchaseVoucherRows();
     recalcPurchaseVoucherTotals();
+  };
+
+  window.removePurchaseVoucherRow = function (idx) {
+    if (purchaseVoucherRows.length <= 1) {
+      showToast('At least 1 item row is required in Purchase Bill', 'info');
+      return;
+    }
+    purchaseVoucherRows.splice(idx, 1);
+    renderPurchaseVoucherRows();
+    recalcPurchaseVoucherTotals();
+  };
+
+  window.onPurchaseRowItemChange = function (idx, itemId) {
+    if (!purchaseVoucherRows[idx]) return;
+    purchaseVoucherRows[idx].itemId = itemId;
+    const item = (API.getState().inventory || []).find(i => String(i.id) === String(itemId));
+    if (item) {
+      purchaseVoucherRows[idx].unitAmt = Number(item.unitCost || 0);
+    }
+    renderPurchaseVoucherRows();
+    recalcPurchaseVoucherTotals();
+  };
+
+  window.onPurchaseRowFieldChange = function (idx, field, val) {
+    if (!purchaseVoucherRows[idx]) return;
+    if (field === 'qtyReceived') purchaseVoucherRows[idx].qtyReceived = Number(val || 0);
+    else if (field === 'unitAmt') purchaseVoucherRows[idx].unitAmt = Number(val || 0);
+    else if (field === 'gstSlabId') purchaseVoucherRows[idx].gstSlabId = String(val || 'gst-0');
+    recalcPurchaseVoucherTotals();
+  };
+
+  window.renderPurchaseVoucherRows = function () {
+    const tbody = document.getElementById('pur-vch-items-tbody');
+    if (!tbody) return;
+    ensurePurchaseVoucherRowsInitialized();
+    const invList = API.getState().inventory || [];
+    const slabs = getGstSlabsList();
+    const gstMode = document.getElementById('pur-vch-gst-mode')?.value || 'CGST_SGST';
+
+    tbody.innerHTML = purchaseVoucherRows.map((row, idx) => {
+      const qty = Math.max(0, Number(row.qtyReceived || 0));
+      const rate = Math.max(0, Number(row.unitAmt || 0));
+      const taxable = Number((qty * rate).toFixed(2));
+      const slab = slabs.find(s => String(s.id) === String(row.gstSlabId)) || slabs[0] || { igst: 0, cgst: 0, sgst: 0 };
+      const effRate = gstMode === 'IGST' ? Number(slab.igst || 0) : (Number(slab.cgst || 0) + Number(slab.sgst || 0));
+      const gstAmt = Number(((taxable * effRate) / 100).toFixed(2));
+      const lineTotal = Number((taxable + gstAmt).toFixed(2));
+
+      const itemOpts = invList.map(i => {
+        const sel = String(i.id) === String(row.itemId) ? ' selected' : '';
+        return `<option value="${API.escapeHTML(String(i.id))}"${sel}>${API.escapeHTML(i.name)} (${API.escapeHTML(i.unit)}) — Stk: ${i.currentStock}</option>`;
+      }).join('');
+
+      const slabOpts = slabs.map(s => {
+        const sel = String(s.id) === String(row.gstSlabId) ? ' selected' : '';
+        return `<option value="${API.escapeHTML(String(s.id))}"${sel}>${API.escapeHTML(s.label)}</option>`;
+      }).join('');
+
+      return `
+        <tr>
+          <td class="py-2 px-2.5 font-mono text-stone-400 font-bold">${idx + 1}</td>
+          <td class="py-2 px-2.5">
+            <select onchange="onPurchaseRowItemChange(${idx}, this.value)" class="w-full px-2.5 py-1.5 rounded-lg border border-stone-300 text-xs font-bold bg-white">
+              ${itemOpts}
+            </select>
+          </td>
+          <td class="py-2 px-2.5">
+            <input type="number" step="0.01" min="0.01" value="${qty}" oninput="onPurchaseRowFieldChange(${idx}, 'qtyReceived', this.value)"
+              class="w-full px-2 py-1.5 rounded-lg border border-stone-300 font-mono text-xs font-bold" />
+          </td>
+          <td class="py-2 px-2.5">
+            <input type="number" step="0.01" min="0" value="${rate}" oninput="onPurchaseRowFieldChange(${idx}, 'unitAmt', this.value)"
+              class="w-full px-2 py-1.5 rounded-lg border border-stone-300 font-mono text-xs font-bold" />
+          </td>
+          <td id="pur-row-taxable-${idx}" class="py-2 px-2.5 text-right font-mono font-bold text-stone-700">${taxable.toFixed(2)}</td>
+          <td class="py-2 px-2.5">
+            <select onchange="onPurchaseRowFieldChange(${idx}, 'gstSlabId', this.value)" class="w-full px-2 py-1.5 rounded-lg border border-indigo-200 bg-indigo-50/40 text-[11px] font-bold text-stone-900">
+              ${slabOpts}
+            </select>
+          </td>
+          <td id="pur-row-total-${idx}" class="py-2 px-2.5 text-right font-mono font-extrabold text-emerald-800">₹${lineTotal.toFixed(2)}</td>
+          <td class="py-2 px-2 text-center">
+            <button type="button" onclick="removePurchaseVoucherRow(${idx})" class="w-6 h-6 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-xs">✕</button>
+          </td>
+        </tr>
+      `;
+    }).join('');
   };
 
   window.recalcPurchaseVoucherTotals = function () {
@@ -3706,80 +3850,101 @@
     const dmyEl = document.getElementById('pur-vch-date-dmy');
     if (dmyEl) dmyEl.textContent = formatIsoToDmy(dateVal);
 
-    const qty = Number(document.getElementById('pur-vch-qty')?.value || 0);
-    const rate = Number(document.getElementById('pur-vch-rate')?.value || 0);
-    const taxable = Number((Math.max(0, qty) * Math.max(0, rate)).toFixed(2));
-    const taxEl = document.getElementById('pur-vch-taxable');
-    if (taxEl) taxEl.value = taxable.toFixed(2);
-
+    ensurePurchaseVoucherRowsInitialized();
+    const slabs = getGstSlabsList();
     const gstMode = document.getElementById('pur-vch-gst-mode')?.value || 'CGST_SGST';
-    const slabId = document.getElementById('pur-vch-gst-slab')?.value || '';
-    const slab = getGstSlabsList().find(s => String(s.id) === String(slabId)) || getGstSlabsList()[0];
-    const igstR = Number(slab ? slab.igst : 0);
-    const cgstR = Number(slab ? slab.cgst : 0);
-    const sgstR = Number(slab ? slab.sgst : 0);
-    const effRate = gstMode === 'IGST' ? igstR : (cgstR + sgstR);
-    const gstAmt = Number(((taxable * effRate) / 100).toFixed(2));
-    const grandTotal = Number((taxable + gstAmt).toFixed(2));
+
+    let totalTaxable = 0;
+    let totalGst = 0;
+    let grandTotal = 0;
+
+    purchaseVoucherRows.forEach((row, idx) => {
+      const qty = Math.max(0, Number(row.qtyReceived || 0));
+      const rate = Math.max(0, Number(row.unitAmt || 0));
+      const taxable = Number((qty * rate).toFixed(2));
+      const slab = slabs.find(s => String(s.id) === String(row.gstSlabId)) || slabs[0] || { igst: 0, cgst: 0, sgst: 0 };
+      const effRate = gstMode === 'IGST' ? Number(slab.igst || 0) : (Number(slab.cgst || 0) + Number(slab.sgst || 0));
+      const gstAmt = Number(((taxable * effRate) / 100).toFixed(2));
+      const lineTotal = Number((taxable + gstAmt).toFixed(2));
+
+      totalTaxable = Number((totalTaxable + taxable).toFixed(2));
+      totalGst = Number((totalGst + gstAmt).toFixed(2));
+      grandTotal = Number((grandTotal + lineTotal).toFixed(2));
+
+      const tCell = document.getElementById(`pur-row-taxable-${idx}`);
+      if (tCell) tCell.textContent = taxable.toFixed(2);
+      const lCell = document.getElementById(`pur-row-total-${idx}`);
+      if (lCell) lCell.textContent = `₹${lineTotal.toFixed(2)}`;
+    });
 
     const grandEl = document.getElementById('pur-vch-grand-box');
     if (grandEl) {
-      const taxText = effRate > 0
-        ? (gstMode === 'IGST' ? `IGST ${igstR}%: ₹${gstAmt.toFixed(2)}` : `CGST ${cgstR}% + SGST ${sgstR}%: ₹${gstAmt.toFixed(2)}`)
-        : 'GST: ₹0.00';
-      grandEl.innerHTML = `<div class="text-[10px] font-normal text-emerald-700">${taxText}</div><div>Grand Total: ₹${grandTotal.toFixed(2)}</div>`;
+      grandEl.innerHTML = `
+        <div class="text-[10px] font-normal text-emerald-800">Items: ${purchaseVoucherRows.length} • Taxable: ₹${totalTaxable.toFixed(2)} • ${gstMode === 'IGST' ? 'IGST' : 'CGST+SGST'}: ₹${totalGst.toFixed(2)}</div>
+        <div class="text-sm">Bill Grand Total: ₹${grandTotal.toFixed(2)}</div>
+      `;
     }
   };
 
   window.submitPurchaseVoucher = async function () {
     const dateVal = document.getElementById('pur-vch-date')?.value || API.getLocalISODate(0);
     const voucherType = document.getElementById('pur-vch-type')?.value || 'Credit';
-    const paymentMode = voucherType === 'Credit' ? 'Credit' : (document.getElementById('pur-vch-paymode')?.value || 'Cash');
+    const subAccountId = voucherType === 'Credit' ? '' : (document.getElementById('pur-vch-paymode')?.value || 'CBA-CASH-DEFAULT');
+    const cbAcc = voucherType === 'Credit' ? null : getCashBankAccountsList().find(a => String(a.id) === String(subAccountId));
+    const paymentMode = voucherType === 'Credit' ? 'Credit' : (cbAcc ? cbAcc.name : 'Cash in Hand');
     const supplierId = document.getElementById('pur-vch-supplier')?.value || '';
-    const itemId = document.getElementById('pur-vch-item')?.value || '';
     const billNo = document.getElementById('pur-vch-billno')?.value.trim() || '';
-    const qtyReceived = Number(document.getElementById('pur-vch-qty')?.value || 0);
-    const unitAmt = Number(document.getElementById('pur-vch-rate')?.value || 0);
     const gstMode = document.getElementById('pur-vch-gst-mode')?.value || 'CGST_SGST';
-    const slabId = document.getElementById('pur-vch-gst-slab')?.value || '';
     const narration = document.getElementById('pur-vch-narration')?.value.trim() || '';
 
     const st = API.getState();
     const sup = (st.suppliers || []).find(s => String(s.id) === String(supplierId));
-    const item = (st.inventory || []).find(i => String(i.id) === String(itemId));
-    const slab = getGstSlabsList().find(s => String(s.id) === String(slabId)) || getGstSlabsList()[0];
+    const slabs = getGstSlabsList();
 
     if (!sup) { showToast('Please select a Supplier (LDG-7)', 'error'); return; }
-    if (!item) { showToast('Please select an Item from Particular', 'error'); return; }
-    if (qtyReceived <= 0 || unitAmt <= 0) { showToast('Enter valid Qty Received and Unit Amount', 'error'); return; }
+
+    const itemsPayload = [];
+    for (let i = 0; i < purchaseVoucherRows.length; i++) {
+      const r = purchaseVoucherRows[i];
+      const item = (st.inventory || []).find(it => String(it.id) === String(r.itemId));
+      const slab = slabs.find(s => String(s.id) === String(r.gstSlabId)) || slabs[0] || { igst: 0, cgst: 0, sgst: 0 };
+      if (!item || Number(r.qtyReceived || 0) <= 0 || Number(r.unitAmt || 0) <= 0) {
+        showToast(`Check row #${i + 1}: select valid item, qty > 0, and unit amt > 0`, 'error');
+        return;
+      }
+      itemsPayload.push({
+        itemId: item.id,
+        itemName: item.name,
+        unit: item.unit,
+        qtyReceived: Number(r.qtyReceived),
+        unitAmt: Number(r.unitAmt),
+        igstRate: Number(slab.igst || 0),
+        cgstRate: Number(slab.cgst || 0),
+        sgstRate: Number(slab.sgst || 0)
+      });
+    }
 
     const admin = getActiveAdmin();
     await API.pushMutation('recordPurchaseVoucher', {
       date: dateVal,
       voucherType,
       paymentMode,
+      subAccountId,
       supplierId: sup.id,
       supplierName: sup.name,
-      itemId: item.id,
-      itemName: item.name,
-      unit: item.unit,
-      qtyReceived,
-      unitAmt,
       gstMode,
-      igstRate: Number(slab ? slab.igst : 0),
-      cgstRate: Number(slab ? slab.cgst : 0),
-      sgstRate: Number(slab ? slab.sgst : 0),
       billNo,
       narration,
+      items: itemsPayload,
       createdBy: admin ? admin.name : 'Owner'
     });
 
     document.getElementById('pur-vch-billno').value = '';
-    document.getElementById('pur-vch-qty').value = '1';
     document.getElementById('pur-vch-narration').value = '';
+    purchaseVoucherRows = [];
     await API.pullFromServer({ role: 'syncAdmin' });
     renderAllModules();
-    showToast(`✅ Purchase Voucher saved! Stock +${qtyReceived} ${item.unit} & ${sup.name} (LDG-7) synced.`, 'success');
+    showToast(`✅ Purchase Bill (${itemsPayload.length} item${itemsPayload.length > 1 ? 's' : ''}) saved & synced!`, 'success');
   };
 
   window.openSupMultiLedgerReport = function (supplierId) {
@@ -3836,27 +4001,10 @@
       if (prevPSup && supList.some(s => String(s.id) === String(prevPSup))) pSupSel.value = prevPSup;
     }
 
-    const pItemSel = document.getElementById('pur-vch-item');
-    if (pItemSel) {
-      const prevPItem = pItemSel.value;
-      pItemSel.innerHTML = invList.map(i => `<option value="${API.escapeHTML(i.id)}">${API.escapeHTML(i.name)} (${API.escapeHTML(i.unit)}) — Stock: ${i.currentStock}</option>`).join('');
-      if (prevPItem && invList.some(i => String(i.id) === String(prevPItem))) {
-        pItemSel.value = prevPItem;
-      } else if (invList.length > 0 && Number(document.getElementById('pur-vch-rate')?.value || 0) === 0) {
-        const rateEl = document.getElementById('pur-vch-rate');
-        if (rateEl) rateEl.value = Number(invList[0].unitCost || 0);
-      }
-    }
-
-    const pGstSel = document.getElementById('pur-vch-gst-slab');
-    if (pGstSel) {
-      const prevSlab = pGstSel.value;
-      const slabs = getGstSlabsList();
-      pGstSel.innerHTML = slabs.map(s => `<option value="${API.escapeHTML(String(s.id))}">${API.escapeHTML(s.label)}</option>`).join('');
-      if (prevSlab && slabs.some(s => String(s.id) === String(prevSlab))) pGstSel.value = prevSlab;
-    }
-
+    populatePurchaseAndVendorCashBankDropdowns();
     togglePurchasePayMode();
+    toggleVendorPaymentAccountWrap();
+    renderPurchaseVoucherRows();
     recalcPurchaseVoucherTotals();
 
     document.getElementById('inventory-items-list').innerHTML = invList.map(item => {
@@ -3959,7 +4107,9 @@
     const sup = (API.getState().suppliers || []).find(s => String(s.id) === String(supplierId));
     const txType = document.getElementById('sup-tx-type').value;
     const amount = Number(document.getElementById('sup-tx-amount').value);
-    const paymentMode = document.getElementById('sup-tx-mode').value;
+    const subAccountId = txType === 'CreditPurchase' ? '' : (document.getElementById('sup-tx-mode')?.value || 'CBA-CASH-DEFAULT');
+    const cbAcc = txType === 'CreditPurchase' ? null : getCashBankAccountsList().find(a => String(a.id) === String(subAccountId));
+    const paymentMode = txType === 'CreditPurchase' ? 'Credit' : (cbAcc ? cbAcc.name : 'Cash in Hand');
     const notes = document.getElementById('sup-tx-notes').value.trim();
     const admin = getActiveAdmin();
     if (!sup || !amount || amount <= 0) { showToast('Enter valid vendor and amount', 'error'); return; }
@@ -3970,14 +4120,16 @@
       txType,
       amount,
       paymentMode,
+      subAccountId,
       notes,
       date: API.getLocalISODate(0),
       createdBy: admin ? admin.name : 'Owner'
     });
     document.getElementById('sup-tx-amount').value = '';
     document.getElementById('sup-tx-notes').value = '';
-    renderInventoryModule();
-    showToast('Vendor transaction & LDG-7 Ledger synced!', 'success');
+    await API.pullFromServer({ role: 'syncAdmin' });
+    renderAllModules();
+    showToast(`Vendor entry & ${txType === 'CreditPurchase' ? 'LDG-7' : `${paymentMode} [LDG-5]`} synced!`, 'success');
   };
 
   function getDayCashMetrics(dateStr) {
