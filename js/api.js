@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.46 - LIVE)
+ * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.47 - LIVE)
  * ============================================================================
  */
 
@@ -490,7 +490,8 @@
         name: String(r.name || '').trim(),
         phone: String(r.phone || '').trim(),
         vehicle: String(r.vehicle || 'Bike').trim(),
-        active: r.active === true || String(r.active).toLowerCase() === 'true'
+        active: r.active === true || String(r.active).toLowerCase() === 'true',
+        codReceivable: Number(r.codReceivable || 0)
       }))));
     }
     if (partial.settings && typeof partial.settings === 'object' && Object.keys(partial.settings).length > 0) {
