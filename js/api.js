@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.48 - LIVE)
+ * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.49 - LIVE)
  * ============================================================================
  */
 
@@ -1073,18 +1073,84 @@
         id: 'VCH-SUP-' + Date.now().toString().slice(-6),
         date: payload.date || getLocalISODate(0),
         voucherNo: 'SUP-' + Date.now().toString().slice(-5),
-        ledgerId: payload.txType === 'CreditPurchase' ? 'LDG-7' : 'LDG-1',
-        ledgerName: payload.txType === 'CreditPurchase' ? 'Vendor Payables & Dues' : 'Milk, Tea & Raw Materials',
-        accountType: payload.txType === 'CreditPurchase' ? 'Liability' : 'Expense',
+        ledgerId: 'LDG-7',
+        ledgerName: 'Vendor Payables & Dues',
+        accountType: 'Liability',
         entrySide: payload.txType === 'CreditPurchase' ? 'Cr' : 'Dr',
         amount: amt,
         paymentMode: payload.txType === 'CreditPurchase' ? 'Credit' : (payload.paymentMode || 'Cash'),
         narration: `${payload.txType === 'CreditPurchase' ? 'Credit Purchase from' : 'Paid Vendor'} ${supName}${payload.notes ? ' — ' + payload.notes : ''}`,
         createdBy: payload.createdBy || 'Owner',
-        updatedAt: now
+        updatedAt: now,
+        subAccountId: String(payload.supplierId || '').trim()
       });
       localStorage.setItem(K.ACCOUNTING_ENTRIES, JSON.stringify(st.accountingEntries));
-      return { ok: true };
+      return { recorded: true };
+    }
+
+    if (action === 'recordPurchaseVoucher') {
+      const qty = Number(payload.qtyReceived || 0);
+      const rate = Number(payload.unitAmt || 0);
+      const taxable = Number((qty * rate).toFixed(2));
+      const gstRate = payload.gstMode === 'IGST' ? Number(payload.igstRate || 0) : (Number(payload.cgstRate || 0) + Number(payload.sgstRate || 0));
+      const gstAmt = Number(((taxable * gstRate) / 100).toFixed(2));
+      const grandTotal = Number((taxable + gstAmt).toFixed(2));
+      const vType = String(payload.voucherType || 'Credit');
+      const sIdx = st.suppliers.findIndex(s => String(s.id) === String(payload.supplierId));
+      const supName = sIdx !== -1 ? st.suppliers[sIdx].name : (payload.supplierName || 'Vendor');
+      if (sIdx !== -1 && vType === 'Credit') {
+        st.suppliers[sIdx].balanceDue = Number((Number(st.suppliers[sIdx].balanceDue || 0) + grandTotal).toFixed(2));
+        st.suppliers[sIdx].ledgerId = 'LDG-7';
+        st.suppliers[sIdx].updatedAt = now;
+        localStorage.setItem(K.SUPPLIERS, JSON.stringify(st.suppliers));
+      }
+      const iIdx = st.inventory.findIndex(i => String(i.id) === String(payload.itemId));
+      const itemName = iIdx !== -1 ? st.inventory[iIdx].name : (payload.itemName || 'Raw Material');
+      const itemUnit = iIdx !== -1 ? st.inventory[iIdx].unit : (payload.unit || 'Unit');
+      if (iIdx !== -1) {
+        st.inventory[iIdx].currentStock = Number((Number(st.inventory[iIdx].currentStock || 0) + qty).toFixed(3));
+        st.inventory[iIdx].unitCost = rate;
+        st.inventory[iIdx].supplierId = payload.supplierId || '';
+        st.inventory[iIdx].supplierName = supName;
+        st.inventory[iIdx].updatedAt = now;
+        localStorage.setItem(K.INVENTORY, JSON.stringify(st.inventory));
+      }
+      const vchNo = payload.billNo ? ('PUR-' + payload.billNo) : ('PUR-' + Date.now().toString().slice(-5));
+      const vDate = payload.date || getLocalISODate(0);
+      st.accountingEntries.unshift({
+        id: 'VCH-PUR-' + Date.now().toString().slice(-6),
+        date: vDate,
+        voucherNo: vchNo,
+        ledgerId: 'LDG-1',
+        ledgerName: 'Milk, Tea & Raw Materials',
+        accountType: 'Expense',
+        entrySide: 'Dr',
+        amount: grandTotal,
+        paymentMode: vType === 'Credit' ? 'Credit' : (payload.paymentMode || 'Cash'),
+        narration: `Purchase [${vType}]: ${qty} ${itemUnit} ${itemName} @ ₹${rate.toFixed(2)} + GST ${gstRate}% (₹${gstAmt.toFixed(2)}) | Vendor: ${supName}${payload.billNo ? ' | Bill: ' + payload.billNo : ''}${payload.narration ? ' — ' + payload.narration : ''}`,
+        createdBy: payload.createdBy || 'Owner',
+        updatedAt: now,
+        subAccountId: String(payload.supplierId || '').trim()
+      });
+      if (vType === 'Credit') {
+        st.accountingEntries.unshift({
+          id: 'VCH-PURCR-' + Date.now().toString().slice(-6),
+          date: vDate,
+          voucherNo: vchNo,
+          ledgerId: 'LDG-7',
+          ledgerName: 'Vendor Payables & Dues',
+          accountType: 'Liability',
+          entrySide: 'Cr',
+          amount: grandTotal,
+          paymentMode: 'Credit',
+          narration: `Credit Purchase Payable (${supName})${payload.billNo ? ' • Bill #' + payload.billNo : ''}${payload.narration ? ' — ' + payload.narration : ''}`,
+          createdBy: payload.createdBy || 'Owner',
+          updatedAt: now,
+          subAccountId: String(payload.supplierId || '').trim()
+        });
+      }
+      localStorage.setItem(K.ACCOUNTING_ENTRIES, JSON.stringify(st.accountingEntries));
+      return { recorded: true, grandTotal };
     }
 
     if (action === 'saveDailyCashClosing') {

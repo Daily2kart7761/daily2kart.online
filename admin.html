@@ -25,7 +25,7 @@
         <div class="w-14 h-14 rounded-2xl bg-gradient-to-br from-amber-400 to-orange-600 text-white flex items-center justify-center text-2xl mx-auto shadow-lg">🔐</div>
         <h1 class="text-xl font-extrabold text-stone-900">Admin ERP Portal</h1>
         <p class="text-xs text-stone-500">Enter 4-digit Admin Passcode to unlock</p>
-        <p class="text-[10px] font-mono text-amber-700 font-bold">Build: V6.20.48 • DAILY2KART ERP</p>
+        <p class="text-[10px] font-mono text-amber-700 font-bold">Build: V6.20.49 • DAILY2KART ERP</p>
       </div>
 
       <div class="space-y-2">
@@ -67,7 +67,7 @@
           <div class="flex items-center gap-2">
             <span id="admin-header-title" class="font-extrabold text-sm sm:text-base tracking-tight truncate">DAILY2KART ERP</span>
             <span id="active-admin-badge" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">Owner</span>
-            <span id="admin-version-badge" class="px-2 py-0.5 rounded-full text-[10px] font-mono font-extrabold bg-amber-400/20 text-amber-200 border border-amber-300/30">V6.20.48</span>
+            <span id="admin-version-badge" class="px-2 py-0.5 rounded-full text-[10px] font-mono font-extrabold bg-amber-400/20 text-amber-200 border border-amber-300/30">V6.20.49</span>
           </div>
           <div class="text-[11px] text-amber-200/80">3s Real-Time Cloud Sync Active</div>
         </div>
@@ -1082,12 +1082,103 @@
     <section id="module-inventory" class="hidden space-y-5">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 class="text-lg font-extrabold text-stone-900">📦 Raw Material Inventory &amp; Vendor Khata</h2>
-          <p class="text-xs text-stone-500">Low-stock items auto-highlight red in Google Sheet • Vendor payments auto-post to Accounting Book</p>
+          <h2 class="text-lg font-extrabold text-stone-900">📦 Raw Material Inventory, Purchase Voucher &amp; Vendor Khata</h2>
+          <p class="text-xs text-stone-500">Purchase Voucher auto-updates Stock, Suppliers (LDG-7) &amp; Accounts Multi-Ledger Report</p>
         </div>
-        <div class="flex gap-2">
-          <button type="button" onclick="openModal('modal-add-inventory')" class="px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow-sm">+ Add Raw Material</button>
-          <button type="button" onclick="openModal('modal-add-supplier')" class="px-3.5 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold shadow-sm">+ Add Supplier</button>
+        <div class="flex flex-wrap gap-2">
+          <button type="button" onclick="openGstMasterModal()" class="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-sm">🧾 GST Master</button>
+          <button type="button" onclick="openModal('modal-add-inventory')" class="px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow-sm">+ Add / Edit Item</button>
+          <button type="button" onclick="openModal('modal-add-supplier')" class="px-3.5 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold shadow-sm">+ Add / Edit Supplier</button>
+        </div>
+      </div>
+
+      <!-- PURCHASE VOUCHER ENTRY (STOCK + LDG-7 SUPPLIERS + LDG-1 ACCOUNTS) -->
+      <div class="bg-white rounded-2xl border border-amber-200 p-4 sm:p-5 shadow-sm space-y-3.5">
+        <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-stone-100">
+          <div>
+            <h3 class="font-extrabold text-sm text-stone-900">🧾 Purchase Voucher Entry (Stock In + Supplier Khata + Accounts)</h3>
+            <p class="text-[11px] text-stone-500">Grand Total posts to Raw Material (LDG-1) &amp; Credit Bills post to Supplier Payable (LDG-7)</p>
+          </div>
+          <span class="px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200 text-[10px] font-extrabold text-amber-900">Tally-Grade Sync</span>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div>
+            <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">1. Purchase Date</label>
+            <input id="pur-vch-date" type="date" class="w-full px-3 py-2 rounded-xl border border-stone-300 font-mono text-xs bg-white" />
+            <div id="pur-vch-date-dmy" class="text-[10px] font-mono text-stone-400 mt-0.5">dd/mm/yyyy</div>
+          </div>
+          <div>
+            <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">2. Purchase Voucher Type</label>
+            <select id="pur-vch-type" onchange="togglePurchasePayMode()" class="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs font-bold bg-stone-50">
+              <option value="Credit">Credit (Vendor Baki / LDG-7)</option>
+              <option value="Cash">Cash / Instant Paid</option>
+            </select>
+          </div>
+          <div id="pur-vch-paymode-wrap" class="hidden">
+            <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">Instant Payment Mode</label>
+            <select id="pur-vch-paymode" class="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs font-bold bg-white">
+              <option value="Cash">💵 Cash in Hand</option>
+              <option value="UPI">📱 UPI</option>
+              <option value="Bank">🏦 Bank Transfer</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">3. Supplier (LDG-7)</label>
+            <select id="pur-vch-supplier" class="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs font-bold bg-white"></select>
+          </div>
+          <div>
+            <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">Bill / Invoice No (Ref)</label>
+            <input id="pur-vch-billno" type="text" placeholder="e.g. INV-1042" class="w-full px-3 py-2 rounded-xl border border-stone-300 font-mono text-xs" />
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end">
+          <div class="lg:col-span-2">
+            <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">4. Particular (Item + Unit)</label>
+            <select id="pur-vch-item" onchange="onPurchaseItemChange()" class="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs font-bold bg-white"></select>
+          </div>
+          <div>
+            <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">Qty Received</label>
+            <input id="pur-vch-qty" type="number" step="0.01" min="0.01" value="1" oninput="recalcPurchaseVoucherTotals()" class="w-full px-3 py-2 rounded-xl border border-stone-300 font-mono text-xs font-bold" />
+          </div>
+          <div>
+            <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">Unit Amt (₹)</label>
+            <input id="pur-vch-rate" type="number" step="0.01" min="0" value="0" oninput="recalcPurchaseVoucherTotals()" class="w-full px-3 py-2 rounded-xl border border-stone-300 font-mono text-xs font-bold" />
+          </div>
+          <div>
+            <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">Taxable Total (₹)</label>
+            <input id="pur-vch-taxable" type="text" readonly value="0.00" class="w-full px-3 py-2 rounded-xl border border-stone-200 bg-stone-100 font-mono text-xs font-bold text-stone-700" />
+          </div>
+          <div>
+            <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">GST Mode</label>
+            <select id="pur-vch-gst-mode" onchange="recalcPurchaseVoucherTotals()" class="w-full px-2.5 py-2 rounded-xl border border-stone-300 text-xs font-bold bg-white">
+              <option value="CGST_SGST">CGST + SGST</option>
+              <option value="IGST">IGST</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-end">
+          <div class="lg:col-span-4">
+            <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">GST Slab (From GST Master)</label>
+            <select id="pur-vch-gst-slab" onchange="recalcPurchaseVoucherTotals()" class="w-full px-3 py-2 rounded-xl border border-indigo-300 bg-indigo-50/40 text-xs font-bold text-stone-900"></select>
+          </div>
+          <div class="lg:col-span-3">
+            <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">GST Breakup &amp; Grand Total</label>
+            <div id="pur-vch-grand-box" class="px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-300 font-mono text-xs font-extrabold text-emerald-900">
+              Grand Total: ₹0.00
+            </div>
+          </div>
+          <div class="lg:col-span-3">
+            <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">Narration / Notes</label>
+            <input id="pur-vch-narration" type="text" placeholder="e.g. Morning milk crate + delivery note" class="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs" />
+          </div>
+          <div class="lg:col-span-2">
+            <button type="button" onclick="submitPurchaseVoucher()" class="w-full py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-sm">
+              💾 Save Purchase
+            </button>
+          </div>
         </div>
       </div>
 
@@ -1098,16 +1189,19 @@
         </div>
 
         <div class="lg:col-span-5 bg-white rounded-2xl border border-stone-200 p-4 sm:p-5 shadow-sm space-y-3.5">
-          <h3 class="font-extrabold text-sm text-stone-900">🤝 Suppliers &amp; Vendor Ledger</h3>
+          <div class="flex items-center justify-between">
+            <h3 class="font-extrabold text-sm text-stone-900">🤝 Suppliers &amp; Vendor Ledger (LDG-7)</h3>
+            <button type="button" onclick="openMultiLedgerReportModal()" class="text-[11px] font-bold text-indigo-700 underline">View Statement ↗</button>
+          </div>
           <div id="suppliers-cards-list" class="space-y-2.5"></div>
 
           <div class="pt-3 border-t border-stone-100 space-y-2.5">
-            <div class="text-xs font-extrabold text-stone-800">Record Vendor Purchase / Payment (Auto-Accounting)</div>
+            <div class="text-xs font-extrabold text-stone-800">Record Vendor Payment / Adjustment (LDG-7)</div>
             <select id="sup-tx-supplier" class="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs font-bold bg-white"></select>
             <div class="grid grid-cols-2 gap-2">
               <select id="sup-tx-type" class="px-2.5 py-2 rounded-xl border border-stone-300 text-xs font-bold bg-stone-50">
-                <option value="CreditPurchase">Credit Purchase (+Liability)</option>
-                <option value="VendorPayment">Pay Vendor (Dr. Expense)</option>
+                <option value="VendorPayment">Pay Vendor (−Due)</option>
+                <option value="CreditPurchase">Direct Credit Bill (+Due)</option>
               </select>
               <input id="sup-tx-amount" type="number" min="1" placeholder="Amount ₹" class="px-2.5 py-2 rounded-xl border border-stone-300 font-mono text-xs" />
             </div>
@@ -1117,9 +1211,9 @@
                 <option value="UPI">📱 UPI</option>
                 <option value="Bank">🏦 Bank</option>
               </select>
-              <input id="sup-tx-notes" type="text" placeholder="Bill / Notes" class="px-2.5 py-2 rounded-xl border border-stone-300 text-xs" />
+              <input id="sup-tx-notes" type="text" placeholder="Bill Ref / Notes" class="px-2.5 py-2 rounded-xl border border-stone-300 text-xs" />
             </div>
-            <button type="button" onclick="submitSupplierTransaction()" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold">Save Vendor Entry &amp; Sync</button>
+            <button type="button" onclick="submitSupplierTransaction()" class="w-full py-2.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-extrabold">Save Vendor Entry &amp; Sync</button>
           </div>
         </div>
       </div>
@@ -1218,13 +1312,50 @@
     </section>
   </main>
 
+  <!-- MODAL: GST MASTER (PURCHASE TAX SLABS) -->
+  <div id="modal-gst-master" class="fixed inset-0 z-50 hidden bg-stone-950/70 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+    <div class="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-indigo-200 space-y-4 my-auto">
+      <div class="flex items-center justify-between pb-2 border-b border-stone-100">
+        <div>
+          <h3 class="text-base font-extrabold text-stone-900">🧾 GST Master (Purchase Tax Slabs)</h3>
+          <p class="text-[11px] text-stone-500">Add or edit IGST / CGST / SGST rates for Purchase Vouchers (Sale prices remain inclusive)</p>
+        </div>
+        <button type="button" onclick="closeModal('modal-gst-master')" class="w-8 h-8 rounded-full hover:bg-stone-100 text-stone-500 font-bold">✕</button>
+      </div>
+      <div id="gst-master-list" class="max-h-56 overflow-y-auto space-y-1.5 border border-stone-200 rounded-2xl p-2.5 bg-stone-50 text-xs"></div>
+      <div class="pt-2 border-t border-stone-100 space-y-2.5">
+        <div class="text-xs font-extrabold text-stone-800">Add / Update GST Slab</div>
+        <input id="gst-edit-id" type="hidden" value="" />
+        <div class="grid grid-cols-3 gap-2">
+          <div>
+            <label class="block text-[10px] font-bold text-stone-500 mb-1">IGST %</label>
+            <input id="gst-edit-igst" type="number" step="0.5" min="0" max="50" placeholder="18" oninput="syncCgstSgstFromIgst()" class="w-full px-2.5 py-2 rounded-xl border border-stone-300 font-mono text-xs" />
+          </div>
+          <div>
+            <label class="block text-[10px] font-bold text-stone-500 mb-1">CGST %</label>
+            <input id="gst-edit-cgst" type="number" step="0.25" min="0" max="25" placeholder="9" class="w-full px-2.5 py-2 rounded-xl border border-stone-300 font-mono text-xs" />
+          </div>
+          <div>
+            <label class="block text-[10px] font-bold text-stone-500 mb-1">SGST %</label>
+            <input id="gst-edit-sgst" type="number" step="0.25" min="0" max="25" placeholder="9" class="w-full px-2.5 py-2 rounded-xl border border-stone-300 font-mono text-xs" />
+          </div>
+        </div>
+        <div class="flex gap-2">
+          <button type="button" onclick="resetGstMasterForm()" class="px-3.5 py-2 rounded-xl border border-stone-300 text-xs font-bold">Reset</button>
+          <button type="button" onclick="saveGstMasterSlab()" class="flex-1 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold">Save GST Slab</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div id="modal-add-inventory" class="fixed inset-0 z-50 hidden bg-stone-950/70 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border border-stone-200 space-y-4">
       <div class="flex items-center justify-between pb-2 border-b border-stone-100">
-        <h3 class="text-base font-extrabold text-stone-900">Add Raw Material Stock</h3>
+        <h3 id="inv-modal-title" class="text-base font-extrabold text-stone-900">Add / Edit Raw Material Item</h3>
         <button onclick="closeModal('modal-add-inventory')" class="w-8 h-8 rounded-full hover:bg-stone-100 text-stone-500">✕</button>
       </div>
       <div class="space-y-3">
+        <input id="inv-edit-id" type="hidden" value="" />
         <input id="inv-new-name" type="text" placeholder="Material Name (e.g. Sugar, Ginger) *" class="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm" />
         <div class="grid grid-cols-2 gap-2">
           <input id="inv-new-unit" type="text" placeholder="Unit (Kg / Ltr / Pcs)" value="Kg" class="px-3 py-2 rounded-xl border border-stone-300 text-xs" />
@@ -1251,13 +1382,17 @@
   <div id="modal-add-supplier" class="fixed inset-0 z-50 hidden bg-stone-950/70 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border border-stone-200 space-y-4">
       <div class="flex items-center justify-between pb-2 border-b border-stone-100">
-        <h3 class="text-base font-extrabold text-stone-900">Add Vendor / Supplier</h3>
+        <h3 id="sup-modal-title" class="text-base font-extrabold text-stone-900">Add / Edit Vendor / Supplier (LDG-7)</h3>
         <button onclick="closeModal('modal-add-supplier')" class="w-8 h-8 rounded-full hover:bg-stone-100 text-stone-500">✕</button>
       </div>
       <div class="space-y-3">
+        <input id="sup-edit-id" type="hidden" value="" />
         <input id="sup-new-name" type="text" placeholder="Supplier Name *" class="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm" />
         <input id="sup-new-phone" type="tel" placeholder="Phone Number" class="w-full px-3 py-2 rounded-xl border border-stone-300 font-mono text-xs" />
         <input id="sup-new-cat" type="text" placeholder="Category (e.g. Dairy, Packaging)" class="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs" />
+        <div class="px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-[11px] font-bold text-amber-900">
+          Control Ledger: <span class="font-mono">LDG-7</span> (Sundry Creditors / Vendor Payables)
+        </div>
       </div>
       <div class="flex gap-2 pt-2">
         <button onclick="closeModal('modal-add-supplier')" class="flex-1 py-2.5 rounded-xl border border-stone-200 text-xs font-bold">Cancel</button>

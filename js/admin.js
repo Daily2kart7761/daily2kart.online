@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.48 - LIVE)
+ * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.49 - LIVE)
  * ============================================================================
  */
 
@@ -173,7 +173,7 @@
   };
 
   window.backupDatabaseJson = function () {
-    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.48', state: API.getState() };
+    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.49', state: API.getState() };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -1120,14 +1120,17 @@
       }).join('');
       const riderSubs = computeRiderCodSubLedgers();
       const riderOpts = riderSubs.map(r => `<option value="ridercod:${API.escapeHTML(r.name)}">🛵 LDG-8 Rider: ${API.escapeHTML(r.name)} (COD Receivable)</option>`).join('');
+      const supSubs = Array.isArray(st.suppliers) ? st.suppliers : [];
+      const supOpts = supSubs.map(s => `<option value="sup:${API.escapeHTML(String(s.id))}">🤝 LDG-7 Vendor: ${API.escapeHTML(s.name)} (${API.escapeHTML(s.id)})</option>`).join('');
       const modeOpts = MULTI_LEDGER_MODES.map(m => `<option value="mode:${API.escapeHTML(m)}">${API.escapeHTML(m)} (Mode)</option>`).join('');
       sel.innerHTML =
         `<option value="all">All Ledgers &amp; Modes</option>` +
         cbOpts +
         modeOpts +
+        supOpts +
         riderOpts +
         ledgers.map(l => `<option value="${API.escapeHTML(String(l.id))}">${API.escapeHTML(l.name)} (${API.escapeHTML(l.accountType)})</option>`).join('');
-      const validVals = ['all', ...cbAccounts.map(a => 'cba:' + a.id), ...MULTI_LEDGER_MODES.map(m => 'mode:' + m), ...riderSubs.map(r => 'ridercod:' + r.name), ...ledgers.map(l => String(l.id))];
+      const validVals = ['all', ...cbAccounts.map(a => 'cba:' + a.id), ...MULTI_LEDGER_MODES.map(m => 'mode:' + m), ...supSubs.map(s => 'sup:' + String(s.id)), ...riderSubs.map(r => 'ridercod:' + r.name), ...ledgers.map(l => String(l.id))];
       if (prev && validVals.includes(prev)) sel.value = prev;
     }
     const fromEl = document.getElementById('mlr-from-date');
@@ -1141,6 +1144,18 @@
 
   function entryMatchesMultiLedgerFilter(e, ldgId, st) {
     if (ldgId === 'all') return true;
+    if (String(ldgId).startsWith('sup:')) {
+      const targetSupId = String(ldgId).slice(4).trim();
+      const supObj = (st.suppliers || []).find(s => String(s.id).trim() === targetSupId);
+      const supNameLow = supObj ? String(supObj.name || '').trim().toLowerCase() : '';
+      const narLow = String(e.narration || '').trim().toLowerCase();
+      const subMatch = String(e.subAccountId || '').trim() === targetSupId;
+      const nameMatch = Boolean(supNameLow && (narLow.includes(`vendor: ${supNameLow}`) || narLow.includes(`(${supNameLow})`) || narLow.includes(`from ${supNameLow}`) || narLow.includes(`vendor ${supNameLow}`)));
+      if (!subMatch && !nameMatch) return false;
+      if (String(e.ledgerId || '') === 'LDG-7') return true;
+      if (String(e.ledgerId || '') === 'LDG-1' && narLow.startsWith('paid vendor')) return true;
+      return false;
+    }
     if (String(ldgId).startsWith('ridercod:')) {
       const targetRiderLow = String(ldgId).slice(9).trim().toLowerCase();
       if (String(e.ledgerId || '') !== 'LDG-8') return false;
@@ -1288,6 +1303,20 @@
       ? `<span class="text-[10px] font-normal text-stone-500 ml-1">(B/F from prior dates)</span>`
       : '';
 
+    let supSummaryBar = '';
+    if (String(rep.ldgVal || '').startsWith('sup:')) {
+      const targetSupId = String(rep.ldgVal).slice(4).trim();
+      const supObj = (API.getState().suppliers || []).find(s => String(s.id).trim() === targetSupId);
+      const liveSheetDue = supObj ? Number(supObj.balanceDue || 0) : rep.closingBal;
+      supSummaryBar = `
+        <div class="grid grid-cols-3 gap-2 p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-xs font-mono">
+          <div><span class="text-[10px] font-sans font-bold uppercase text-stone-500 block">Total Purchase (Cr.)</span><strong class="text-amber-900">₹${rep.crSum.toFixed(2)}</strong></div>
+          <div><span class="text-[10px] font-sans font-bold uppercase text-stone-500 block">Total Payment (Dr.)</span><strong class="text-emerald-700">₹${rep.drSum.toFixed(2)}</strong></div>
+          <div><span class="text-[10px] font-sans font-bold uppercase text-stone-500 block">Net Due (LDG-7)</span><strong class="text-rose-700">₹${liveSheetDue.toFixed(2)}</strong></div>
+        </div>
+      `;
+    }
+
     bodyEl.innerHTML = `
       <div class="p-3 rounded-xl bg-stone-50 border border-stone-200 flex flex-wrap items-center justify-between gap-2">
         <div>
@@ -1298,6 +1327,7 @@
           Opening Cash Amount: <span class="text-sky-800">${rep.effectiveOpening.toFixed(2)}</span>${bfHint}
         </div>
       </div>
+      ${supSummaryBar}
       <div class="overflow-x-auto border border-stone-200 rounded-xl">
         <table class="w-full text-left border-collapse text-xs">
           <thead class="bg-stone-100 text-[10px] uppercase">
@@ -3544,10 +3574,290 @@
     else showToast('Updated locally; configure GAS URL to build Sheet formula tabs', 'info');
   };
 
+  const DEFAULT_GST_SLABS = [
+    { id: 'gst-0', label: '0% (Exempt / Nil)', igst: 0, cgst: 0, sgst: 0 },
+    { id: 'gst-5', label: '5% GST (2.5% CGST + 2.5% SGST)', igst: 5, cgst: 2.5, sgst: 2.5 },
+    { id: 'gst-12', label: '12% GST (6% CGST + 6% SGST)', igst: 12, cgst: 6, sgst: 6 },
+    { id: 'gst-18', label: '18% GST (9% CGST + 9% SGST)', igst: 18, cgst: 9, sgst: 9 },
+    { id: 'gst-24', label: '24% GST (12% CGST + 12% SGST)', igst: 24, cgst: 12, sgst: 12 },
+    { id: 'gst-28', label: '28% GST (14% CGST + 14% SGST)', igst: 28, cgst: 14, sgst: 14 }
+  ];
+
+  function getGstSlabsList() {
+    const st = API.getState();
+    const raw = st.settings && st.settings.gst_slabs;
+    if (Array.isArray(raw) && raw.length > 0) return raw;
+    return DEFAULT_GST_SLABS;
+  }
+
+  function formatIsoToDmy(isoStr) {
+    const parts = String(isoStr || '').split('-');
+    if (parts.length !== 3) return 'dd/mm/yyyy';
+    return `${parts[2]}/${parts[1]}/${parts[0]}`;
+  }
+
+  window.openGstMasterModal = function () {
+    resetGstMasterForm();
+    renderGstMasterList();
+    openModal('modal-gst-master');
+  };
+
+  window.renderGstMasterList = function () {
+    const listEl = document.getElementById('gst-master-list');
+    if (!listEl) return;
+    const slabs = getGstSlabsList();
+    listEl.innerHTML = slabs.map(s => `
+      <div class="p-2 rounded-xl bg-white border border-stone-200 flex items-center justify-between gap-2">
+        <div>
+          <div class="font-bold text-stone-900">IGST ${Number(s.igst || 0)}% • CGST ${Number(s.cgst || 0)}% + SGST ${Number(s.sgst || 0)}%</div>
+          <div class="text-[10px] text-stone-500">${API.escapeHTML(s.label || '')}</div>
+        </div>
+        <div class="flex gap-1">
+          <button type="button" onclick="editGstSlab('${API.escapeHTML(String(s.id))}')" class="px-2 py-1 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-800 text-[10px] font-bold">Edit</button>
+          ${Number(s.igst || 0) > 0 ? `<button type="button" onclick="deleteGstSlab('${API.escapeHTML(String(s.id))}')" class="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-[10px] font-bold">Del</button>` : ''}
+        </div>
+      </div>
+    `).join('');
+  };
+
+  window.syncCgstSgstFromIgst = function () {
+    const igst = Number(document.getElementById('gst-edit-igst')?.value || 0);
+    const half = Number((igst / 2).toFixed(2));
+    const cEl = document.getElementById('gst-edit-cgst');
+    const sEl = document.getElementById('gst-edit-sgst');
+    if (cEl) cEl.value = half;
+    if (sEl) sEl.value = half;
+  };
+
+  window.resetGstMasterForm = function () {
+    const idEl = document.getElementById('gst-edit-id');
+    const iEl = document.getElementById('gst-edit-igst');
+    const cEl = document.getElementById('gst-edit-cgst');
+    const sEl = document.getElementById('gst-edit-sgst');
+    if (idEl) idEl.value = '';
+    if (iEl) iEl.value = '';
+    if (cEl) cEl.value = '';
+    if (sEl) sEl.value = '';
+  };
+
+  window.editGstSlab = function (slabId) {
+    const slab = getGstSlabsList().find(s => String(s.id) === String(slabId));
+    if (!slab) return;
+    document.getElementById('gst-edit-id').value = slab.id;
+    document.getElementById('gst-edit-igst').value = slab.igst;
+    document.getElementById('gst-edit-cgst').value = slab.cgst;
+    document.getElementById('gst-edit-sgst').value = slab.sgst;
+  };
+
+  window.saveGstMasterSlab = async function () {
+    const editId = document.getElementById('gst-edit-id')?.value.trim() || '';
+    const igst = Number(document.getElementById('gst-edit-igst')?.value);
+    const cgst = Number(document.getElementById('gst-edit-cgst')?.value);
+    const sgst = Number(document.getElementById('gst-edit-sgst')?.value);
+    if (!Number.isFinite(igst) || igst < 0 || !Number.isFinite(cgst) || cgst < 0 || !Number.isFinite(sgst) || sgst < 0) {
+      showToast('Enter valid IGST, CGST and SGST %', 'error');
+      return;
+    }
+    const label = igst === 0 ? '0% (Exempt / Nil)' : `${igst}% GST (${cgst}% CGST + ${sgst}% SGST)`;
+    const slabs = [...getGstSlabsList()];
+    if (editId) {
+      const idx = slabs.findIndex(s => String(s.id) === editId);
+      if (idx !== -1) slabs[idx] = { id: editId, label, igst, cgst, sgst };
+      else slabs.push({ id: editId, label, igst, cgst, sgst });
+    } else {
+      slabs.push({ id: 'gst-' + Date.now().toString().slice(-5), label, igst, cgst, sgst });
+    }
+    await API.pushMutation('saveSetting', { key: 'gst_slabs', value: slabs });
+    resetGstMasterForm();
+    renderGstMasterList();
+    renderInventoryModule();
+    showToast('GST Master slab saved!', 'success');
+  };
+
+  window.deleteGstSlab = async function (slabId) {
+    const slabs = getGstSlabsList().filter(s => String(s.id) !== String(slabId));
+    await API.pushMutation('saveSetting', { key: 'gst_slabs', value: slabs });
+    renderGstMasterList();
+    renderInventoryModule();
+    showToast('GST slab removed', 'info');
+  };
+
+  window.togglePurchasePayMode = function () {
+    const vType = document.getElementById('pur-vch-type')?.value || 'Credit';
+    const wrap = document.getElementById('pur-vch-paymode-wrap');
+    if (wrap) {
+      if (vType === 'Credit') wrap.classList.add('hidden');
+      else wrap.classList.remove('hidden');
+    }
+  };
+
+  window.onPurchaseItemChange = function () {
+    const itemId = document.getElementById('pur-vch-item')?.value || '';
+    const item = (API.getState().inventory || []).find(i => String(i.id) === String(itemId));
+    const rateEl = document.getElementById('pur-vch-rate');
+    if (item && rateEl) {
+      rateEl.value = Number(item.unitCost || 0);
+    }
+    recalcPurchaseVoucherTotals();
+  };
+
+  window.recalcPurchaseVoucherTotals = function () {
+    const dateVal = document.getElementById('pur-vch-date')?.value || '';
+    const dmyEl = document.getElementById('pur-vch-date-dmy');
+    if (dmyEl) dmyEl.textContent = formatIsoToDmy(dateVal);
+
+    const qty = Number(document.getElementById('pur-vch-qty')?.value || 0);
+    const rate = Number(document.getElementById('pur-vch-rate')?.value || 0);
+    const taxable = Number((Math.max(0, qty) * Math.max(0, rate)).toFixed(2));
+    const taxEl = document.getElementById('pur-vch-taxable');
+    if (taxEl) taxEl.value = taxable.toFixed(2);
+
+    const gstMode = document.getElementById('pur-vch-gst-mode')?.value || 'CGST_SGST';
+    const slabId = document.getElementById('pur-vch-gst-slab')?.value || '';
+    const slab = getGstSlabsList().find(s => String(s.id) === String(slabId)) || getGstSlabsList()[0];
+    const igstR = Number(slab ? slab.igst : 0);
+    const cgstR = Number(slab ? slab.cgst : 0);
+    const sgstR = Number(slab ? slab.sgst : 0);
+    const effRate = gstMode === 'IGST' ? igstR : (cgstR + sgstR);
+    const gstAmt = Number(((taxable * effRate) / 100).toFixed(2));
+    const grandTotal = Number((taxable + gstAmt).toFixed(2));
+
+    const grandEl = document.getElementById('pur-vch-grand-box');
+    if (grandEl) {
+      const taxText = effRate > 0
+        ? (gstMode === 'IGST' ? `IGST ${igstR}%: ₹${gstAmt.toFixed(2)}` : `CGST ${cgstR}% + SGST ${sgstR}%: ₹${gstAmt.toFixed(2)}`)
+        : 'GST: ₹0.00';
+      grandEl.innerHTML = `<div class="text-[10px] font-normal text-emerald-700">${taxText}</div><div>Grand Total: ₹${grandTotal.toFixed(2)}</div>`;
+    }
+  };
+
+  window.submitPurchaseVoucher = async function () {
+    const dateVal = document.getElementById('pur-vch-date')?.value || API.getLocalISODate(0);
+    const voucherType = document.getElementById('pur-vch-type')?.value || 'Credit';
+    const paymentMode = voucherType === 'Credit' ? 'Credit' : (document.getElementById('pur-vch-paymode')?.value || 'Cash');
+    const supplierId = document.getElementById('pur-vch-supplier')?.value || '';
+    const itemId = document.getElementById('pur-vch-item')?.value || '';
+    const billNo = document.getElementById('pur-vch-billno')?.value.trim() || '';
+    const qtyReceived = Number(document.getElementById('pur-vch-qty')?.value || 0);
+    const unitAmt = Number(document.getElementById('pur-vch-rate')?.value || 0);
+    const gstMode = document.getElementById('pur-vch-gst-mode')?.value || 'CGST_SGST';
+    const slabId = document.getElementById('pur-vch-gst-slab')?.value || '';
+    const narration = document.getElementById('pur-vch-narration')?.value.trim() || '';
+
+    const st = API.getState();
+    const sup = (st.suppliers || []).find(s => String(s.id) === String(supplierId));
+    const item = (st.inventory || []).find(i => String(i.id) === String(itemId));
+    const slab = getGstSlabsList().find(s => String(s.id) === String(slabId)) || getGstSlabsList()[0];
+
+    if (!sup) { showToast('Please select a Supplier (LDG-7)', 'error'); return; }
+    if (!item) { showToast('Please select an Item from Particular', 'error'); return; }
+    if (qtyReceived <= 0 || unitAmt <= 0) { showToast('Enter valid Qty Received and Unit Amount', 'error'); return; }
+
+    const admin = getActiveAdmin();
+    await API.pushMutation('recordPurchaseVoucher', {
+      date: dateVal,
+      voucherType,
+      paymentMode,
+      supplierId: sup.id,
+      supplierName: sup.name,
+      itemId: item.id,
+      itemName: item.name,
+      unit: item.unit,
+      qtyReceived,
+      unitAmt,
+      gstMode,
+      igstRate: Number(slab ? slab.igst : 0),
+      cgstRate: Number(slab ? slab.cgst : 0),
+      sgstRate: Number(slab ? slab.sgst : 0),
+      billNo,
+      narration,
+      createdBy: admin ? admin.name : 'Owner'
+    });
+
+    document.getElementById('pur-vch-billno').value = '';
+    document.getElementById('pur-vch-qty').value = '1';
+    document.getElementById('pur-vch-narration').value = '';
+    await API.pullFromServer({ role: 'syncAdmin' });
+    renderAllModules();
+    showToast(`✅ Purchase Voucher saved! Stock +${qtyReceived} ${item.unit} & ${sup.name} (LDG-7) synced.`, 'success');
+  };
+
+  window.openSupMultiLedgerReport = function (supplierId) {
+    openMultiLedgerReportModal();
+    const sel = document.getElementById('mlr-ledger-select');
+    if (sel) {
+      const targetVal = 'sup:' + String(supplierId || '').trim();
+      if (Array.from(sel.options).some(o => o.value === targetVal)) {
+        sel.value = targetVal;
+        renderMultiLedgerReportView();
+      }
+    }
+  };
+
+  window.openEditInventoryModal = function (itemId) {
+    const item = (API.getState().inventory || []).find(i => String(i.id) === String(itemId));
+    if (!item) return;
+    document.getElementById('inv-modal-title').textContent = 'Edit Raw Material Item';
+    document.getElementById('inv-edit-id').value = item.id;
+    document.getElementById('inv-new-name').value = item.name || '';
+    document.getElementById('inv-new-unit').value = item.unit || 'Kg';
+    document.getElementById('inv-new-cost').value = Number(item.unitCost || 0);
+    document.getElementById('inv-new-cur').value = Number(item.currentStock || 0);
+    document.getElementById('inv-new-min').value = Number(item.minStock || 0);
+    openModal('modal-add-inventory');
+  };
+
+  window.openEditSupplierModal = function (supplierId) {
+    const sup = (API.getState().suppliers || []).find(s => String(s.id) === String(supplierId));
+    if (!sup) return;
+    document.getElementById('sup-modal-title').textContent = 'Edit Vendor / Supplier (LDG-7)';
+    document.getElementById('sup-edit-id').value = sup.id;
+    document.getElementById('sup-new-name').value = sup.name || '';
+    document.getElementById('sup-new-phone').value = sup.phone || '';
+    document.getElementById('sup-new-cat').value = sup.category || 'General';
+    openModal('modal-add-supplier');
+  };
+
   function renderInventoryModule() {
     const st = API.getState();
     const invList = st.inventory || [];
     const supList = st.suppliers || [];
+
+    const pDateEl = document.getElementById('pur-vch-date');
+    if (pDateEl && !pDateEl.value) pDateEl.value = API.getLocalISODate(0);
+    if (pDateEl) {
+      pDateEl.onchange = () => recalcPurchaseVoucherTotals();
+    }
+
+    const pSupSel = document.getElementById('pur-vch-supplier');
+    if (pSupSel) {
+      const prevPSup = pSupSel.value;
+      pSupSel.innerHTML = supList.map(s => `<option value="${API.escapeHTML(s.id)}">${API.escapeHTML(s.name)} [LDG-7 • Due: ₹${Number(s.balanceDue || 0).toFixed(0)}]</option>`).join('');
+      if (prevPSup && supList.some(s => String(s.id) === String(prevPSup))) pSupSel.value = prevPSup;
+    }
+
+    const pItemSel = document.getElementById('pur-vch-item');
+    if (pItemSel) {
+      const prevPItem = pItemSel.value;
+      pItemSel.innerHTML = invList.map(i => `<option value="${API.escapeHTML(i.id)}">${API.escapeHTML(i.name)} (${API.escapeHTML(i.unit)}) — Stock: ${i.currentStock}</option>`).join('');
+      if (prevPItem && invList.some(i => String(i.id) === String(prevPItem))) {
+        pItemSel.value = prevPItem;
+      } else if (invList.length > 0 && Number(document.getElementById('pur-vch-rate')?.value || 0) === 0) {
+        const rateEl = document.getElementById('pur-vch-rate');
+        if (rateEl) rateEl.value = Number(invList[0].unitCost || 0);
+      }
+    }
+
+    const pGstSel = document.getElementById('pur-vch-gst-slab');
+    if (pGstSel) {
+      const prevSlab = pGstSel.value;
+      const slabs = getGstSlabsList();
+      pGstSel.innerHTML = slabs.map(s => `<option value="${API.escapeHTML(String(s.id))}">${API.escapeHTML(s.label)}</option>`).join('');
+      if (prevSlab && slabs.some(s => String(s.id) === String(prevSlab))) pGstSel.value = prevSlab;
+    }
+
+    togglePurchasePayMode();
+    recalcPurchaseVoucherTotals();
 
     document.getElementById('inventory-items-list').innerHTML = invList.map(item => {
       const isLow = Number(item.currentStock) <= Number(item.minStock);
@@ -3558,9 +3868,12 @@
               <div class="font-bold text-xs text-stone-900">${API.escapeHTML(item.name)}</div>
               <div class="text-[10px] text-stone-500">Min Alert: ${item.minStock} ${API.escapeHTML(item.unit)} • ₹${item.unitCost}/${API.escapeHTML(item.unit)}</div>
             </div>
-            <span class="px-2 py-0.5 rounded text-[10px] font-extrabold ${isLow ? 'bg-rose-600 text-white' : 'bg-emerald-100 text-emerald-800'}">
-              ${isLow ? '⚠️ LOW' : 'OK'}
-            </span>
+            <div class="flex items-center gap-1">
+              <button type="button" onclick="openEditInventoryModal('${API.escapeHTML(item.id)}')" class="px-2 py-0.5 rounded bg-white border border-stone-300 text-[10px] font-bold text-stone-700">Edit</button>
+              <span class="px-2 py-0.5 rounded text-[10px] font-extrabold ${isLow ? 'bg-rose-600 text-white' : 'bg-emerald-100 text-emerald-800'}">
+                ${isLow ? '⚠️ LOW' : 'OK'}
+              </span>
+            </div>
           </div>
           <div class="flex items-center justify-between pt-1 border-t border-stone-200/70">
             <span class="font-mono font-extrabold text-sm">${item.currentStock} ${API.escapeHTML(item.unit)}</span>
@@ -3575,13 +3888,17 @@
     }).join('');
 
     document.getElementById('suppliers-cards-list').innerHTML = supList.map(s => `
-      <div class="p-3 rounded-xl bg-stone-50 border border-stone-200 flex items-center justify-between text-xs">
-        <div>
-          <div class="font-bold text-stone-900">${API.escapeHTML(s.name)}</div>
+      <div class="p-3 rounded-xl bg-stone-50 border border-stone-200 flex items-center justify-between gap-2 text-xs">
+        <div class="min-w-0">
+          <div class="font-bold text-stone-900 truncate">${API.escapeHTML(s.name)} <span class="text-[10px] font-mono text-amber-800">[${API.escapeHTML(s.ledgerId || 'LDG-7')}]</span></div>
           <div class="text-[10px] text-stone-500">${API.escapeHTML(s.category)} ${s.phone ? `• ${API.escapeHTML(s.phone)}` : ''}</div>
+          <div class="flex gap-2 mt-1">
+            <button type="button" onclick="openEditSupplierModal('${API.escapeHTML(s.id)}')" class="text-[10px] font-bold text-stone-700 underline">Edit</button>
+            <button type="button" onclick="openSupMultiLedgerReport('${API.escapeHTML(s.id)}')" class="text-[10px] font-bold text-indigo-700 underline">Ledger Report</button>
+          </div>
         </div>
-        <div class="text-right font-mono">
-          <div class="text-[10px] text-stone-400">Due (Liability)</div>
+        <div class="text-right font-mono shrink-0">
+          <div class="text-[10px] text-stone-400">Due (LDG-7)</div>
           <strong class="${Number(s.balanceDue) > 0 ? 'text-rose-700' : 'text-emerald-700'}">₹${Number(s.balanceDue || 0).toFixed(2)}</strong>
         </div>
       </div>
@@ -3599,34 +3916,42 @@
   };
 
   window.saveNewInventoryItem = async function () {
+    const editId = document.getElementById('inv-edit-id')?.value.trim() || '';
     const name = document.getElementById('inv-new-name').value.trim();
     const unit = document.getElementById('inv-new-unit').value.trim() || 'Kg';
     const unitCost = Number(document.getElementById('inv-new-cost').value) || 0;
     const currentStock = Number(document.getElementById('inv-new-cur').value) || 0;
     const minStock = Number(document.getElementById('inv-new-min').value) || 0;
     if (!name) { showToast('Enter raw material name', 'error'); return; }
-    const id = 'INV-' + Date.now().toString().slice(-5);
+    const id = editId || ('INV-' + Date.now().toString().slice(-5));
     await API.pushMutation('saveInventoryItem', { item: { id, name, unit, unitCost, currentStock, minStock } });
+    document.getElementById('inv-edit-id').value = '';
+    document.getElementById('inv-modal-title').textContent = 'Add / Edit Raw Material Item';
     document.getElementById('inv-new-name').value = '';
     document.getElementById('inv-new-cost').value = '';
     closeModal('modal-add-inventory');
     renderInventoryModule();
-    showToast('Raw material added & synced!', 'success');
+    showToast(editId ? 'Item updated & synced!' : 'Raw material added & synced!', 'success');
   };
 
   window.saveNewSupplier = async function () {
+    const editId = document.getElementById('sup-edit-id')?.value.trim() || '';
     const name = document.getElementById('sup-new-name').value.trim();
     const phone = document.getElementById('sup-new-phone').value.trim();
     const category = document.getElementById('sup-new-cat').value.trim() || 'General';
     if (!name) { showToast('Enter supplier name', 'error'); return; }
-    const id = 'SUP-' + Date.now().toString().slice(-5);
-    await API.pushMutation('saveSupplier', { supplier: { id, name, phone, category, balanceDue: 0 } });
+    const existing = editId ? (API.getState().suppliers || []).find(s => String(s.id) === editId) : null;
+    const id = editId || ('SUP-' + Date.now().toString().slice(-5));
+    const balanceDue = existing ? Number(existing.balanceDue || 0) : 0;
+    await API.pushMutation('saveSupplier', { supplier: { id, name, phone, category, balanceDue, ledgerId: 'LDG-7' } });
+    document.getElementById('sup-edit-id').value = '';
+    document.getElementById('sup-modal-title').textContent = 'Add / Edit Vendor / Supplier (LDG-7)';
     document.getElementById('sup-new-name').value = '';
     document.getElementById('sup-new-phone').value = '';
     document.getElementById('sup-new-cat').value = '';
     closeModal('modal-add-supplier');
     renderInventoryModule();
-    showToast('Supplier added & synced!', 'success');
+    showToast(editId ? 'Supplier updated (LDG-7)!' : 'Supplier added (LDG-7) & synced!', 'success');
   };
 
   window.submitSupplierTransaction = async function () {
@@ -3652,7 +3977,7 @@
     document.getElementById('sup-tx-amount').value = '';
     document.getElementById('sup-tx-notes').value = '';
     renderInventoryModule();
-    showToast('Vendor transaction & Accounting entry synced!', 'success');
+    showToast('Vendor transaction & LDG-7 Ledger synced!', 'success');
   };
 
   function getDayCashMetrics(dateStr) {
