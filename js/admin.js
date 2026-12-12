@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.43 - LIVE)
+ * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.45 - LIVE)
  * ============================================================================
  */
 
@@ -42,11 +42,17 @@
     const errEl = document.getElementById('lock-pin-error');
     const pin = String(pinInp ? pinInp.value : '').replace(/\D/g, '').trim();
     if (!/^\d{4}$/.test(pin)) {
-      if (errEl) errEl.textContent = 'Enter your 4-digit private passcode (Default Owner PIN: 2026).';
+      if (errEl) errEl.textContent = 'Enter 4-digit PIN (Sheet PIN or Default Owner PIN: 2026).';
       return;
     }
 
-    const st = (typeof API !== 'undefined' && API && typeof API.getState === 'function') ? API.getState() : { admins: [] };
+    let st = { admins: [] };
+    try {
+      if (typeof API !== 'undefined' && API && typeof API.getState === 'function') {
+        st = API.getState() || { admins: [] };
+      }
+    } catch (_) {}
+
     let adminsList = Array.isArray(st.admins) ? st.admins : [];
     if (!adminsList.length) {
       try {
@@ -62,7 +68,9 @@
       return s === 'true' || s === '1' || s === 'yes' || s === 'active' || a.active === true;
     };
 
-    let matched = adminsList.find(a => isAdminActive(a) && String(a.pin ?? '').replace(/\.0$/, '').trim() === pin);
+    let matched = adminsList.find(a =>
+      isAdminActive(a) && String(a.pin ?? '').replace(/\.0$/, '').trim() === pin
+    );
 
     const defaultMasterPin = String((CFG && CFG.DEFAULT_OWNER_PIN) || '2026').trim();
     if (!matched && pin === defaultMasterPin) {
@@ -73,7 +81,7 @@
     }
 
     if (!matched) {
-      if (errEl) errEl.textContent = 'Invalid passcode. Use Default Owner PIN 2026 or active staff PIN.';
+      if (errEl) errEl.textContent = 'Invalid passcode. Enter active PIN from Admins tab or 2026.';
       if (pinInp) pinInp.value = '';
       return;
     }
@@ -84,6 +92,7 @@
       role: String(matched.role || 'Owner').trim(),
       active: true
     };
+
     try {
       sessionStorage.setItem(K.ACTIVE_ADMIN_SESSION, JSON.stringify(cleanSessionAdmin));
     } catch (_) {}
@@ -164,7 +173,7 @@
   };
 
   window.backupDatabaseJson = function () {
-    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.43', state: API.getState() };
+    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.45', state: API.getState() };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);

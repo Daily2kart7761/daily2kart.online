@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.43 - LIVE)
+ * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.45 - LIVE)
  * ============================================================================
  */
 
@@ -358,7 +358,13 @@
       categories: JSON.parse(localStorage.getItem(K.CATEGORIES) || '[]'),
       items: JSON.parse(localStorage.getItem(K.ITEMS) || '[]'),
       orders: expireStaleAwaitingOrdersLocal(JSON.parse(localStorage.getItem(K.ORDERS) || '[]')),
-      admins: JSON.parse(localStorage.getItem(K.ADMINS) || '[]'),
+      admins: (() => {
+        try {
+          const parsed = JSON.parse(localStorage.getItem(K.ADMINS) || '[]');
+          if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        } catch (_) {}
+        return [{ id: 'ADM-1', name: 'Main Owner', role: 'Owner', pin: String(CFG.DEFAULT_OWNER_PIN || '2026'), active: true }];
+      })(),
       ledgers: JSON.parse(localStorage.getItem(K.LEDGERS) || '[]'),
       accountingEntries: JSON.parse(localStorage.getItem(K.ACCOUNTING_ENTRIES) || '[]'),
       inventory: JSON.parse(localStorage.getItem(K.INVENTORY) || '[]'),
