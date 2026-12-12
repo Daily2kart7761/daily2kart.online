@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.51 - LIVE)
+ * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.52 - LIVE)
  * ============================================================================
  */
 
@@ -173,7 +173,7 @@
   };
 
   window.backupDatabaseJson = function () {
-    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.51', state: API.getState() };
+    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.52', state: API.getState() };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -3992,6 +3992,91 @@
     openModal('modal-add-inventory');
   };
 
+  let suppliersPage = 1;
+  const SUPPLIERS_PAGE_SIZE = 4;
+
+  window.setSuppliersPage = function (pageNum) {
+    const total = (API.getState().suppliers || []).length;
+    const totalPages = Math.max(1, Math.ceil(total / SUPPLIERS_PAGE_SIZE));
+    suppliersPage = Math.min(totalPages, Math.max(1, Number(pageNum) || 1));
+    renderInventoryModule();
+  };
+
+  function buildDrCrAccountSelectHtml(selectedVal) {
+    const st = API.getState();
+    const supList = Array.isArray(st.suppliers) ? st.suppliers : [];
+    const cbList = getCashBankAccountsList();
+
+    const supOpts = supList.map(s => {
+      const val = 'sup:' + String(s.id);
+      const sel = String(val) === String(selectedVal) ? ' selected' : '';
+      return `<option value="${API.escapeHTML(val)}"${sel}>🤝 ${API.escapeHTML(s.name)} [LDG-7 • Due: ₹${Number(s.balanceDue || 0).toFixed(0)}]</option>`;
+    }).join('');
+
+    const cbOpts = cbList.map(acc => {
+      const val = 'cba:' + String(acc.id);
+      const icon = acc.subType === 'Cash' ? '💵' : (acc.subType === 'Bank' ? '🏦' : (acc.subType === 'Card' ? '💳' : '📱'));
+      const sel = String(val) === String(selectedVal) ? ' selected' : '';
+      return `<option value="${API.escapeHTML(val)}"${sel}>${icon} ${API.escapeHTML(acc.name)} (${API.escapeHTML(acc.subType)}) [LDG-5]</option>`;
+    }).join('');
+
+    return `<optgroup label="Vendors / Suppliers (LDG-7)">${supOpts}</optgroup><optgroup label="Cash &amp; Bank Accounts (LDG-5)">${cbOpts}</optgroup>`;
+  }
+
+  window.syncSupVoucherDirectionFromDrCr = function (changedSide) {
+    const drEl = document.getElementById('sup-dr-account');
+    const crEl = document.getElementById('sup-cr-account');
+    if (!drEl || !crEl) return;
+    const drVal = String(drEl.value || '');
+    const crVal = String(crEl.value || '');
+    const cbList = getCashBankAccountsList();
+    const supList = API.getState().suppliers || [];
+    const defCbVal = 'cba:' + (cbList[0] ? cbList[0].id : 'CBA-CASH-DEFAULT');
+    const defSupVal = supList[0] ? ('sup:' + supList[0].id) : '';
+
+    if (changedSide === 'cr') {
+      if (crVal.startsWith('cba:') && drVal.startsWith('cba:') && defSupVal) {
+        drEl.value = defSupVal;
+      } else if (crVal.startsWith('sup:') && drVal.startsWith('sup:')) {
+        drEl.value = defCbVal;
+      }
+    } else {
+      if (drVal.startsWith('sup:') && crVal.startsWith('sup:')) {
+        crEl.value = defCbVal;
+      } else if (drVal.startsWith('cba:') && crVal.startsWith('cba:') && defSupVal) {
+        crEl.value = defSupVal;
+      }
+    }
+  };
+
+  function renderSuppliersPaginationBar(totalItems) {
+    const bar = document.getElementById('suppliers-pagination-bar');
+    if (!bar) return;
+    const totalPages = Math.max(1, Math.ceil(totalItems / SUPPLIERS_PAGE_SIZE));
+    if (suppliersPage > totalPages) suppliersPage = totalPages;
+    if (totalItems <= SUPPLIERS_PAGE_SIZE) {
+      bar.innerHTML = `<span class="text-stone-400 font-mono">Showing ${totalItems} supplier${totalItems === 1 ? '' : 's'}</span>`;
+      return;
+    }
+
+    const pageNums = [];
+    for (let p = 1; p <= totalPages; p++) {
+      pageNums.push(
+        `<button type="button" onclick="setSuppliersPage(${p})" class="px-2 py-0.5 rounded-lg font-mono font-bold ${p === suppliersPage ? 'bg-stone-900 text-white' : 'bg-stone-100 hover:bg-stone-200 text-stone-700'}">${p}</button>`
+      );
+    }
+
+    bar.innerHTML = `
+      <div class="flex items-center gap-1">
+        <button type="button" onclick="setSuppliersPage(${suppliersPage - 1})" ${suppliersPage <= 1 ? 'disabled' : ''} class="px-2 py-0.5 rounded-lg bg-stone-100 hover:bg-stone-200 disabled:opacity-40 font-mono font-bold">&lt;--</button>
+        ${pageNums.join('')}
+        <button type="button" onclick="setSuppliersPage(${suppliersPage + 1})" ${suppliersPage >= totalPages ? 'disabled' : ''} class="px-2 py-0.5 rounded-lg bg-stone-100 hover:bg-stone-200 disabled:opacity-40 font-mono font-bold">Next</button>
+        <button type="button" onclick="setSuppliersPage(${totalPages})" ${suppliersPage >= totalPages ? 'disabled' : ''} class="px-2 py-0.5 rounded-lg bg-stone-100 hover:bg-stone-200 disabled:opacity-40 font-mono font-bold">Last --&gt;</button>
+      </div>
+      <span class="text-stone-500 font-mono">Page ${suppliersPage}/${totalPages}</span>
+    `;
+  }
+
   window.openEditSupplierModal = function (supplierId) {
     const sup = (API.getState().suppliers || []).find(s => String(s.id) === String(supplierId));
     if (!sup) return;
@@ -4007,6 +4092,7 @@
     const st = API.getState();
     const invList = st.inventory || [];
     const supList = st.suppliers || [];
+    const cbList = getCashBankAccountsList();
 
     const pDateEl = document.getElementById('pur-vch-date');
     if (pDateEl && !pDateEl.value) pDateEl.value = API.getLocalISODate(0);
@@ -4023,7 +4109,6 @@
 
     populatePurchaseAndVendorCashBankDropdowns();
     togglePurchasePayMode();
-    toggleVendorPaymentAccountWrap();
     renderPurchaseVoucherRows();
     recalcPurchaseVoucherTotals();
 
@@ -4055,7 +4140,12 @@
       `;
     }).join('');
 
-    document.getElementById('suppliers-cards-list').innerHTML = supList.map(s => `
+    const totalPages = Math.max(1, Math.ceil(supList.length / SUPPLIERS_PAGE_SIZE));
+    if (suppliersPage > totalPages) suppliersPage = totalPages;
+    const startIdx = (suppliersPage - 1) * SUPPLIERS_PAGE_SIZE;
+    const pageSuppliers = supList.slice(startIdx, startIdx + SUPPLIERS_PAGE_SIZE);
+
+    document.getElementById('suppliers-cards-list').innerHTML = pageSuppliers.map(s => `
       <div class="p-3 rounded-xl bg-stone-50 border border-stone-200 flex items-center justify-between gap-2 text-xs">
         <div class="min-w-0">
           <div class="font-bold text-stone-900 truncate">${API.escapeHTML(s.name)} <span class="text-[10px] font-mono text-amber-800">[${API.escapeHTML(s.ledgerId || 'LDG-7')}]</span></div>
@@ -4071,11 +4161,21 @@
         </div>
       </div>
     `).join('');
+    renderSuppliersPaginationBar(supList.length);
 
-    const supSel = document.getElementById('sup-tx-supplier');
-    const prevSup = supSel.value;
-    supSel.innerHTML = supList.map(s => `<option value="${API.escapeHTML(s.id)}">${API.escapeHTML(s.name)} (Due: ₹${Number(s.balanceDue || 0).toFixed(0)})</option>`).join('');
-    if (prevSup && supList.some(s => String(s.id) === String(prevSup))) supSel.value = prevSup;
+    const drSel = document.getElementById('sup-dr-account');
+    const crSel = document.getElementById('sup-cr-account');
+    const defSupVal = supList[0] ? ('sup:' + String(supList[0].id)) : '';
+    const defCbVal = 'cba:' + String(cbList[0] ? cbList[0].id : 'CBA-CASH-DEFAULT');
+
+    if (drSel) {
+      const prevDr = drSel.value || defSupVal || defCbVal;
+      drSel.innerHTML = buildDrCrAccountSelectHtml(prevDr);
+    }
+    if (crSel) {
+      const prevCr = crSel.value || defCbVal;
+      crSel.innerHTML = buildDrCrAccountSelectHtml(prevCr);
+    }
   }
 
   window.adjustStockAction = async function (itemId, delta) {
@@ -4123,33 +4223,63 @@
   };
 
   window.submitSupplierTransaction = async function () {
-    const supplierId = document.getElementById('sup-tx-supplier').value;
-    const sup = (API.getState().suppliers || []).find(s => String(s.id) === String(supplierId));
-    const txType = document.getElementById('sup-tx-type').value;
-    const amount = Number(document.getElementById('sup-tx-amount').value);
-    const subAccountId = txType === 'CreditPurchase' ? '' : (document.getElementById('sup-tx-mode')?.value || 'CBA-CASH-DEFAULT');
-    const cbAcc = txType === 'CreditPurchase' ? null : getCashBankAccountsList().find(a => String(a.id) === String(subAccountId));
-    const paymentMode = txType === 'CreditPurchase' ? 'Credit' : (cbAcc ? cbAcc.name : 'Cash in Hand');
-    const notes = document.getElementById('sup-tx-notes').value.trim();
-    const admin = getActiveAdmin();
-    if (!sup || !amount || amount <= 0) { showToast('Enter valid vendor and amount', 'error'); return; }
+    const drVal = String(document.getElementById('sup-dr-account')?.value || '');
+    const crVal = String(document.getElementById('sup-cr-account')?.value || '');
+    const amount = Number(document.getElementById('sup-tx-amount')?.value || 0);
+    const notes = document.getElementById('sup-tx-notes')?.value.trim() || '';
 
-    await API.pushMutation('recordSupplierTransaction', {
-      supplierId: sup.id,
-      supplierName: sup.name,
-      txType,
-      amount,
-      paymentMode,
-      subAccountId,
-      notes,
-      date: API.getLocalISODate(0),
-      createdBy: admin ? admin.name : 'Owner'
-    });
+    if (!amount || amount <= 0) { showToast('Enter valid amount', 'error'); return; }
+    if (!drVal || !crVal || drVal === crVal) { showToast('Select distinct Dr. and Cr. accounts', 'error'); return; }
+
+    const st = API.getState();
+    const supList = st.suppliers || [];
+    const cbList = getCashBankAccountsList();
+    const admin = getActiveAdmin();
+
+    if (drVal.startsWith('sup:') && crVal.startsWith('cba:')) {
+      const supId = drVal.slice(4).trim();
+      const cbaId = crVal.slice(4).trim();
+      const sup = supList.find(s => String(s.id).trim() === supId);
+      const cbAcc = cbList.find(a => String(a.id).trim() === cbaId);
+      if (!sup) { showToast('Vendor not found', 'error'); return; }
+      await API.pushMutation('recordSupplierTransaction', {
+        supplierId: sup.id,
+        supplierName: sup.name,
+        txType: 'VendorPayment',
+        amount,
+        paymentMode: cbAcc ? cbAcc.name : 'Cash in Hand',
+        subAccountId: cbAcc ? cbAcc.id : 'CBA-CASH-DEFAULT',
+        notes,
+        date: API.getLocalISODate(0),
+        createdBy: admin ? admin.name : 'Owner'
+      });
+    } else if (drVal.startsWith('cba:') && crVal.startsWith('sup:')) {
+      const cbaId = drVal.slice(4).trim();
+      const supId = crVal.slice(4).trim();
+      const sup = supList.find(s => String(s.id).trim() === supId);
+      const cbAcc = cbList.find(a => String(a.id).trim() === cbaId);
+      if (!sup) { showToast('Vendor not found', 'error'); return; }
+      await API.pushMutation('recordSupplierTransaction', {
+        supplierId: sup.id,
+        supplierName: sup.name,
+        txType: 'CreditPurchase',
+        amount,
+        paymentMode: cbAcc ? cbAcc.name : 'Cash in Hand',
+        subAccountId: cbAcc ? cbAcc.id : 'CBA-CASH-DEFAULT',
+        notes: 'Purchase Return' + (notes ? ' — ' + notes : ''),
+        date: API.getLocalISODate(0),
+        createdBy: admin ? admin.name : 'Owner'
+      });
+    } else {
+      showToast('Select one Vendor (LDG-7) and one Cash/Bank (LDG-5) account', 'error');
+      return;
+    }
+
     document.getElementById('sup-tx-amount').value = '';
     document.getElementById('sup-tx-notes').value = '';
     await API.pullFromServer({ role: 'syncAdmin' });
     renderAllModules();
-    showToast(`Vendor entry & ${txType === 'CreditPurchase' ? 'LDG-7' : `${paymentMode} [LDG-5]`} synced!`, 'success');
+    showToast('Dr. / Cr. Vendor Entry & LDG-7 ↔ LDG-5 synced!', 'success');
   };
 
   function getDayCashMetrics(dateStr) {

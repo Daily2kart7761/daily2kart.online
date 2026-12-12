@@ -25,7 +25,7 @@
         <div class="w-14 h-14 rounded-2xl bg-gradient-to-br from-amber-400 to-orange-600 text-white flex items-center justify-center text-2xl mx-auto shadow-lg">🔐</div>
         <h1 class="text-xl font-extrabold text-stone-900">Admin ERP Portal</h1>
         <p class="text-xs text-stone-500">Enter 4-digit Admin Passcode to unlock</p>
-        <p class="text-[10px] font-mono text-amber-700 font-bold">Build: V6.20.51 • DAILY2KART ERP</p>
+        <p class="text-[10px] font-mono text-amber-700 font-bold">Build: V6.20.52 • DAILY2KART ERP</p>
       </div>
 
       <div class="space-y-2">
@@ -67,7 +67,7 @@
           <div class="flex items-center gap-2">
             <span id="admin-header-title" class="font-extrabold text-sm sm:text-base tracking-tight truncate">DAILY2KART ERP</span>
             <span id="active-admin-badge" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">Owner</span>
-            <span id="admin-version-badge" class="px-2 py-0.5 rounded-full text-[10px] font-mono font-extrabold bg-amber-400/20 text-amber-200 border border-amber-300/30">V6.20.51</span>
+            <span id="admin-version-badge" class="px-2 py-0.5 rounded-full text-[10px] font-mono font-extrabold bg-amber-400/20 text-amber-200 border border-amber-300/30">V6.20.52</span>
           </div>
           <div class="text-[11px] text-amber-200/80">3s Real-Time Cloud Sync Active</div>
         </div>
@@ -1192,21 +1192,24 @@
             <h3 class="font-extrabold text-sm text-stone-900">🤝 Suppliers &amp; Vendor Ledger (LDG-7)</h3>
             <button type="button" onclick="openMultiLedgerReportModal()" class="text-[11px] font-bold text-indigo-700 underline">View Statement ↗</button>
           </div>
-          <div id="suppliers-cards-list" class="space-y-2.5"></div>
+          <div id="suppliers-cards-list" class="max-h-72 overflow-y-auto space-y-2.5 pr-1"></div>
+          <div id="suppliers-pagination-bar" class="flex flex-wrap items-center justify-between gap-1.5 pt-1 text-[11px]"></div>
 
           <div class="pt-3 border-t border-stone-100 space-y-2.5">
             <div class="text-xs font-extrabold text-stone-800">Record Vendor Payment / Adjustment (LDG-7 ↔ LDG-5)</div>
-            <select id="sup-tx-supplier" class="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs font-bold bg-white"></select>
-            <div class="grid grid-cols-2 gap-2">
-              <select id="sup-tx-type" onchange="toggleVendorPaymentAccountWrap()" class="px-2.5 py-2 rounded-xl border border-stone-300 text-xs font-bold bg-stone-50">
-                <option value="VendorPayment">Pay Vendor (−Due)</option>
-                <option value="CreditPurchase">Direct Credit Bill (+Due)</option>
-              </select>
-              <input id="sup-tx-amount" type="number" min="1" placeholder="Amount ₹" class="px-2.5 py-2 rounded-xl border border-stone-300 font-mono text-xs" />
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div>
+                <label class="block text-[10px] font-extrabold uppercase text-rose-700 mb-1">Dr. (Debit)</label>
+                <select id="sup-dr-account" onchange="syncSupVoucherDirectionFromDrCr()" class="w-full px-2.5 py-2 rounded-xl border border-rose-300 bg-rose-50/40 text-xs font-bold text-stone-900"></select>
+              </div>
+              <div>
+                <label class="block text-[10px] font-extrabold uppercase text-emerald-700 mb-1">Cr. (Credit)</label>
+                <select id="sup-cr-account" onchange="syncSupVoucherDirectionFromDrCr('cr')" class="w-full px-2.5 py-2 rounded-xl border border-emerald-300 bg-emerald-50/40 text-xs font-bold text-stone-900"></select>
+              </div>
             </div>
             <div class="grid grid-cols-2 gap-2">
-              <select id="sup-tx-mode" class="px-2.5 py-2 rounded-xl border border-sky-300 bg-sky-50/40 text-xs font-bold text-stone-900"></select>
-              <input id="sup-tx-notes" type="text" placeholder="Bill Ref / Notes" class="px-2.5 py-2 rounded-xl border border-stone-300 text-xs" />
+              <input id="sup-tx-amount" type="number" step="0.01" min="0.01" placeholder="Amount ₹" class="px-2.5 py-2 rounded-xl border border-stone-300 font-mono text-xs font-bold" />
+              <input id="sup-tx-notes" type="text" placeholder="Bill Ref / Return / Notes" class="px-2.5 py-2 rounded-xl border border-stone-300 text-xs" />
             </div>
             <button type="button" onclick="submitSupplierTransaction()" class="w-full py-2.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-extrabold">Save Vendor Entry &amp; Sync</button>
           </div>
