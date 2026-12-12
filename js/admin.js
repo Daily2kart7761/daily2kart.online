@@ -802,6 +802,26 @@
       });
 
       let subHtml = '';
+      if (String(l.id) === 'LDG-7' && Array.isArray(st.suppliers) && st.suppliers.length > 0) {
+        const supList = st.suppliers;
+        subHtml = `
+          <div class="mt-2 pt-2 border-t border-amber-200/80 space-y-1">
+            <div class="text-[10px] font-extrabold uppercase text-amber-900">🤝 Supplier Sub-Ledgers (LDG-7 Payables)</div>
+            ${supList.map(s => {
+              const due = Number(s.balanceDue || 0);
+              return `
+                <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-white border border-stone-200/80 text-[11px]">
+                  <div class="min-w-0">
+                    <div class="font-bold text-stone-900 truncate">${API.escapeHTML(s.name)}</div>
+                    <div class="text-[10px] text-stone-500">${API.escapeHTML(s.category || 'Vendor')}</div>
+                  </div>
+                  <div class="font-mono font-extrabold ${due > 0 ? 'text-rose-700' : 'text-emerald-700'} shrink-0">₹${due.toFixed(2)}</div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        `;
+      }
       if (String(l.id) === 'LDG-8' && riderSubLedgers.length > 0) {
         const activeRiders = riderSubLedgers.filter(r => r.orderCount > 0 || r.activeReceivable > 0 || r.verifiedSettledAmt > 0);
         if (activeRiders.length > 0) {
@@ -2180,6 +2200,9 @@
                   ${renderStatusBadge(o.status)}
                   <span class="px-2 py-0.5 rounded bg-stone-100 text-stone-700 text-[10px] font-bold">${API.escapeHTML(o.source || 'Online')}</span>
                   ${b2bBadge}
+                  ${(o.mode === 'Delivery' && String(o.paymentMethod || '').toUpperCase() === 'CASH' && Number(o.totalAmount || 0) >= 1500)
+                    ? `<span class="px-2 py-0.5 rounded bg-rose-100 text-rose-800 border border-rose-300 text-[10px] font-extrabold">⚠️ High COD ₹${Number(o.totalAmount || 0).toFixed(0)}</span>`
+                    : ''}
                 </div>
                 <div class="text-[11px] text-stone-500 mt-0.5">${API.escapeHTML(formatCleanOrderDate(o.date))} • ${API.escapeHTML(formatCleanOrderTime(o.time))} • <strong>${API.escapeHTML(o.mode)}</strong></div>
               </div>
@@ -3584,27 +3607,31 @@
   function getDayCashMetrics(dateStr) {
     const st = API.getState();
     const cashSales = (st.orders || [])
-      .filter(o => o.date === dateStr && o.paymentMethod === 'Cash' && o.status !== 'Cancelled' && o.status !== 'Returned')
+      .filter(o => o.date === dateStr && o.paymentMethod === 'Cash' && o.mode !== 'Delivery' && o.status !== 'Cancelled' && o.status !== 'Returned')
       .reduce((s, o) => s + Number(o.totalAmount || 0), 0);
+    const verifiedRiderCod = (st.accountingEntries || [])
+      .filter(e => e.date === dateStr && String(e.ledgerId || '') === 'LDG-5' && e.entrySide === 'Cr' && String(e.voucherNo || '').startsWith('COD-'))
+      .reduce((s, e) => s + Number(e.amount || 0), 0);
     const cashExpenses = (st.accountingEntries || [])
       .filter(e => e.date === dateStr && e.accountType === 'Expense' && e.entrySide === 'Dr' && e.paymentMode === 'Cash')
       .reduce((s, e) => s + Number(e.amount || 0), 0);
-    return { cashSales, cashExpenses };
+    return { cashSales, verifiedRiderCod, cashExpenses };
   }
 
   window.recalcCashClosingPreview = function () {
     const dateStr = document.getElementById('cls-date').value || API.getLocalISODate(0);
     const opening = Number(document.getElementById('cls-opening').value || 0);
     const actual = Number(document.getElementById('cls-actual').value || 0);
-    const { cashSales, cashExpenses } = getDayCashMetrics(dateStr);
-    const expected = opening + cashSales - cashExpenses;
+    const { cashSales, verifiedRiderCod, cashExpenses } = getDayCashMetrics(dateStr);
+    const expected = opening + cashSales + verifiedRiderCod - cashExpenses;
     const diff = actual - expected;
 
     document.getElementById('cls-live-breakdown').innerHTML = `
-      <div class="flex justify-between"><span>+ Cash Sales (${dateStr}):</span><strong class="text-emerald-700">₹${cashSales.toFixed(2)}</strong></div>
+      <div class="flex justify-between"><span>+ Counter Cash Sales (${dateStr}):</span><strong class="text-emerald-700">₹${cashSales.toFixed(2)}</strong></div>
+      <div class="flex justify-between"><span>+ Verified Rider COD (${dateStr}):</span><strong class="text-sky-700">₹${verifiedRiderCod.toFixed(2)}</strong></div>
       <div class="flex justify-between"><span>− Cash Expenses (${dateStr}):</span><strong class="text-rose-700">₹${cashExpenses.toFixed(2)}</strong></div>
       <div class="flex justify-between pt-1 border-t border-stone-300"><span>= Expected Drawer Cash:</span><strong>₹${expected.toFixed(2)}</strong></div>
-      <div class="flex justify-between"><span>Difference (Actual − Expected):</span><strong class="${diff === 0 ? 'text-emerald-700' : (diff > 0 ? 'text-sky-700' : 'text-rose-700')}">${diff >= 0 ? '+' : ''}₹${diff.toFixed(2)}</strong></div>
+      <div class="flex justify-between"><span>Shift Tally Diff (Actual − Expected):</span><strong class="${diff === 0 ? 'text-emerald-700' : (diff > 0 ? 'text-sky-700' : 'text-rose-700')}">${diff === 0 ? '✅ Matched (₹0.00)' : ((diff >= 0 ? '+' : '') + '₹' + diff.toFixed(2))}</strong></div>
     `;
   };
 
