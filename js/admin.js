@@ -934,9 +934,46 @@
     openModal('modal-cash-collection');
   };
 
+  function resolvePartialCodSelection(payableOrders, rawPartialVal) {
+    const sumPayable = Number(payableOrders.reduce((s, o) => s + Number(o.totalAmount || 0), 0).toFixed(2));
+    const parsed = Number(rawPartialVal);
+    if (!Number.isFinite(parsed) || parsed <= 0 || parsed >= sumPayable) {
+      return {
+        isPartial: false,
+        receiveAmt: sumPayable,
+        remainingDue: 0,
+        settledOrders: payableOrders,
+        pendingOrders: []
+      };
+    }
+    let acc = 0;
+    const settledOrders = [];
+    const pendingOrders = [];
+    for (let i = 0; i < payableOrders.length; i++) {
+      const ord = payableOrders[i];
+      const amt = Number(ord.totalAmount || 0);
+      if (settledOrders.length === 0 || Number((acc + amt).toFixed(2)) <= parsed) {
+        settledOrders.push(ord);
+        acc = Number((acc + amt).toFixed(2));
+      } else {
+        pendingOrders.push(ord);
+      }
+    }
+    const receiveAmt = settledOrders.length > 0 ? acc : Number(parsed.toFixed(2));
+    const remainingDue = Number(Math.max(0, sumPayable - receiveAmt).toFixed(2));
+    return {
+      isPartial: true,
+      receiveAmt: receiveAmt,
+      remainingDue: remainingDue,
+      settledOrders: settledOrders,
+      pendingOrders: pendingOrders
+    };
+  }
+
   window.renderCashCollectionVerifyModal = function () {
     const st = API.getState();
     const riderFilter = document.getElementById('cc-verify-rider-filter')?.value || 'all';
+    const rawPartial = document.getElementById('cc-partial-deposit-amt')?.value;
     const payableOrders = getUnverifiedRiderCodOrders(riderFilter);
     const undeliveredCod = (st.orders || []).filter(o => {
       if (String(o.mode || '').trim() !== 'Delivery') return false;
@@ -947,11 +984,14 @@
 
     const sumPayable = payableOrders.reduce((s, o) => s + Number(o.totalAmount || 0), 0);
     const sumUndel = undeliveredCod.reduce((s, o) => s + Number(o.totalAmount || 0), 0);
+    const selPlan = resolvePartialCodSelection(payableOrders, rawPartial);
+    const settleIds = new Set(selPlan.settledOrders.map(o => o.id));
 
     const badgesEl = document.getElementById('cc-verify-summary-badges');
     if (badgesEl) {
       badgesEl.innerHTML = `
-        <span class="px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-900 font-bold">Cash to Receive: ₹${sumPayable.toFixed(2)} (${payableOrders.length})</span>
+        <span class="px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-900 font-bold">Receiving Now: ₹${selPlan.receiveAmt.toFixed(2)} (Total COD: ₹${sumPayable.toFixed(2)})</span>
+        ${selPlan.remainingDue > 0 ? `<span class="px-2.5 py-1 rounded-lg bg-amber-100 text-amber-900 font-bold">Remaining Due: ₹${selPlan.remainingDue.toFixed(2)}</span>` : ''}
         <span class="px-2.5 py-1 rounded-lg bg-rose-100 text-rose-800 font-bold">Not Received: ₹${sumUndel.toFixed(2)} (${undeliveredCod.length})</span>
       `;
     }
@@ -964,56 +1004,65 @@
     }
 
     listEl.innerHTML =
-      payableOrders.map(o => `
-        <div class="p-2.5 rounded-xl bg-white border border-emerald-200 flex items-center justify-between gap-2">
+      payableOrders.map(o => {
+        const willSettle = settleIds.has(o.id);
+        return `
+        <div class="p-2.5 rounded-xl ${willSettle ? 'bg-white border-emerald-200' : 'bg-amber-50/70 border-amber-300'} border flex items-center justify-between gap-2">
           <div>
-            <div class="font-extrabold text-stone-900">Token #${o.token} • ${API.escapeHTML(o.deliveryBoyName || 'Unassigned')} <span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-950 text-[10px]">${API.escapeHTML(o.deliveryStage || 'Delivered')}</span></div>
-            <div class="text-[11px] text-stone-600">${API.escapeHTML(o.buyerName || 'Guest')} • ${API.escapeHTML(o.routeName || o.address || '')}</div>
+            <div class="font-bold text-stone-900">Token #${API.escapeHTML(String(o.token || ''))} • ${API.escapeHTML(o.buyerName || 'Guest')}</div>
+            <div class="text-[11px] text-stone-500">Rider: <strong>${API.escapeHTML(o.deliveryBoyName || 'Unassigned')}</strong> • ${willSettle ? 'Included in Deposit' : 'Held for Next Deposit'}</div>
           </div>
-          <div class="font-mono font-extrabold text-emerald-700 text-sm shrink-0">₹${Number(o.totalAmount || 0).toFixed(2)}</div>
+          <div class="font-mono font-extrabold ${willSettle ? 'text-emerald-700' : 'text-amber-800'}">₹${Number(o.totalAmount || 0).toFixed(2)}</div>
         </div>
-      `).join('') +
+      `;
+      }).join('') +
       undeliveredCod.map(o => `
-        <div class="p-2.5 rounded-xl bg-rose-50/80 border border-rose-200 flex items-center justify-between gap-2">
+        <div class="p-2.5 rounded-xl bg-rose-50/70 border border-rose-200 flex items-center justify-between gap-2 opacity-85">
           <div>
-            <div class="font-extrabold text-rose-900">Token #${o.token} • ${API.escapeHTML(o.deliveryBoyName || 'Unassigned')} <span class="px-1.5 py-0.5 rounded bg-rose-200 text-rose-900 text-[10px]">${API.escapeHTML(o.deliveryStage || o.status)}</span></div>
-            <div class="text-[11px] text-rose-800">${API.escapeHTML(o.cancelReason || 'Not delivered — excluded from cash')}</div>
+            <div class="font-bold text-rose-900">Token #${API.escapeHTML(String(o.token || ''))} • ${API.escapeHTML(o.buyerName || 'Guest')}</div>
+            <div class="text-[11px] text-rose-700">Rider: <strong>${API.escapeHTML(o.deliveryBoyName || 'Unassigned')}</strong> • ${API.escapeHTML(o.deliveryStage || o.status)} (Excluded from Cash)</div>
           </div>
-          <div class="font-mono font-bold text-rose-700 line-through text-xs shrink-0">₹${Number(o.totalAmount || 0).toFixed(2)}</div>
+          <div class="font-mono font-bold text-rose-700 line-through">₹${Number(o.totalAmount || 0).toFixed(2)}</div>
         </div>
       `).join('');
   };
 
   window.confirmAndPostRiderCashCollection = async function () {
     const riderFilter = document.getElementById('cc-verify-rider-filter')?.value || 'all';
+    const rawPartial = document.getElementById('cc-partial-deposit-amt')?.value;
     const payableOrders = getUnverifiedRiderCodOrders(riderFilter);
-    const totalAmt = payableOrders.reduce((s, o) => s + Number(o.totalAmount || 0), 0);
-    if (!payableOrders.length || totalAmt <= 0) {
+    const totalPayable = payableOrders.reduce((s, o) => s + Number(o.totalAmount || 0), 0);
+    if (!payableOrders.length || totalPayable <= 0) {
       showToast('No unverified COD cash to receive', 'info');
       return;
     }
 
-    const admin = getActiveAdmin();
-    const tokenList = payableOrders.map(o => `#${o.token}`).join(', ');
+    const selPlan = resolvePartialCodSelection(payableOrders, rawPartial);
+    const receiveAmt = selPlan.receiveAmt;
+    const ordersToMarkVerified = selPlan.isPartial ? selPlan.settledOrders : payableOrders;
+    const tokenList = ordersToMarkVerified.map(o => `#${o.token}`).join(', ');
     const riderLabel = riderFilter === 'all' ? 'Delivery Boys' : riderFilter;
+    const admin = getActiveAdmin();
 
-    for (let i = 0; i < payableOrders.length; i++) {
+    for (let i = 0; i < ordersToMarkVerified.length; i++) {
       await API.pushMutation('syncDeliveryDispatch', {
-        orderId: payableOrders[i].id,
+        orderId: ordersToMarkVerified[i].id,
         deliveryStage: 'Cash Verified'
       });
     }
 
     const todayStr = API.getLocalISODate(0);
-    const expectedNarration = `COD Cash Received from ${riderLabel} • Tokens: ${tokenList}`;
+    const expectedNarration = selPlan.isPartial
+      ? `Partial COD Cash Received from ${riderLabel} • Tokens: ${tokenList} (Bal Due: ₹${selPlan.remainingDue.toFixed(2)})`
+      : `COD Cash Received from ${riderLabel} • Tokens: ${tokenList}`;
     const existingEntries = (API.getState().accountingEntries || []);
     const alreadyRecorded = existingEntries.some(e =>
       String(e.date || '').trim() === todayStr &&
-      Number(e.amount || 0).toFixed(2) === Number(totalAmt).toFixed(2) &&
+      Number(e.amount || 0).toFixed(2) === Number(receiveAmt).toFixed(2) &&
       String(e.narration || '').trim() === expectedNarration
     );
 
-    if (!alreadyRecorded) {
+    if (!alreadyRecorded && receiveAmt > 0) {
       const codVchNo = 'COD-' + Date.now().toString().slice(-5);
       await API.pushMutation('addAccountingEntry', {
         entry: {
@@ -1024,7 +1073,7 @@
           ledgerName: 'Cash & Bank Balance',
           accountType: 'Asset',
           entrySide: 'Cr',
-          amount: Number(totalAmt.toFixed(2)),
+          amount: Number(receiveAmt.toFixed(2)),
           paymentMode: 'Cash in Hand',
           narration: expectedNarration,
           createdBy: admin ? admin.name : 'Owner'
@@ -1039,18 +1088,20 @@
           ledgerName: 'Sundry Debtors (COD Receivable)',
           accountType: 'Asset',
           entrySide: 'Cr',
-          amount: Number(totalAmt.toFixed(2)),
+          amount: Number(receiveAmt.toFixed(2)),
           paymentMode: 'COD Receivable',
-          narration: `Settled ${expectedNarration}`,
+          narration: `COD Receivable Settled from ${riderLabel} • Tokens: ${tokenList}`,
           createdBy: admin ? admin.name : 'Owner'
         }
       });
     }
 
+    const pInp = document.getElementById('cc-partial-deposit-amt');
+    if (pInp) pInp.value = '';
     closeModal('modal-cash-collection');
-    if (currentModule === 'accounting') renderAccountingModule();
-    if (currentModule === 'cashclosing') renderCashClosingModule();
-    showToast(`💵 ₹${totalAmt.toFixed(2)} COD Cash verified & added to Admin Cash!`, 'success');
+    await API.pullFromServer({ role: 'syncAdmin' });
+    renderAllModules();
+    showToast(`✅ Verified ₹${receiveAmt.toFixed(2)} COD cash from ${riderLabel}${selPlan.remainingDue > 0 ? ` (₹${selPlan.remainingDue.toFixed(2)} due next)` : ' & added to Admin Cash'}!`, 'success');
   };
 
   const MULTI_LEDGER_MODES = ['COD Receivable'];

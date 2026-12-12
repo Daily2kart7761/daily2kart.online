@@ -1536,6 +1536,12 @@
         </select>
         <div id="cc-verify-summary-badges" class="flex flex-wrap gap-2 text-xs font-mono"></div>
       </div>
+      <div class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-xs">
+        <span class="font-bold text-amber-950">💵 Partial Cash Deposit (Optional — blank/0 = full payable):</span>
+        <input id="cc-partial-deposit-amt" type="number" step="0.01" min="0" placeholder="Full amount"
+          oninput="renderCashCollectionVerifyModal()"
+          class="w-36 px-2.5 py-1.5 rounded-lg border border-amber-300 bg-white font-mono text-xs font-bold text-stone-900" />
+      </div>
       <div id="cc-verify-orders-list" class="max-h-72 overflow-y-auto space-y-2 border border-stone-200 rounded-2xl p-3 bg-stone-50 text-xs"></div>
       <div class="flex flex-wrap justify-end gap-2 pt-2 border-t border-stone-100">
         <button type="button" onclick="closeModal('modal-cash-collection')" class="px-4 py-2.5 rounded-xl border border-stone-300 text-xs font-bold">Close</button>
