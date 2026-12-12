@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.50 - LIVE)
+ * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.51 - LIVE)
  * ============================================================================
  */
 
@@ -1195,8 +1195,9 @@
           subAccountId: String(payload.supplierId || '').trim()
         });
       } else {
+        const tsNum = Date.now();
         st.accountingEntries.unshift({
-          id: 'VCH-PURPD-' + Date.now().toString().slice(-6),
+          id: 'VCH-PURPD-' + String(tsNum).slice(-6),
           date: vDate,
           voucherNo: vchNo,
           ledgerId: 'LDG-5',
@@ -1205,10 +1206,40 @@
           entrySide: 'Cr',
           amount: grandTotal,
           paymentMode: payLabel,
-          narration: `Instant Purchase Payment to ${supName} via ${payLabel}${payload.billNo ? ' • Bill #' + payload.billNo : ''}`,
+          narration: `Instant Purchase Payment to ${supName} via ${payLabel}${payload.billNo ? ' • Bill #' + payload.billNo : ''}${payload.narration ? ' — ' + payload.narration : ''}`,
           createdBy: payload.createdBy || 'Owner',
           updatedAt: now,
           subAccountId: String(payload.subAccountId || 'CBA-CASH-DEFAULT').trim()
+        });
+        st.accountingEntries.unshift({
+          id: 'VCH-PURVCR-' + String(tsNum + 1).slice(-6),
+          date: vDate,
+          voucherNo: vchNo,
+          ledgerId: 'LDG-7',
+          ledgerName: 'Vendor Payables & Dues',
+          accountType: 'Liability',
+          entrySide: 'Cr',
+          amount: grandTotal,
+          paymentMode: payLabel,
+          narration: `Instant Purchase Bill (${supName})${payload.billNo ? ' • Bill #' + payload.billNo : ''}`,
+          createdBy: payload.createdBy || 'Owner',
+          updatedAt: now,
+          subAccountId: String(payload.supplierId || '').trim()
+        });
+        st.accountingEntries.unshift({
+          id: 'VCH-PURVDR-' + String(tsNum + 2).slice(-6),
+          date: vDate,
+          voucherNo: vchNo,
+          ledgerId: 'LDG-7',
+          ledgerName: 'Vendor Payables & Dues',
+          accountType: 'Liability',
+          entrySide: 'Dr',
+          amount: grandTotal,
+          paymentMode: payLabel,
+          narration: `Same-Day Cash Settlement to ${supName} via ${payLabel}${payload.billNo ? ' • Bill #' + payload.billNo : ''}`,
+          createdBy: payload.createdBy || 'Owner',
+          updatedAt: now,
+          subAccountId: String(payload.supplierId || '').trim()
         });
       }
       localStorage.setItem(K.ACCOUNTING_ENTRIES, JSON.stringify(st.accountingEntries));

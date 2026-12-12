@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.50 - LIVE)
+ * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.51 - LIVE)
  * ============================================================================
  */
 
@@ -173,7 +173,7 @@
   };
 
   window.backupDatabaseJson = function () {
-    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.50', state: API.getState() };
+    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.51', state: API.getState() };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -1223,12 +1223,21 @@
 
     // 2. Brought-Forward (B/F) Opening Balance: carry forward all entries strictly before fromD
     let priorNet = 0;
+    const isAssetPrior =
+      (ldgVal && String(ldgVal).startsWith('cba:')) ||
+      (ldgVal && String(ldgVal).startsWith('mode:') && String(ldgVal).slice(5).trim().toLowerCase() === 'cash in hand') ||
+      ['LDG-5', 'LDG-6', 'LDG-8'].includes(String(ldgVal || '').trim());
     if (fromD) {
       matchingAll.forEach(e => {
         if (String(e.date || '') < fromD) {
           const amt = Number(e.amount || 0);
-          if (e.entrySide === 'Dr') priorNet -= amt;
-          else priorNet += amt;
+          if (isAssetPrior) {
+            if (e.entrySide === 'Dr') priorNet += amt;
+            else priorNet -= amt;
+          } else {
+            if (e.entrySide === 'Dr') priorNet -= amt;
+            else priorNet += amt;
+          }
         }
       });
     }
@@ -1240,6 +1249,11 @@
       return true;
     });
 
+    const isAssetOrCashLedger =
+      (ldgVal && String(ldgVal).startsWith('cba:')) ||
+      (ldgVal && String(ldgVal).startsWith('mode:') && String(ldgVal).slice(5).trim().toLowerCase() === 'cash in hand') ||
+      ['LDG-5', 'LDG-6', 'LDG-8'].includes(String(ldgVal || '').trim());
+
     let drSum = 0;
     let crSum = 0;
     let runBal = effectiveOpening;
@@ -1249,10 +1263,14 @@
       const isDr = r.entrySide === 'Dr';
       if (isDr) {
         drSum += amt;
-        runBal = Number((runBal - amt).toFixed(2));
+        runBal = isAssetOrCashLedger
+          ? Number((runBal + amt).toFixed(2))
+          : Number((runBal - amt).toFixed(2));
       } else {
         crSum += amt;
-        runBal = Number((runBal + amt).toFixed(2));
+        runBal = isAssetOrCashLedger
+          ? Number((runBal - amt).toFixed(2))
+          : Number((runBal + amt).toFixed(2));
       }
       return Object.assign({}, r, {
         drAmount: isDr ? amt : 0,
@@ -1261,7 +1279,9 @@
       });
     });
 
-    const closingBal = Number((effectiveOpening + crSum - drSum).toFixed(2));
+    const closingBal = isAssetOrCashLedger
+      ? Number((effectiveOpening + drSum - crSum).toFixed(2))
+      : Number((effectiveOpening + crSum - drSum).toFixed(2));
 
     return {
       ldgVal,
