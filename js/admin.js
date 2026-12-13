@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.52 - LIVE)
+ * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.53 - LIVE)
  * ============================================================================
  */
 
@@ -173,7 +173,7 @@
   };
 
   window.backupDatabaseJson = function () {
-    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.52', state: API.getState() };
+    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.53', state: API.getState() };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -419,6 +419,10 @@
   }
 
   function entryMatchesCashBankAccount(e, acc, allOrders) {
+    const eLdgId = String(e.ledgerId || '').trim();
+    if (eLdgId && eLdgId !== 'LDG-5') {
+      return false;
+    }
     const accId = String(acc.id || '').trim();
     const accNameLow = String(acc.name || '').trim().toLowerCase();
     const accSubLow = String(acc.subType || '').trim().toLowerCase();
@@ -1122,12 +1126,13 @@
       const riderOpts = riderSubs.map(r => `<option value="ridercod:${API.escapeHTML(r.name)}">🛵 LDG-8 Rider: ${API.escapeHTML(r.name)} (COD Receivable)</option>`).join('');
       const supSubs = Array.isArray(st.suppliers) ? st.suppliers : [];
       const supOpts = supSubs.map(s => `<option value="sup:${API.escapeHTML(String(s.id))}">🤝 LDG-7 Vendor: ${API.escapeHTML(s.name)} (${API.escapeHTML(s.id)})</option>`).join('');
+      const supGroupHtml = supOpts ? `<optgroup label="Sundry Creditors Vendor Payables &amp; Dues (Liability)">${supOpts}</optgroup>` : '';
       const modeOpts = MULTI_LEDGER_MODES.map(m => `<option value="mode:${API.escapeHTML(m)}">${API.escapeHTML(m)} (Mode)</option>`).join('');
       sel.innerHTML =
         `<option value="all">All Ledgers &amp; Modes</option>` +
         cbOpts +
         modeOpts +
-        supOpts +
+        supGroupHtml +
         riderOpts +
         ledgers.map(l => `<option value="${API.escapeHTML(String(l.id))}">${API.escapeHTML(l.name)} (${API.escapeHTML(l.accountType)})</option>`).join('');
       const validVals = ['all', ...cbAccounts.map(a => 'cba:' + a.id), ...MULTI_LEDGER_MODES.map(m => 'mode:' + m), ...supSubs.map(s => 'sup:' + String(s.id)), ...riderSubs.map(r => 'ridercod:' + r.name), ...ledgers.map(l => String(l.id))];
