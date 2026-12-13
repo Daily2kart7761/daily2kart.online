@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.54 - LIVE)
+ * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.55 - LIVE)
  * ============================================================================
  */
 
@@ -173,7 +173,7 @@
   };
 
   window.backupDatabaseJson = function () {
-    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.54', state: API.getState() };
+    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.55', state: API.getState() };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -872,23 +872,194 @@
     const tbody = document.getElementById('acc-entries-tbody');
     if (!filteredEntries.length) {
       tbody.innerHTML = `<tr><td colspan="7" class="py-6 text-center text-stone-400">No accounting entries found for selected filters.</td></tr>`;
+    } else {
+      tbody.innerHTML = filteredEntries.map(e => `
+        <tr class="hover:bg-stone-50">
+          <td class="py-2.5 px-3 font-mono whitespace-nowrap">${API.escapeHTML(e.date)}<div class="text-[10px] text-stone-400">${API.escapeHTML(e.voucherNo || '')}</div></td>
+          <td class="py-2.5 px-3 font-bold text-stone-800">${API.escapeHTML(e.ledgerName || '')}</td>
+          <td class="py-2.5 px-3"><span class="px-2 py-0.5 rounded bg-stone-100 text-[10px] font-bold">${API.escapeHTML(e.accountType || '')}</span></td>
+          <td class="py-2.5 px-3 text-stone-600 max-w-xs truncate">${API.escapeHTML(e.narration || '')}</td>
+          <td class="py-2.5 px-3 text-right font-mono font-bold text-rose-700">${e.entrySide === 'Dr' ? `₹${Number(e.amount).toFixed(2)}` : '—'}</td>
+          <td class="py-2.5 px-3 text-right font-mono font-bold text-emerald-700">${e.entrySide === 'Cr' ? `₹${Number(e.amount).toFixed(2)}` : '—'}</td>
+          <td class="py-2.5 px-3 text-center">
+            <button type="button" onclick="deleteAccountingEntryAction('${API.escapeHTML(e.id)}')" class="px-2 py-1 rounded bg-rose-50 hover:bg-rose-100 text-rose-700 text-[10px] font-bold">✕</button>
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    renderDaybookSplitReport(filteredEntries);
+  }
+
+  let daybookLeftPage = 1;
+  let daybookRightPage = 1;
+  const DAYBOOK_PAGE_SIZE = 5;
+
+  window.setDaybookPage = function (side, pageNum) {
+    if (side === 'left') daybookLeftPage = Math.max(1, Number(pageNum) || 1);
+    else daybookRightPage = Math.max(1, Number(pageNum) || 1);
+    renderDaybookSplitReport(getFilteredAccountingEntries());
+  };
+
+  function renderDaybookSidePagination(containerId, side, totalItems, curPage) {
+    const el = document.getElementById(containerId);
+    if (!el) return;
+    const totalPages = Math.max(1, Math.ceil(totalItems / DAYBOOK_PAGE_SIZE));
+    const safePage = Math.min(totalPages, Math.max(1, curPage));
+    if (side === 'left') daybookLeftPage = safePage;
+    else daybookRightPage = safePage;
+
+    if (totalItems <= DAYBOOK_PAGE_SIZE) {
+      el.innerHTML = `<span class="text-stone-400 font-mono">${totalItems} row${totalItems === 1 ? '' : 's'}</span>`;
       return;
     }
 
-    tbody.innerHTML = filteredEntries.map(e => `
-      <tr class="hover:bg-stone-50">
-        <td class="py-2.5 px-3 font-mono whitespace-nowrap">${API.escapeHTML(e.date)}<div class="text-[10px] text-stone-400">${API.escapeHTML(e.voucherNo || '')}</div></td>
-        <td class="py-2.5 px-3 font-bold text-stone-800">${API.escapeHTML(e.ledgerName || '')}</td>
-        <td class="py-2.5 px-3"><span class="px-2 py-0.5 rounded bg-stone-100 text-[10px] font-bold">${API.escapeHTML(e.accountType || '')}</span></td>
-        <td class="py-2.5 px-3 text-stone-600 max-w-xs truncate">${API.escapeHTML(e.narration || '')}</td>
-        <td class="py-2.5 px-3 text-right font-mono font-bold text-rose-700">${e.entrySide === 'Dr' ? `₹${Number(e.amount).toFixed(2)}` : '—'}</td>
-        <td class="py-2.5 px-3 text-right font-mono font-bold text-emerald-700">${e.entrySide === 'Cr' ? `₹${Number(e.amount).toFixed(2)}` : '—'}</td>
-        <td class="py-2.5 px-3 text-center">
-          <button type="button" onclick="deleteAccountingEntryAction('${API.escapeHTML(e.id)}')" class="px-2 py-1 rounded bg-rose-50 hover:bg-rose-100 text-rose-700 text-[10px] font-bold">✕</button>
-        </td>
-      </tr>
-    `).join('');
+    const nums = [];
+    for (let p = 1; p <= totalPages; p++) {
+      nums.push(
+        `<button type="button" onclick="setDaybookPage('${side}', ${p})" class="px-2 py-0.5 rounded font-mono font-bold ${p === safePage ? 'bg-stone-900 text-white' : 'bg-stone-200/70 hover:bg-stone-300 text-stone-700'}">${p}</button>`
+      );
+    }
+
+    el.innerHTML = `
+      <div class="flex items-center gap-1">
+        <button type="button" onclick="setDaybookPage('${side}', ${safePage - 1})" ${safePage <= 1 ? 'disabled' : ''} class="px-2 py-0.5 rounded bg-stone-200/70 hover:bg-stone-300 disabled:opacity-40 font-mono font-bold">&lt;--</button>
+        ${nums.join('')}
+        <button type="button" onclick="setDaybookPage('${side}', ${safePage + 1})" ${safePage >= totalPages ? 'disabled' : ''} class="px-2 py-0.5 rounded bg-stone-200/70 hover:bg-stone-300 disabled:opacity-40 font-mono font-bold">Next</button>
+        <button type="button" onclick="setDaybookPage('${side}', ${totalPages})" ${safePage >= totalPages ? 'disabled' : ''} class="px-2 py-0.5 rounded bg-stone-200/70 hover:bg-stone-300 disabled:opacity-40 font-mono font-bold">Last --&gt;</button>
+      </div>
+      <span class="text-stone-500 font-mono">Page ${safePage}/${totalPages}</span>
+    `;
   }
+
+  function renderDaybookSplitReport(entriesList) {
+    const leftBody = document.getElementById('daybook-receipt-tbody');
+    const rightBody = document.getElementById('daybook-payment-tbody');
+    const stripEl = document.getElementById('daybook-summary-strip');
+    if (!leftBody || !rightBody) return;
+
+    const receipts = [];
+    const payments = [];
+
+    // Avoid double-counting internal double-entry legs on the same voucher (e.g. PUR-*, SUP-*, CODREC)
+    (entriesList || []).forEach(e => {
+      const amt = Number(e.amount || 0);
+      if (amt <= 0) return;
+      const vid = String(e.id || '').trim();
+      const ldgId = String(e.ledgerId || '').trim();
+      const accType = String(e.accountType || '').trim();
+      const side = String(e.entrySide || '').trim();
+
+      if (vid.startsWith('VCH-CODREC-')) {
+        return;
+      }
+
+      if (side === 'Cr' && accType === 'Income') {
+        receipts.push(e);
+      } else if (side === 'Dr' && accType === 'Expense') {
+        payments.push(e);
+      } else if (side === 'Dr' && ldgId === 'LDG-7') {
+        payments.push(e);
+      } else if (side === 'Cr' && ldgId === 'LDG-7' && !vid.startsWith('VCH-PURVCR-')) {
+        receipts.push(e);
+      } else if (side === 'Cr' && ldgId === 'LDG-5' && !String(e.voucherNo || '').startsWith('SALE-#') && !vid.startsWith('VCH-PURPD-') && !vid.startsWith('VCH-SUPCB-')) {
+        payments.push(e);
+      } else if (side === 'Dr' && ldgId === 'LDG-5' && !vid.startsWith('VCH-CODREC-')) {
+        receipts.push(e);
+      }
+    });
+
+    const leftSum = receipts.reduce((s, r) => s + Number(r.amount || 0), 0);
+    const rightSum = payments.reduce((s, p) => s + Number(p.amount || 0), 0);
+    const netDiff = Number((leftSum - rightSum).toFixed(2));
+
+    const lBadge = document.getElementById('daybook-left-total-badge');
+    const rBadge = document.getElementById('daybook-right-total-badge');
+    if (lBadge) lBadge.textContent = `₹${leftSum.toFixed(2)}`;
+    if (rBadge) rBadge.textContent = `₹${rightSum.toFixed(2)}`;
+
+    if (stripEl) {
+      stripEl.innerHTML = `
+        <div class="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-950">
+          <div class="text-[10px] font-sans font-bold uppercase text-emerald-700">Total Receipt / Income</div>
+          <div class="text-sm font-extrabold">₹${leftSum.toFixed(2)}</div>
+        </div>
+        <div class="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-950">
+          <div class="text-[10px] font-sans font-bold uppercase text-rose-700">Total Payment / Expenses</div>
+          <div class="text-sm font-extrabold">₹${rightSum.toFixed(2)}</div>
+        </div>
+        <div class="p-2.5 rounded-xl bg-stone-100 border border-stone-200 text-stone-900">
+          <div class="text-[10px] font-sans font-bold uppercase text-stone-600">Net Difference (Receipt − Payment)</div>
+          <div class="text-sm font-extrabold ${netDiff >= 0 ? 'text-emerald-700' : 'text-rose-700'}">₹${netDiff.toFixed(2)}</div>
+        </div>
+      `;
+    }
+
+    const lTotalPages = Math.max(1, Math.ceil(receipts.length / DAYBOOK_PAGE_SIZE));
+    if (daybookLeftPage > lTotalPages) daybookLeftPage = lTotalPages;
+    const lStart = (daybookLeftPage - 1) * DAYBOOK_PAGE_SIZE;
+    const lSlice = receipts.slice(lStart, lStart + DAYBOOK_PAGE_SIZE);
+
+    leftBody.innerHTML = lSlice.length
+      ? lSlice.map(r => `
+          <tr class="hover:bg-emerald-50/40">
+            <td class="py-2 px-2.5 font-mono whitespace-nowrap">${API.escapeHTML(r.date || '')}<div class="text-[10px] text-stone-400">${API.escapeHTML(r.voucherNo || '')}</div></td>
+            <td class="py-2 px-2.5 font-bold text-stone-800">${API.escapeHTML(r.ledgerName || '')}<div class="text-[10px] font-normal text-stone-500">${API.escapeHTML(r.paymentMode || '')}</div></td>
+            <td class="py-2 px-2.5 text-stone-600 max-w-[180px] truncate">${API.escapeHTML(r.narration || '')}</td>
+            <td class="py-2 px-2.5 text-right font-mono font-bold text-emerald-700 whitespace-nowrap">₹${Number(r.amount || 0).toFixed(2)}</td>
+          </tr>
+        `).join('')
+      : `<tr><td colspan="4" class="py-6 text-center text-stone-400">No Receipt / Income entries.</td></tr>`;
+
+    renderDaybookSidePagination('daybook-receipt-pagination', 'left', receipts.length, daybookLeftPage);
+
+    const rTotalPages = Math.max(1, Math.ceil(payments.length / DAYBOOK_PAGE_SIZE));
+    if (daybookRightPage > rTotalPages) daybookRightPage = rTotalPages;
+    const rStart = (daybookRightPage - 1) * DAYBOOK_PAGE_SIZE;
+    const rSlice = payments.slice(rStart, rStart + DAYBOOK_PAGE_SIZE);
+
+    rightBody.innerHTML = rSlice.length
+      ? rSlice.map(p => `
+          <tr class="hover:bg-rose-50/40">
+            <td class="py-2 px-2.5 font-mono whitespace-nowrap">${API.escapeHTML(p.date || '')}<div class="text-[10px] text-stone-400">${API.escapeHTML(p.voucherNo || '')}</div></td>
+            <td class="py-2 px-2.5 font-bold text-stone-800">${API.escapeHTML(p.ledgerName || '')}<div class="text-[10px] font-normal text-stone-500">${API.escapeHTML(p.paymentMode || '')}</div></td>
+            <td class="py-2 px-2.5 text-stone-600 max-w-[180px] truncate">${API.escapeHTML(p.narration || '')}</td>
+            <td class="py-2 px-2.5 text-right font-mono font-bold text-rose-700 whitespace-nowrap">₹${Number(p.amount || 0).toFixed(2)}</td>
+          </tr>
+        `).join('')
+      : `<tr><td colspan="4" class="py-6 text-center text-stone-400">No Payment / Expense entries.</td></tr>`;
+
+    renderDaybookSidePagination('daybook-payment-pagination', 'right', payments.length, daybookRightPage);
+  }
+
+  window.exportDaybookReportPdf = function () {
+    const el = document.getElementById('acc-daybook-printable');
+    if (!el) return;
+    const fromD = document.getElementById('acc-from-date')?.value || 'All';
+    const toD = document.getElementById('acc-to-date')?.value || 'Today';
+    const win = window.open('', '_blank');
+    if (!win) { showToast('Allow pop-up to export DayBook PDF', 'error'); return; }
+    win.document.write(`
+      <html><head><title>DAILY2KART DayBook Report (${fromD} to ${toD})</title>
+      <style>
+        body { font-family: Arial, sans-serif; padding: 18px; color: #1c1917; font-size: 11px; }
+        h2 { margin: 0 0 4px 0; }
+        .grid { display: flex; gap: 14px; margin-top: 12px; }
+        .col { flex: 1; border: 1px solid #d6d3d1; padding: 8px; border-radius: 8px; }
+        table { width: 100%; border-collapse: collapse; margin-top: 6px; }
+        th, td { border: 1px solid #e7e5e4; padding: 5px 6px; text-align: left; }
+        th { background: #f5f5f4; font-size: 10px; }
+        .num { text-align: right; font-family: monospace; }
+      </style></head><body>
+      <h2>DAILY2KART ERP — DayBook Report</h2>
+      <div>Period: <strong>${API.escapeHTML(fromD)}</strong> to <strong>${API.escapeHTML(toD)}</strong></div>
+      <div>${el.innerHTML}</div>
+      </body></html>
+    `);
+    win.document.close();
+    win.focus();
+    win.print();
+  };
 
   function getFilteredAccountingEntries() {
     const fromDate = document.getElementById('acc-from-date').value;
@@ -1435,10 +1606,42 @@
     showToast('📊 Multi-Ledger Excel (CSV) downloaded with Opening & Closing Balance!', 'success');
   };
 
+  window.populateLedgerParentDropdown = function () {
+    const accType = document.getElementById('ldg-new-type')?.value || 'Expense';
+    const parSel = document.getElementById('ldg-new-parent');
+    if (!parSel) return;
+    const st = API.getState();
+    const ledgers = Array.isArray(st.ledgers) ? st.ledgers : [];
+    const matching = ledgers.filter(l => String(l.accountType || '').trim() === accType);
+    const hasLdg9 = matching.some(l => String(l.id || '').trim() === 'LDG-9');
+    const extraOpt = (accType === 'Expense' && !hasLdg9)
+      ? `<option value="LDG-9">LDG-9 • Staff Salary Paid (Expense)</option>`
+      : '';
+    const optsHtml = matching.map(l =>
+      `<option value="${API.escapeHTML(String(l.id))}">${API.escapeHTML(String(l.id))} • ${API.escapeHTML(String(l.name))} (${API.escapeHTML(accType)})</option>`
+    ).join('') + extraOpt;
+
+    parSel.innerHTML = optsHtml || `<option value="">New ${API.escapeHTML(accType)} Control Head</option>`;
+    if (accType === 'Expense') {
+      const ldg9Opt = Array.from(parSel.options).find(o => o.value === 'LDG-9');
+      if (ldg9Opt) parSel.value = 'LDG-9';
+    }
+  };
+
+  window.toggleNewParentLedgerInput = function () {
+    const inp = document.getElementById('ldg-new-parent-custom');
+    if (!inp) return;
+    inp.classList.toggle('hidden');
+    if (!inp.classList.contains('hidden')) inp.focus();
+  };
+
   window.openLedgerHeadModal = function () {
     document.getElementById('ldg-new-name').value = '';
     document.getElementById('ldg-new-type').value = 'Expense';
     document.getElementById('ldg-new-opening').value = '0';
+    const custInp = document.getElementById('ldg-new-parent-custom');
+    if (custInp) { custInp.value = ''; custInp.classList.add('hidden'); }
+    populateLedgerParentDropdown();
     openModal('modal-ledger-head');
   };
 
@@ -1446,14 +1649,27 @@
     const name = document.getElementById('ldg-new-name').value.trim();
     const accountType = document.getElementById('ldg-new-type').value;
     const openingBalance = Number(document.getElementById('ldg-new-opening').value) || 0;
+    const custParent = document.getElementById('ldg-new-parent-custom')?.value.trim() || '';
+    const selParentId = document.getElementById('ldg-new-parent')?.value.trim() || '';
+
     if (!name) { showToast('Enter ledger head name', 'error'); return; }
 
+    let parentLedgerId = selParentId;
+    if (custParent) {
+      const newParentId = 'LDG-' + Date.now().toString().slice(-5);
+      await API.pushMutation('saveLedger', {
+        ledger: { id: newParentId, name: custParent, accountType, openingBalance: 0, parentLedgerId: '' }
+      });
+      parentLedgerId = newParentId;
+    }
+
     await API.pushMutation('saveLedger', {
-      ledger: { name, accountType, openingBalance }
+      ledger: { name, accountType, openingBalance, parentLedgerId }
     });
     closeModal('modal-ledger-head');
-    renderAccountingModule();
-    showToast(`Ledger "${name}" created & synced!`, 'success');
+    await API.pullFromServer({ role: 'syncAdmin' });
+    renderAllModules();
+    showToast(`Sub-Ledger "${name}" (${parentLedgerId || accountType}) saved & synced!`, 'success');
   };
 
   window.focusJournalEntryForm = function () {

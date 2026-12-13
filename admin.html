@@ -25,7 +25,7 @@
         <div class="w-14 h-14 rounded-2xl bg-gradient-to-br from-amber-400 to-orange-600 text-white flex items-center justify-center text-2xl mx-auto shadow-lg">🔐</div>
         <h1 class="text-xl font-extrabold text-stone-900">Admin ERP Portal</h1>
         <p class="text-xs text-stone-500">Enter 4-digit Admin Passcode to unlock</p>
-        <p class="text-[10px] font-mono text-amber-700 font-bold">Build: V6.20.54 • DAILY2KART ERP</p>
+        <p class="text-[10px] font-mono text-amber-700 font-bold">Build: V6.20.55 • DAILY2KART ERP</p>
       </div>
 
       <div class="space-y-2">
@@ -67,7 +67,7 @@
           <div class="flex items-center gap-2">
             <span id="admin-header-title" class="font-extrabold text-sm sm:text-base tracking-tight truncate">DAILY2KART ERP</span>
             <span id="active-admin-badge" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">Owner</span>
-            <span id="admin-version-badge" class="px-2 py-0.5 rounded-full text-[10px] font-mono font-extrabold bg-amber-400/20 text-amber-200 border border-amber-300/30">V6.20.54</span>
+            <span id="admin-version-badge" class="px-2 py-0.5 rounded-full text-[10px] font-mono font-extrabold bg-amber-400/20 text-amber-200 border border-amber-300/30">V6.20.55</span>
           </div>
           <div class="text-[11px] text-amber-200/80">3s Real-Time Cloud Sync Active</div>
         </div>
@@ -1076,6 +1076,69 @@
           </div>
         </div>
       </div>
+
+      <!-- DAYBOOK SPLIT REPORT (LEFT: RECEIPT / INCOME | RIGHT: PAYMENT / EXPENSES + PDF + PAGINATION) -->
+      <div id="acc-daybook-report-card" class="bg-white rounded-2xl border border-stone-200 p-4 sm:p-5 shadow-sm space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-stone-100">
+          <div>
+            <h3 class="font-extrabold text-base text-stone-900">📖 DayBook Report (Receipt / Income vs Payment / Expenses)</h3>
+            <p class="text-[11px] text-stone-500">Left: Receipt / Income • Right: Payment / Expenses • Pagination + Scroll + PDF Export</p>
+          </div>
+          <button type="button" onclick="exportDaybookReportPdf()" class="px-3.5 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-extrabold shadow-sm">
+            📄 PDF
+          </button>
+        </div>
+
+        <div id="acc-daybook-printable" class="space-y-3">
+          <div id="daybook-summary-strip" class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs font-mono"></div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
+            <!-- Left Side: Receipt / Income -->
+            <div class="border border-emerald-200 rounded-2xl overflow-hidden bg-emerald-50/20">
+              <div class="px-3.5 py-2 bg-emerald-100/80 border-b border-emerald-200 flex items-center justify-between">
+                <span class="text-xs font-extrabold text-emerald-950">⬅️ Receipt / Income (Cr.)</span>
+                <span id="daybook-left-total-badge" class="font-mono text-xs font-extrabold text-emerald-900">₹0.00</span>
+              </div>
+              <div class="max-h-72 overflow-y-auto overflow-x-auto bg-white">
+                <table class="w-full text-left border-collapse text-xs">
+                  <thead class="bg-stone-50 text-[10px] uppercase text-stone-600 sticky top-0">
+                    <tr>
+                      <th class="py-2 px-2.5">Date / Vch</th>
+                      <th class="py-2 px-2.5">Ledger / Mode</th>
+                      <th class="py-2 px-2.5">Narration</th>
+                      <th class="py-2 px-2.5 text-right">Amt (₹)</th>
+                    </tr>
+                  </thead>
+                  <tbody id="daybook-receipt-tbody" class="divide-y divide-stone-100"></tbody>
+                </table>
+              </div>
+              <div id="daybook-receipt-pagination" class="flex flex-wrap items-center justify-between gap-1 px-3 py-2 bg-stone-50 border-t border-stone-200 text-[11px]"></div>
+            </div>
+
+            <!-- Right Side: Payment / Expenses -->
+            <div class="border border-rose-200 rounded-2xl overflow-hidden bg-rose-50/20">
+              <div class="px-3.5 py-2 bg-rose-100/80 border-b border-rose-200 flex items-center justify-between">
+                <span class="text-xs font-extrabold text-rose-950">➡️ Payment / Expenses (Dr.)</span>
+                <span id="daybook-right-total-badge" class="font-mono text-xs font-extrabold text-rose-900">₹0.00</span>
+              </div>
+              <div class="max-h-72 overflow-y-auto overflow-x-auto bg-white">
+                <table class="w-full text-left border-collapse text-xs">
+                  <thead class="bg-stone-50 text-[10px] uppercase text-stone-600 sticky top-0">
+                    <tr>
+                      <th class="py-2 px-2.5">Date / Vch</th>
+                      <th class="py-2 px-2.5">Ledger / Mode</th>
+                      <th class="py-2 px-2.5">Narration</th>
+                      <th class="py-2 px-2.5 text-right">Amt (₹)</th>
+                    </tr>
+                  </thead>
+                  <tbody id="daybook-payment-tbody" class="divide-y divide-stone-100"></tbody>
+                </table>
+              </div>
+              <div id="daybook-payment-pagination" class="flex flex-wrap items-center justify-between gap-1 px-3 py-2 bg-stone-50 border-t border-stone-200 text-[11px]"></div>
+            </div>
+          </div>
+        </div>
+      </div>
     </section>
 
     <!-- MODULE 8: INVENTORY & SUPPLIERS -->
@@ -1414,12 +1477,20 @@
         </div>
         <div>
           <label class="block text-xs font-bold text-stone-700 mb-1">Account Classification *</label>
-          <select id="ldg-new-type" class="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm font-bold bg-white">
+          <select id="ldg-new-type" onchange="populateLedgerParentDropdown()" class="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm font-bold bg-white">
             <option value="Expense">Expense (Dr.)</option>
             <option value="Income">Income (Cr.)</option>
             <option value="Asset">Asset</option>
             <option value="Liability">Liability</option>
           </select>
+        </div>
+        <div>
+          <div class="flex items-center justify-between mb-1">
+            <label class="block text-xs font-bold text-stone-700">Parent Ledger (ledgerId)</label>
+            <button type="button" onclick="toggleNewParentLedgerInput()" class="text-[11px] font-bold text-indigo-700 underline">+ New Parent</button>
+          </div>
+          <select id="ldg-new-parent" class="w-full px-3 py-2 rounded-xl border border-indigo-300 bg-indigo-50/40 text-xs font-bold text-stone-900"></select>
+          <input id="ldg-new-parent-custom" type="text" placeholder="Custom Parent Name (e.g. Staff Salary Paid)" class="hidden mt-1.5 w-full px-3 py-2 rounded-xl border border-stone-300 text-xs" />
         </div>
         <div>
           <label class="block text-xs font-bold text-stone-700 mb-1">Opening Balance (₹)</label>
