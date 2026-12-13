@@ -25,7 +25,7 @@
         <div class="w-14 h-14 rounded-2xl bg-gradient-to-br from-amber-400 to-orange-600 text-white flex items-center justify-center text-2xl mx-auto shadow-lg">🔐</div>
         <h1 class="text-xl font-extrabold text-stone-900">Admin ERP Portal</h1>
         <p class="text-xs text-stone-500">Enter 4-digit Admin Passcode to unlock</p>
-        <p class="text-[10px] font-mono text-amber-700 font-bold">Build: V6.20.59 • DAILY2KART ERP</p>
+        <p class="text-[10px] font-mono text-amber-700 font-bold">Build: V6.20.60 • DAILY2KART ERP</p>
       </div>
 
       <div class="space-y-2">
@@ -67,7 +67,7 @@
           <div class="flex items-center gap-2">
             <span id="admin-header-title" class="font-extrabold text-sm sm:text-base tracking-tight truncate">DAILY2KART ERP</span>
             <span id="active-admin-badge" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">Owner</span>
-            <span id="admin-version-badge" class="px-2 py-0.5 rounded-full text-[10px] font-mono font-extrabold bg-amber-400/20 text-amber-200 border border-amber-300/30">V6.20.59</span>
+            <span id="admin-version-badge" class="px-2 py-0.5 rounded-full text-[10px] font-mono font-extrabold bg-amber-400/20 text-amber-200 border border-amber-300/30">V6.20.60</span>
           </div>
           <div class="text-[11px] text-amber-200/80">3s Real-Time Cloud Sync Active</div>
         </div>
@@ -131,6 +131,7 @@
         <span>🎧 10. Help &amp; Support</span>
         <span id="nav-support-badge" class="hidden px-1.5 py-0.2 rounded-full bg-rose-500 text-white font-mono text-[10px] font-extrabold">0</span>
       </button>
+      <button onclick="switchAdminModule('hrm')" id="nav-hrm" class="admin-nav-tab px-2 xl:px-2.5 py-2.5 text-xs font-semibold border-b-2 border-transparent text-stone-300 hover:text-white whitespace-nowrap">🧑‍💼 11. HRM &amp; Payroll</button>
       </nav>
       <button type="button" onclick="scrollAdminNav(220)" title="Scroll Right" class="hidden md:flex w-7 h-8 rounded-lg bg-white/10 hover:bg-white/20 text-amber-200 items-center justify-center text-xs font-extrabold shrink-0">›</button>
     </div>
@@ -1405,6 +1406,148 @@
         <div id="admin-support-detail-panel" class="lg:col-span-7 bg-white rounded-2xl border border-stone-200 p-4 sm:p-5 shadow-sm min-h-[420px]"></div>
       </div>
     </section>
+
+    <!-- MODULE 11: HRM (STAFF MASTER + ATTENDANCE + MONTHLY PAYROLL + PF/ESI TOGGLE + LDG-9 / LDG-5 PAYOUT) -->
+    <section id="module-hrm" class="hidden space-y-5">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 class="text-lg font-extrabold text-stone-900">🧑‍💼 HRM, Attendance &amp; Payroll (LDG-9 / LDG-5)</h2>
+          <p class="text-xs text-stone-500">Staff Master • P / A / PL / L Attendance with Google Pin-Point Location • PF &amp; ESI Toggle • Auto Salary Payout</p>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <a href="/staff" target="_blank" rel="noopener" class="px-3.5 py-2 rounded-xl bg-sky-700 hover:bg-sky-800 text-white text-xs font-extrabold shadow-sm">
+            📍 Open Staff Attendance URL (/staff) ↗
+          </a>
+        </div>
+      </div>
+
+      <!-- PF / ESI & Outlet Geo-Fence Settings -->
+      <div class="bg-white rounded-2xl border border-indigo-200 p-4 sm:p-5 shadow-sm space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-stone-100">
+          <h3 class="font-extrabold text-sm text-stone-900">⚙️ Payroll Statutory Toggle (PF / ESI) &amp; Outlet Pin-Point Geo-Fence</h3>
+          <button type="button" onclick="captureOutletPinForHrm()" class="px-3 py-1.5 rounded-xl bg-sky-100 hover:bg-sky-200 text-sky-950 text-xs font-extrabold">📡 Set Current Outlet GPS Pin</button>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end text-xs">
+          <label class="flex items-center gap-2 p-2.5 rounded-xl bg-stone-50 border border-stone-200 font-bold cursor-pointer">
+            <input id="hrm-pf-enabled" type="checkbox" class="w-4 h-4 accent-emerald-600" />
+            <span>PF Enable</span>
+          </label>
+          <div>
+            <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">PF Employee %</label>
+            <input id="hrm-pf-pct" type="number" step="0.01" value="12" class="w-full px-2.5 py-2 rounded-xl border border-stone-300 font-mono text-xs" />
+          </div>
+          <label class="flex items-center gap-2 p-2.5 rounded-xl bg-stone-50 border border-stone-200 font-bold cursor-pointer">
+            <input id="hrm-esi-enabled" type="checkbox" class="w-4 h-4 accent-emerald-600" />
+            <span>ESI Enable</span>
+          </label>
+          <div>
+            <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">ESI Employee %</label>
+            <input id="hrm-esi-pct" type="number" step="0.01" value="0.75" class="w-full px-2.5 py-2 rounded-xl border border-stone-300 font-mono text-xs" />
+          </div>
+          <div>
+            <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">Outlet Lat, Lng</label>
+            <input id="hrm-outlet-coords" type="text" placeholder="22.5726, 88.3639" class="w-full px-2.5 py-2 rounded-xl border border-stone-300 font-mono text-xs" />
+          </div>
+          <button type="button" onclick="saveHrmSettingsForm()" class="py-2 px-4 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-extrabold">
+            💾 Save HRM Rules
+          </button>
+        </div>
+      </div>
+
+      <!-- Staff Master + Daily Attendance -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        <div class="lg:col-span-5 bg-white rounded-2xl border border-stone-200 p-4 sm:p-5 shadow-sm space-y-3">
+          <div class="flex items-center justify-between pb-2 border-b border-stone-100">
+            <h3 class="font-extrabold text-sm text-stone-900">👤 Staff Master (Add / Edit)</h3>
+            <button type="button" onclick="resetStaffMemberForm()" class="text-xs font-bold text-amber-700 underline">+ New Staff</button>
+          </div>
+          <input id="hrm-stf-id" type="hidden" value="" />
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+            <div>
+              <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">Staff Name *</label>
+              <input id="hrm-stf-name" type="text" placeholder="e.g. Nirmal Kumar Parida" class="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs font-bold" />
+            </div>
+            <div>
+              <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">Role / Designation</label>
+              <input id="hrm-stf-role" type="text" placeholder="e.g. Accountant / Chef" class="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs" />
+            </div>
+            <div>
+              <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">Mobile Number</label>
+              <input id="hrm-stf-phone" type="tel" placeholder="10-digit mobile" class="w-full px-3 py-2 rounded-xl border border-stone-300 font-mono text-xs" />
+            </div>
+            <div>
+              <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">4-Digit Attendance PIN *</label>
+              <input id="hrm-stf-pin" type="text" maxlength="4" inputmode="numeric" placeholder="e.g. 2026" class="w-full px-3 py-2 rounded-xl border border-stone-300 font-mono text-xs" />
+            </div>
+            <div>
+              <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">Monthly Salary (₹) *</label>
+              <input id="hrm-stf-salary" type="number" step="0.01" placeholder="18000" class="w-full px-3 py-2 rounded-xl border border-stone-300 font-mono text-xs font-bold" />
+            </div>
+            <div class="flex items-end gap-3 pb-1">
+              <label class="inline-flex items-center gap-1.5 font-bold"><input id="hrm-stf-pf" type="checkbox" class="accent-emerald-600" /> PF</label>
+              <label class="inline-flex items-center gap-1.5 font-bold"><input id="hrm-stf-esi" type="checkbox" class="accent-emerald-600" /> ESI</label>
+              <label class="inline-flex items-center gap-1.5 font-bold"><input id="hrm-stf-active" type="checkbox" checked class="accent-emerald-600" /> Active</label>
+            </div>
+          </div>
+          <button type="button" onclick="saveStaffMemberForm()" class="w-full py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold">
+            💾 Save Staff Member
+          </button>
+          <div id="hrm-staff-list" class="space-y-2 max-h-60 overflow-y-auto pt-2 border-t border-stone-100"></div>
+        </div>
+
+        <!-- Daily Attendance Log & Admin Quick Mark -->
+        <div class="lg:col-span-7 bg-white rounded-2xl border border-stone-200 p-4 sm:p-5 shadow-sm space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-stone-100">
+            <h3 class="font-extrabold text-sm text-stone-900">📅 Daily Attendance &amp; Google Pin-Point Log</h3>
+            <input id="hrm-att-filter-date" type="date" onchange="renderHrmModule()" class="px-2.5 py-1.5 rounded-xl border border-stone-300 font-mono text-xs" />
+          </div>
+          <div class="overflow-x-auto border border-stone-200 rounded-xl max-h-80 overflow-y-auto">
+            <table class="w-full text-left border-collapse text-xs">
+              <thead class="bg-stone-50 text-[10px] uppercase text-stone-600 sticky top-0">
+                <tr>
+                  <th class="py-2 px-3">Staff</th>
+                  <th class="py-2 px-3">Status (P/A/PL/L)</th>
+                  <th class="py-2 px-3">Time</th>
+                  <th class="py-2 px-3">Google Pin Location</th>
+                </tr>
+              </thead>
+              <tbody id="hrm-attendance-tbody" class="divide-y divide-stone-100"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- Monthly Payroll Calculation & LDG-9 / LDG-5 Payout -->
+      <div class="bg-white rounded-2xl border border-emerald-200 p-4 sm:p-5 shadow-sm space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-stone-100">
+          <div>
+            <h3 class="font-extrabold text-sm text-stone-900">💰 Staff-Wise Monthly Payroll Summary &amp; LDG-9 / LDG-5 Payout</h3>
+            <p class="text-[11px] text-stone-500">Payable Days = Present (P) + Paid Leave (PL) • Auto-posts Expense Dr. (LDG-9) &amp; Asset Cr. (LDG-5)</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <input id="hrm-payroll-month" type="month" onchange="renderHrmModule()" class="px-2.5 py-1.5 rounded-xl border border-stone-300 font-mono text-xs" />
+            <select id="hrm-payroll-paymode" class="px-2.5 py-1.5 rounded-xl border border-teal-300 bg-teal-50/40 text-xs font-bold"></select>
+          </div>
+        </div>
+        <div class="overflow-x-auto border border-stone-200 rounded-xl">
+          <table class="w-full text-left border-collapse text-xs">
+            <thead class="bg-stone-50 text-[10px] uppercase text-stone-600 border-b border-stone-200">
+              <tr>
+                <th class="py-2.5 px-3">Staff / Role</th>
+                <th class="py-2.5 px-3 text-center">P / A / PL / L</th>
+                <th class="py-2.5 px-3 text-right">Monthly (₹)</th>
+                <th class="py-2.5 px-3 text-right">Gross (₹)</th>
+                <th class="py-2.5 px-3 text-right">PF / ESI (₹)</th>
+                <th class="py-2.5 px-3 text-right">Net Payable (₹)</th>
+                <th class="py-2.5 px-3 text-center">Action</th>
+              </tr>
+            </thead>
+            <tbody id="hrm-payroll-tbody" class="divide-y divide-stone-100"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
   </main>
 
   <!-- MODAL: GST MASTER (PURCHASE TAX SLABS) -->

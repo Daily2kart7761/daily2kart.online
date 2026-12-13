@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.59 - LIVE)
+ * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.60 - LIVE)
  * ============================================================================
  */
 
@@ -173,7 +173,7 @@
   };
 
   window.backupDatabaseJson = function () {
-    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.59', state: API.getState() };
+    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.60', state: API.getState() };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -300,7 +300,7 @@
         window.history.replaceState({}, document.title, u.toString());
       }
     } catch (_) {}
-    const modules = ['dashboard', 'inhouse', 'orders', 'catalog', 'reports', 'settings', 'accounting', 'inventory', 'cashclosing', 'support'];
+    const modules = ['dashboard', 'inhouse', 'orders', 'catalog', 'reports', 'settings', 'accounting', 'inventory', 'cashclosing', 'support', 'hrm'];
     modules.forEach(m => {
       document.getElementById(`module-${m}`).classList.toggle('hidden', m !== mod);
       const btn = document.getElementById(`nav-${m}`);
@@ -366,6 +366,7 @@
     if (currentModule === 'accounting') renderAccountingModule();
     if (currentModule === 'inventory') renderInventoryModule();
     if (currentModule === 'cashclosing') renderCashClosingModule();
+    if (currentModule === 'hrm') renderHrmModule();
     if (typeof window.updateAdminSupportNavBadge === 'function') window.updateAdminSupportNavBadge();
     if (currentModule === 'support' && typeof window.renderAdminSupportModule === 'function') window.renderAdminSupportModule();
   }
@@ -5037,10 +5038,333 @@
     else showToast('Email trigger queued (requires online GAS deployment)', 'info');
   };
 
+
+  // --------------------------------------------------------------------------
+  // MODULE 11: HRM (STAFF MASTER, ATTENDANCE LOG & PAYROLL -> LDG-9 / LDG-5)
+  // --------------------------------------------------------------------------
+  window.captureOutletPinForHrm = function () {
+    if (!navigator.geolocation) {
+      showToast('GPS not supported in this browser', 'error');
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(pos => {
+      const lat = Number(pos.coords.latitude).toFixed(6);
+      const lng = Number(pos.coords.longitude).toFixed(6);
+      const inp = document.getElementById('hrm-outlet-coords');
+      if (inp) inp.value = `${lat}, ${lng}`;
+      showToast(`Outlet GPS Pin captured: ${lat}, ${lng}`, 'success');
+    }, () => {
+      showToast('Could not read GPS coordinates', 'error');
+    }, { enableHighAccuracy: true, timeout: 8000 });
+  };
+
+  window.saveHrmSettingsForm = async function () {
+    const pfEnabled = Boolean(document.getElementById('hrm-pf-enabled')?.checked);
+    const pfEmployeePercent = Number(document.getElementById('hrm-pf-pct')?.value || 12);
+    const esiEnabled = Boolean(document.getElementById('hrm-esi-enabled')?.checked);
+    const esiEmployeePercent = Number(document.getElementById('hrm-esi-pct')?.value || 0.75);
+    const coordsRaw = String(document.getElementById('hrm-outlet-coords')?.value || '').trim();
+    const parts = coordsRaw.split(',').map(x => x.trim());
+    const outletLat = parts[0] || '';
+    const outletLng = parts[1] || '';
+
+    await API.pushMutation('saveSetting', {
+      key: 'hrm_config',
+      value: {
+        pfEnabled,
+        pfEmployeePercent,
+        esiEnabled,
+        esiEmployeePercent,
+        outletLat,
+        outletLng,
+        geoFenceMeters: 250
+      }
+    });
+    renderHrmModule();
+    showSuccessOkPopup('Successful ✔', 'HRM PF/ESI & Outlet Geo-Fence rules saved & synced!');
+  };
+
+  window.resetStaffMemberForm = function () {
+    if (document.getElementById('hrm-stf-id')) document.getElementById('hrm-stf-id').value = '';
+    if (document.getElementById('hrm-stf-name')) document.getElementById('hrm-stf-name').value = '';
+    if (document.getElementById('hrm-stf-role')) document.getElementById('hrm-stf-role').value = '';
+    if (document.getElementById('hrm-stf-phone')) document.getElementById('hrm-stf-phone').value = '';
+    if (document.getElementById('hrm-stf-pin')) document.getElementById('hrm-stf-pin').value = '';
+    if (document.getElementById('hrm-stf-salary')) document.getElementById('hrm-stf-salary').value = '';
+    const hCfg = API.getState().settings?.hrm_config || {};
+    if (document.getElementById('hrm-stf-pf')) document.getElementById('hrm-stf-pf').checked = Boolean(hCfg.pfEnabled);
+    if (document.getElementById('hrm-stf-esi')) document.getElementById('hrm-stf-esi').checked = Boolean(hCfg.esiEnabled);
+    if (document.getElementById('hrm-stf-active')) document.getElementById('hrm-stf-active').checked = true;
+  };
+
+  window.editStaffMemberAction = function (staffId) {
+    const s = (API.getState().staffMembers || []).find(x => String(x.id) === String(staffId));
+    if (!s) return;
+    document.getElementById('hrm-stf-id').value = s.id;
+    document.getElementById('hrm-stf-name').value = s.name || '';
+    document.getElementById('hrm-stf-role').value = s.role || '';
+    document.getElementById('hrm-stf-phone').value = s.phone || '';
+    document.getElementById('hrm-stf-pin').value = s.pin || '';
+    document.getElementById('hrm-stf-salary').value = Number(s.monthlySalary || 0);
+    document.getElementById('hrm-stf-pf').checked = Boolean(s.pfEnabled);
+    document.getElementById('hrm-stf-esi').checked = Boolean(s.esiEnabled);
+    document.getElementById('hrm-stf-active').checked = s.active !== false;
+  };
+
+  window.saveStaffMemberForm = async function () {
+    const id = document.getElementById('hrm-stf-id')?.value.trim() || '';
+    const name = document.getElementById('hrm-stf-name')?.value.trim() || '';
+    const role = document.getElementById('hrm-stf-role')?.value.trim() || 'Staff';
+    const phone = document.getElementById('hrm-stf-phone')?.value.trim() || '';
+    const pin = document.getElementById('hrm-stf-pin')?.value.trim() || '';
+    const monthlySalary = Number(document.getElementById('hrm-stf-salary')?.value || 0);
+    const pfEnabled = Boolean(document.getElementById('hrm-stf-pf')?.checked);
+    const esiEnabled = Boolean(document.getElementById('hrm-stf-esi')?.checked);
+    const active = Boolean(document.getElementById('hrm-stf-active')?.checked);
+
+    if (!name || !/^\d{4}$/.test(pin)) {
+      showToast('Enter staff name and 4-digit PIN', 'error');
+      return;
+    }
+
+    const hCfg = API.getState().settings?.hrm_config || {};
+    await API.pushMutation('saveStaffMember', {
+      staff: {
+        id,
+        name,
+        role,
+        phone,
+        pin,
+        monthlySalary,
+        pfEnabled,
+        pfPercent: Number(hCfg.pfEmployeePercent ?? 12),
+        esiEnabled,
+        esiPercent: Number(hCfg.esiEmployeePercent ?? 0.75),
+        ledgerId: 'LDG-9',
+        active
+      }
+    });
+    resetStaffMemberForm();
+    renderHrmModule();
+    showSuccessOkPopup('Successful ✔', `Staff "${name}" saved & synced!`);
+  };
+
+  window.adminQuickMarkStaffAttendance = async function (staffId, statusCode) {
+    const st = API.getState();
+    const staff = (st.staffMembers || []).find(s => String(s.id) === String(staffId));
+    if (!staff) return;
+    const dateStr = document.getElementById('hrm-att-filter-date')?.value || API.getLocalISODate(0);
+    const admin = getActiveAdmin();
+    await API.pushMutation('markStaffAttendance', {
+      attendance: {
+        date: dateStr,
+        staffId: staff.id,
+        staffName: staff.name,
+        status: statusCode,
+        markedBy: admin ? `${admin.name} (Admin)` : 'Admin'
+      }
+    });
+    renderHrmModule();
+    showToast(`Marked ${staff.name} → ${statusCode}`, 'success');
+  };
+
+  window.payStaffMonthlySalaryAction = async function (staffId) {
+    const st = API.getState();
+    const monthStr = document.getElementById('hrm-payroll-month')?.value || API.getLocalISODate(0).slice(0, 7);
+    const rows = computeMonthlyPayrollRows(monthStr);
+    const row = rows.find(r => String(r.staffId) === String(staffId));
+    if (!row) return;
+    if (row.netPayable <= 0) {
+      showToast('Net payable amount is ₹0.00', 'error');
+      return;
+    }
+
+    const subAccountId = document.getElementById('hrm-payroll-paymode')?.value || 'CBA-CASH-DEFAULT';
+    const cbAcc = getCashBankAccountsList().find(a => String(a.id) === String(subAccountId));
+    const paymentMode = cbAcc ? cbAcc.name : 'Cash in Hand';
+    const admin = getActiveAdmin();
+
+    await API.pushMutation('payStaffPayroll', {
+      payroll: {
+        ...row,
+        paymentMode,
+        subAccountId
+      },
+      paymentMode,
+      subAccountId,
+      createdBy: admin ? admin.name : 'Owner'
+    });
+    if (API.hasCloudEndpoint() && API.isAutoSyncEnabled()) {
+      await API.pullFromCloud('syncAdmin');
+    }
+    renderAllModules();
+    showSuccessOkPopup('Successful ✔', `Salary ₹${row.netPayable.toFixed(2)} paid to ${row.staffName} via ${paymentMode} (LDG-9 Dr. / LDG-5 Cr.)!`);
+  };
+
+  function computeMonthlyPayrollRows(monthStr) {
+    const st = API.getState();
+    const hCfg = st.settings?.hrm_config || {};
+    const staffList = (st.staffMembers || []).filter(s => s.active !== false);
+    const allAtt = (st.staffAttendance || []).filter(a => String(a.date || '').startsWith(monthStr));
+    const savedPayroll = st.staffPayroll || [];
+
+    const parts = monthStr.split('-');
+    const yearNum = Number(parts[0]) || new Date().getFullYear();
+    const monNum = Number(parts[1]) || (new Date().getMonth() + 1);
+    const monthDays = new Date(yearNum, monNum, 0).getDate() || 30;
+
+    return staffList.map(s => {
+      const sAtt = allAtt.filter(a => String(a.staffId) === String(s.id));
+      const pDays = sAtt.filter(a => a.status === 'P').length;
+      const aDays = sAtt.filter(a => a.status === 'A').length;
+      const plDays = sAtt.filter(a => a.status === 'PL').length;
+      const lDays = sAtt.filter(a => a.status === 'L').length;
+      const payableDays = pDays + plDays;
+
+      const monthlySal = Number(s.monthlySalary || 0);
+      const grossEarned = Number(((monthlySal / monthDays) * payableDays).toFixed(2));
+      const pfActive = Boolean(hCfg.pfEnabled && s.pfEnabled);
+      const esiActive = Boolean(hCfg.esiEnabled && s.esiEnabled);
+      const pfDed = pfActive ? Number(((grossEarned * Number(s.pfPercent ?? hCfg.pfEmployeePercent ?? 12)) / 100).toFixed(2)) : 0;
+      const esiDed = esiActive ? Number(((grossEarned * Number(s.esiPercent ?? hCfg.esiEmployeePercent ?? 0.75)) / 100).toFixed(2)) : 0;
+      const netPayable = Number(Math.max(0, grossEarned - pfDed - esiDed).toFixed(2));
+
+      const payId = `PAY-${monthStr.replace('-', '')}-${s.id}`;
+      const existingPay = savedPayroll.find(p => String(p.id) === payId);
+
+      return {
+        id: payId,
+        month: monthStr,
+        staffId: s.id,
+        staffName: s.name,
+        role: s.role,
+        monthDays,
+        presentDays: pDays,
+        absentDays: aDays,
+        paidLeaveDays: plDays,
+        unpaidLeaveDays: lDays,
+        payableDays,
+        monthlySalary: monthlySal,
+        grossEarned,
+        pfDeduction: pfDed,
+        esiDeduction: esiDed,
+        bonusOrAdvance: 0,
+        netPayable,
+        payStatus: existingPay && existingPay.payStatus === 'Paid' ? 'Paid' : 'Pending',
+        voucherNo: existingPay?.voucherNo || ''
+      };
+    });
+  }
+
+  function renderHrmModule() {
+    const st = API.getState();
+    const hCfg = st.settings?.hrm_config || {};
+
+    const pfChk = document.getElementById('hrm-pf-enabled');
+    const pfPct = document.getElementById('hrm-pf-pct');
+    const esiChk = document.getElementById('hrm-esi-enabled');
+    const esiPct = document.getElementById('hrm-esi-pct');
+    const coordsInp = document.getElementById('hrm-outlet-coords');
+    if (pfChk && document.activeElement !== pfChk) pfChk.checked = Boolean(hCfg.pfEnabled);
+    if (pfPct && document.activeElement !== pfPct) pfPct.value = Number(hCfg.pfEmployeePercent ?? 12);
+    if (esiChk && document.activeElement !== esiChk) esiChk.checked = Boolean(hCfg.esiEnabled);
+    if (esiPct && document.activeElement !== esiPct) esiPct.value = Number(hCfg.esiEmployeePercent ?? 0.75);
+    if (coordsInp && document.activeElement !== coordsInp && hCfg.outletLat && hCfg.outletLng) {
+      coordsInp.value = `${hCfg.outletLat}, ${hCfg.outletLng}`;
+    }
+
+    const attDateEl = document.getElementById('hrm-att-filter-date');
+    if (attDateEl && !attDateEl.value) attDateEl.value = API.getLocalISODate(0);
+    const attDate = attDateEl ? attDateEl.value : API.getLocalISODate(0);
+
+    const payMonthEl = document.getElementById('hrm-payroll-month');
+    if (payMonthEl && !payMonthEl.value) payMonthEl.value = API.getLocalISODate(0).slice(0, 7);
+    const payMonth = payMonthEl ? payMonthEl.value : API.getLocalISODate(0).slice(0, 7);
+
+    const payModeSel = document.getElementById('hrm-payroll-paymode');
+    if (payModeSel) {
+      const cbList = getCashBankAccountsList();
+      const prev = payModeSel.value || (cbList[0] ? cbList[0].id : 'CBA-CASH-DEFAULT');
+      payModeSel.innerHTML = buildCashBankSelectOptions(prev);
+    }
+
+    const staffList = st.staffMembers || [];
+    const staffListEl = document.getElementById('hrm-staff-list');
+    if (staffListEl) {
+      staffListEl.innerHTML = staffList.map(s => `
+        <div class="p-2.5 rounded-xl bg-stone-50 border border-stone-200 flex items-center justify-between gap-2 text-xs">
+          <div>
+            <div class="font-extrabold text-stone-900">${API.escapeHTML(s.name)} <span class="text-[10px] font-normal text-stone-500">(${API.escapeHTML(s.role)})</span></div>
+            <div class="text-[10px] font-mono text-stone-500">₹${Number(s.monthlySalary || 0).toFixed(0)}/mo • PIN: ${API.escapeHTML(s.pin)} • PF:${s.pfEnabled ? 'ON' : 'OFF'} • ESI:${s.esiEnabled ? 'ON' : 'OFF'}</div>
+          </div>
+          <button type="button" onclick="editStaffMemberAction('${API.escapeHTML(s.id)}')" class="px-2.5 py-1 rounded-lg bg-white border border-stone-300 text-[11px] font-bold">✏️</button>
+        </div>
+      `).join('');
+    }
+
+    const dayLogs = (st.staffAttendance || []).filter(a => String(a.date) === String(attDate));
+    const logMap = Object.fromEntries(dayLogs.map(l => [String(l.staffId), l]));
+    const attTbody = document.getElementById('hrm-attendance-tbody');
+    if (attTbody) {
+      attTbody.innerHTML = staffList.filter(s => s.active !== false).map(s => {
+        const rec = logMap[String(s.id)];
+        const curSt = rec ? rec.status : '';
+        return `
+          <tr>
+            <td class="py-2 px-3 font-bold text-stone-900">${API.escapeHTML(s.name)}</td>
+            <td class="py-2 px-3">
+              <div class="flex flex-wrap gap-1">
+                ${['P', 'A', 'PL', 'L'].map(code => `
+                  <button type="button" onclick="adminQuickMarkStaffAttendance('${API.escapeHTML(s.id)}', '${code}')"
+                    class="px-2 py-0.5 rounded font-mono text-[10px] font-extrabold border ${curSt === code ? 'bg-stone-900 text-white border-stone-900' : 'bg-white text-stone-700 border-stone-300 hover:bg-stone-100'}">
+                    ${code}
+                  </button>
+                `).join('')}
+              </div>
+            </td>
+            <td class="py-2 px-3 font-mono text-stone-500">${rec ? API.escapeHTML(rec.checkInTime || '') : '—'}</td>
+            <td class="py-2 px-3">
+              ${rec && rec.gpsLink
+                ? `<a href="${API.escapeHTML(rec.gpsLink)}" target="_blank" rel="noopener" class="text-sky-700 font-bold underline">📍 ${API.escapeHTML(rec.locationStatus || 'Google Pin')} ↗</a>`
+                : `<span class="text-stone-400">${rec ? API.escapeHTML(rec.locationStatus || 'Manual') : 'Not marked'}</span>`}
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    const payrollRows = computeMonthlyPayrollRows(payMonth);
+    const payTbody = document.getElementById('hrm-payroll-tbody');
+    if (payTbody) {
+      payTbody.innerHTML = payrollRows.length
+        ? payrollRows.map(r => `
+            <tr>
+              <td class="py-2.5 px-3 font-bold text-stone-900">${API.escapeHTML(r.staffName)}<div class="text-[10px] font-normal text-stone-500">${API.escapeHTML(r.role)} • ${r.payableDays}/${r.monthDays} payable days</div></td>
+              <td class="py-2.5 px-3 text-center font-mono">
+                <span class="text-emerald-700 font-bold">${r.presentDays}P</span> /
+                <span class="text-rose-700 font-bold">${r.absentDays}A</span> /
+                <span class="text-sky-700 font-bold">${r.paidLeaveDays}PL</span> /
+                <span class="text-amber-800 font-bold">${r.unpaidLeaveDays}L</span>
+              </td>
+              <td class="py-2.5 px-3 text-right font-mono">₹${r.monthlySalary.toFixed(2)}</td>
+              <td class="py-2.5 px-3 text-right font-mono font-bold">₹${r.grossEarned.toFixed(2)}</td>
+              <td class="py-2.5 px-3 text-right font-mono text-stone-600">₹${(r.pfDeduction + r.esiDeduction).toFixed(2)}</td>
+              <td class="py-2.5 px-3 text-right font-mono font-extrabold text-emerald-800">₹${r.netPayable.toFixed(2)}</td>
+              <td class="py-2.5 px-3 text-center">
+                ${r.payStatus === 'Paid'
+                  ? `<span class="px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-800 font-mono text-[10px] font-extrabold">✅ Paid (${API.escapeHTML(r.voucherNo || 'LDG-9')})</span>`
+                  : `<button type="button" onclick="payStaffMonthlySalaryAction('${API.escapeHTML(r.staffId)}')" class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold shadow-sm">💸 Pay Salary</button>`}
+              </td>
+            </tr>
+          `).join('')
+        : `<tr><td colspan="7" class="py-6 text-center text-stone-400">Add active staff in Staff Master above to compute monthly payroll.</td></tr>`;
+    }
+  }
+
   window.addEventListener('DOMContentLoaded', () => {
     try {
       const mParam = new URLSearchParams(window.location.search || '').get('mod');
-      const allowedMods = ['dashboard', 'inhouse', 'orders', 'catalog', 'reports', 'settings', 'accounting', 'inventory', 'cashclosing', 'support'];
+      const allowedMods = ['dashboard', 'inhouse', 'orders', 'catalog', 'reports', 'settings', 'accounting', 'inventory', 'cashclosing', 'support', 'hrm'];
       if (mParam && allowedMods.includes(mParam)) currentModule = mParam;
     } catch (_) {}
     updateSoundButtonUI();

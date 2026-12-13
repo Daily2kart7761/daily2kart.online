@@ -1,3 +1,6 @@
+/staff       /staff/index.html               200
+/staff/*     /staff/index.html               200
+/attendance  /staff/index.html               200
 /delivery    /delivery/index.html            200
 /delivery/*  /delivery/index.html            200
 /admin       /admin.html                   200

@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" href="data:," />
+  <title>DAILY2KART — Staff Attendance &amp; GPS Check-In (/staff)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../modules/staff/staff.css" />
+</head>
+<body class="text-stone-900 min-h-screen flex flex-col">
+  <div id="toast-container" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-[calc(100%-2rem)] pointer-events-none"></div>
+
+  <header class="sticky top-0 z-30 bg-gradient-to-r from-[#23140e] via-[#341c13] to-[#1d110c] text-white border-b border-amber-500/20 shadow-lg">
+    <div class="max-w-5xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-center gap-2.5">
+        <div class="w-9 h-9 rounded-xl bg-amber-400 text-stone-950 font-extrabold flex items-center justify-center text-lg">🧑‍💼</div>
+        <div>
+          <div class="flex items-center gap-2">
+            <span id="staff-portal-brand" class="font-extrabold text-sm sm:text-base">DAILY2KART STAFF</span>
+            <span class="px-2 py-0.5 rounded-full bg-amber-400/20 text-amber-200 border border-amber-300/30 font-mono text-[10px] font-extrabold">V6.20.60</span>
+          </div>
+          <div class="text-[11px] text-amber-200/80">Dedicated Attendance &amp; Google Pin-Point Location Portal</div>
+        </div>
+      </div>
+      <div class="flex items-center gap-2">
+        <span id="staff-sync-pill" class="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-900 text-[11px] font-extrabold">✅ Sheet Synced</span>
+        <button type="button" onclick="forceStaffPortalSync()" class="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold">🔄 Sync</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="flex-1 max-w-5xl w-full mx-auto px-4 py-5 space-y-5">
+    <!-- Mode Switcher: Individual Staff Check-In vs All Staff Attendance Sheet -->
+    <div class="bg-white rounded-2xl border border-stone-200 p-3 shadow-sm flex flex-wrap items-center justify-between gap-2">
+      <div class="inline-flex p-1 rounded-xl bg-stone-100 border border-stone-200">
+        <button type="button" id="stf-tab-self" onclick="switchStaffPortalMode('self')" class="px-3.5 py-1.5 rounded-lg text-xs font-extrabold bg-stone-900 text-white">📍 My Attendance (PIN)</button>
+        <button type="button" id="stf-tab-all" onclick="switchStaffPortalMode('all')" class="px-3.5 py-1.5 rounded-lg text-xs font-bold text-stone-600 hover:text-stone-900">📋 All Staff Attendance</button>
+      </div>
+      <div class="flex items-center gap-2">
+        <input id="stf-att-date" type="date" onchange="renderStaffPortal()" class="px-3 py-1.5 rounded-xl border border-stone-300 font-mono text-xs bg-white" />
+      </div>
+    </div>
+
+    <!-- Google Pin-Point Location Status Card -->
+    <div class="bg-white rounded-2xl border border-sky-200 p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
+      <div class="space-y-0.5">
+        <div class="text-xs font-extrabold text-sky-950">📍 Google Pin-Point Location Tracker</div>
+        <div id="stf-gps-status" class="text-xs text-stone-600">Tap Capture GPS Pin before marking attendance (fallback allowed if GPS unavailable).</div>
+      </div>
+      <div class="flex items-center gap-2">
+        <a id="stf-gps-map-link" href="#" target="_blank" rel="noopener" class="hidden px-3 py-1.5 rounded-xl bg-sky-50 border border-sky-300 text-sky-900 text-xs font-extrabold">🗺️ Open Pin ↗</a>
+        <button type="button" id="btn-capture-staff-gps" onclick="captureStaffGpsLocation()" class="px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-extrabold shadow-sm">
+          📡 Capture GPS Pin
+        </button>
+      </div>
+    </div>
+
+    <!-- PANEL 1: INDIVIDUAL STAFF SELF ATTENDANCE -->
+    <section id="stf-panel-self" class="bg-white rounded-2xl border border-stone-200 p-5 shadow-sm space-y-4">
+      <h2 class="font-extrabold text-base text-stone-900">✅ Mark Staff Attendance (P / A / PL / L)</h2>
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div>
+          <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">Select Staff *</label>
+          <select id="stf-self-select" onchange="renderStaffPortal()" class="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white text-xs font-bold"></select>
+        </div>
+        <div>
+          <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">4-Digit Staff PIN *</label>
+          <input id="stf-self-pin" type="password" inputmode="numeric" maxlength="4" placeholder="••••" class="w-full px-3 py-2 rounded-xl border border-stone-300 font-mono text-sm tracking-[0.4em]" />
+        </div>
+        <div>
+          <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">Remark / Shift Note (Optional)</label>
+          <input id="stf-self-note" type="text" placeholder="e.g. Morning shift on time" class="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs" />
+        </div>
+      </div>
+
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-1">
+        <button type="button" onclick="submitSelfStaffAttendance('P')" class="py-3 px-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-sm">✅ P • Present</button>
+        <button type="button" onclick="submitSelfStaffAttendance('A')" class="py-3 px-3 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold shadow-sm">❌ A • Absent</button>
+        <button type="button" onclick="submitSelfStaffAttendance('PL')" class="py-3 px-3 rounded-2xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-extrabold shadow-sm">🏖️ PL • Paid Leave</button>
+        <button type="button" onclick="submitSelfStaffAttendance('L')" class="py-3 px-3 rounded-2xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold shadow-sm">📝 L • Leave (Unpaid)</button>
+      </div>
+    </section>
+
+    <!-- PANEL 2: ALL STAFF ATTENDANCE SHEET -->
+    <section id="stf-panel-all" class="hidden bg-white rounded-2xl border border-stone-200 p-5 shadow-sm space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 class="font-extrabold text-base text-stone-900">📋 All Staff Daily Attendance Register</h2>
+          <p class="text-xs text-stone-500">Manager / Owner PIN required to save bulk changes</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <input id="stf-mgr-pin" type="password" inputmode="numeric" maxlength="4" placeholder="Manager PIN" class="w-32 px-3 py-2 rounded-xl border border-stone-300 font-mono text-xs tracking-widest" />
+          <button type="button" onclick="saveAllStaffAttendanceBulk()" class="px-4 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-extrabold">💾 Save All Attendance</button>
+        </div>
+      </div>
+      <div class="overflow-x-auto border border-stone-200 rounded-xl">
+        <table class="w-full text-left border-collapse text-xs">
+          <thead class="bg-stone-50 text-[10px] uppercase text-stone-600 border-b border-stone-200">
+            <tr>
+              <th class="py-2.5 px-3">Staff</th>
+              <th class="py-2.5 px-3">Role</th>
+              <th class="py-2.5 px-3">Attendance Status</th>
+              <th class="py-2.5 px-3">Time</th>
+              <th class="py-2.5 px-3">Google Pin Location</th>
+            </tr>
+          </thead>
+          <tbody id="stf-all-tbody" class="divide-y divide-stone-100"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- TODAY'S ATTENDANCE LOG -->
+    <section class="bg-white rounded-2xl border border-stone-200 p-4 sm:p-5 shadow-sm space-y-3">
+      <h3 class="font-extrabold text-sm text-stone-900">🕒 Marked Attendance Log (Selected Date)</h3>
+      <div id="stf-today-log-list" class="space-y-2 text-xs"></div>
+    </section>
+  </main>
+
+  <script src="../js/config.js"></script>
+  <script src="../js/api.js"></script>
+  <script src="../modules/staff/staff.js"></script>
+</body>
+</html>

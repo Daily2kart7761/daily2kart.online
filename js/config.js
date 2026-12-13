@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/config.js — CENTRAL CONFIGURATION FOR BUYER & ADMIN PORTALS (V6.20.59 - LIVE)
+ * js/config.js — CENTRAL CONFIGURATION FOR BUYER & ADMIN PORTALS (V6.20.60 - LIVE)
  * ============================================================================
  */
 window.POS_CONFIG = {
@@ -18,7 +18,7 @@ window.POS_CONFIG = {
   DEFAULT_OWNER_PIN: '2026',
 
   // Deployed Google Apps Script Web App URL
-  DEFAULT_GAS_URL: 'https://script.google.com/macros/s/AKfycbzx-wIdQuT4pPoLkhW_88B_DxC0WKPsqyO-oDD2W-Qjyok1kHY4fcweP58EJpkoAINW/exec',
+  DEFAULT_GAS_URL: 'https://script.google.com/macros/s/AKfycbwbHcgiBbecUFcIFUjDmTOSJciyGC3tVC3c3i0g5POkPjNUeaSREUKEolZARlonBxi-/exec',
 
   // Optional direct Google Sheet URL for quick-open button
   DEFAULT_SHEET_URL: 'https://docs.google.com/spreadsheets/d/17qZTXGvpJeq73e_a0KMsFYdJyxcuyM6qcEt77CDBWLg/edit',
@@ -51,6 +51,10 @@ window.POS_CONFIG = {
     ACTIVE_BUYER: 'cc_active_buyer_phone_v6',
     SOUND_ALERTS: 'cc_admin_sound_alerts_v6',
     SUPPORT_TICKETS: 'cc_erp_support_tickets_v6',
-    ACTIVE_DELIVERY_RIDER: 'cc_erp_active_delivery_rider_v6'
+    ACTIVE_DELIVERY_RIDER: 'cc_erp_active_delivery_rider_v6',
+    STAFF_MEMBERS: 'cc_erp_staff_members_v6',
+    STAFF_ATTENDANCE: 'cc_erp_staff_attendance_v6',
+    STAFF_PAYROLL: 'cc_erp_staff_payroll_v6',
+    ACTIVE_STAFF_SESSION: 'cc_erp_active_staff_v6'
   }
 };

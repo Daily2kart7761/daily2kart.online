@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.59 - LIVE)
+ * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.60 - LIVE)
  * ============================================================================
  */
 
@@ -279,6 +279,19 @@
       ]));
     }
 
+    if (K.STAFF_MEMBERS && !localStorage.getItem(K.STAFF_MEMBERS)) {
+      localStorage.setItem(K.STAFF_MEMBERS, JSON.stringify([
+        { id: 'STF-101', name: 'Nirmal Kumar Parida', phone: '7205417761', role: 'Accountant', pin: '2026', monthlySalary: 18000, pfEnabled: false, pfPercent: 12, esiEnabled: false, esiPercent: 0.75, ledgerId: 'LDG-9', active: true, joinedDate: today, updatedAt: now },
+        { id: 'STF-102', name: 'Counter Helper', phone: '9876500201', role: 'Counter Staff', pin: '1234', monthlySalary: 12000, pfEnabled: false, pfPercent: 12, esiEnabled: false, esiPercent: 0.75, ledgerId: 'LDG-9', active: true, joinedDate: today, updatedAt: now }
+      ]));
+    }
+    if (K.STAFF_ATTENDANCE && !localStorage.getItem(K.STAFF_ATTENDANCE)) {
+      localStorage.setItem(K.STAFF_ATTENDANCE, JSON.stringify([]));
+    }
+    if (K.STAFF_PAYROLL && !localStorage.getItem(K.STAFF_PAYROLL)) {
+      localStorage.setItem(K.STAFF_PAYROLL, JSON.stringify([]));
+    }
+
     if (localStorage.getItem(K.AUTO_SYNC_ENABLED) === null) {
       localStorage.setItem(K.AUTO_SYNC_ENABLED, 'true');
     }
@@ -376,6 +389,9 @@
       suppliers: JSON.parse(localStorage.getItem(K.SUPPLIERS) || '[]'),
       cashClosings: JSON.parse(localStorage.getItem(K.CASH_CLOSINGS) || '[]'),
       deliveryRiders: JSON.parse(localStorage.getItem(K.DELIVERY_RIDERS) || '[]'),
+      staffMembers: JSON.parse((K.STAFF_MEMBERS && localStorage.getItem(K.STAFF_MEMBERS)) || '[]'),
+      staffAttendance: JSON.parse((K.STAFF_ATTENDANCE && localStorage.getItem(K.STAFF_ATTENDANCE)) || '[]'),
+      staffPayroll: JSON.parse((K.STAFF_PAYROLL && localStorage.getItem(K.STAFF_PAYROLL)) || '[]'),
       supportTickets: expireStaleSupportTicketsLocal(JSON.parse((K.SUPPORT_TICKETS && localStorage.getItem(K.SUPPORT_TICKETS)) || '[]')),
       settings: {
         delivery_config: {
@@ -487,6 +503,15 @@
         }
       });
       localStorage.setItem(K.SUPPORT_TICKETS, JSON.stringify(expireStaleSupportTicketsLocal(Array.from(byId.values()))));
+    }
+    if (Array.isArray(partial.staffMembers) && K.STAFF_MEMBERS) {
+      localStorage.setItem(K.STAFF_MEMBERS, JSON.stringify(partial.staffMembers));
+    }
+    if (Array.isArray(partial.staffAttendance) && K.STAFF_ATTENDANCE) {
+      localStorage.setItem(K.STAFF_ATTENDANCE, JSON.stringify(partial.staffAttendance));
+    }
+    if (Array.isArray(partial.staffPayroll) && K.STAFF_PAYROLL) {
+      localStorage.setItem(K.STAFF_PAYROLL, JSON.stringify(partial.staffPayroll));
     }
     if (Array.isArray(partial.deliveryRiders)) {
       localStorage.setItem(K.DELIVERY_RIDERS, JSON.stringify(partial.deliveryRiders.map(r => ({
@@ -1436,6 +1461,132 @@
         localStorage.setItem(K.SUPPORT_TICKETS, JSON.stringify(st.supportTickets));
         return st.supportTickets[idx];
       }
+    }
+
+    if (action === 'saveStaffMember' && K.STAFF_MEMBERS) {
+      const s = payload.staff || {};
+      const item = {
+        ...s,
+        id: String(s.id || ('STF-' + Date.now().toString().slice(-4))).trim(),
+        monthlySalary: Number(s.monthlySalary) || 0,
+        pfEnabled: Boolean(s.pfEnabled),
+        pfPercent: Number(s.pfPercent ?? 12),
+        esiEnabled: Boolean(s.esiEnabled),
+        esiPercent: Number(s.esiPercent ?? 0.75),
+        ledgerId: 'LDG-9',
+        active: s.active !== false,
+        updatedAt: now
+      };
+      const idx = st.staffMembers.findIndex(x => String(x.id) === item.id);
+      if (idx !== -1) st.staffMembers[idx] = item;
+      else st.staffMembers.push(item);
+      localStorage.setItem(K.STAFF_MEMBERS, JSON.stringify(st.staffMembers));
+      return item;
+    }
+
+    if (action === 'deleteStaffMember' && K.STAFF_MEMBERS) {
+      st.staffMembers = st.staffMembers.filter(x => String(x.id) !== String(payload.staffId));
+      localStorage.setItem(K.STAFF_MEMBERS, JSON.stringify(st.staffMembers));
+      return { deleted: payload.staffId };
+    }
+
+    if (action === 'markStaffAttendance' && K.STAFF_ATTENDANCE) {
+      const a = payload.attendance || {};
+      const dStr = String(a.date || getLocalISODate(0)).trim();
+      const sId = String(a.staffId || '').trim();
+      const rec = {
+        ...a,
+        id: String(a.id || ('ATT-' + dStr.replace(/-/g, '') + '-' + sId)),
+        date: dStr,
+        staffId: sId,
+        status: String(a.status || 'P').toUpperCase(),
+        updatedAt: now
+      };
+      const idx = st.staffAttendance.findIndex(x => String(x.staffId) === sId && String(x.date) === dStr);
+      if (idx !== -1) st.staffAttendance[idx] = rec;
+      else st.staffAttendance.unshift(rec);
+      localStorage.setItem(K.STAFF_ATTENDANCE, JSON.stringify(st.staffAttendance));
+      return rec;
+    }
+
+    if (action === 'bulkMarkStaffAttendance' && K.STAFF_ATTENDANCE) {
+      (payload.records || []).forEach(a => {
+        const dStr = String(a.date || getLocalISODate(0)).trim();
+        const sId = String(a.staffId || '').trim();
+        if (!sId) return;
+        const rec = {
+          ...a,
+          id: String(a.id || ('ATT-' + dStr.replace(/-/g, '') + '-' + sId)),
+          date: dStr,
+          staffId: sId,
+          status: String(a.status || 'P').toUpperCase(),
+          updatedAt: now
+        };
+        const idx = st.staffAttendance.findIndex(x => String(x.staffId) === sId && String(x.date) === dStr);
+        if (idx !== -1) st.staffAttendance[idx] = rec;
+        else st.staffAttendance.unshift(rec);
+      });
+      localStorage.setItem(K.STAFF_ATTENDANCE, JSON.stringify(st.staffAttendance));
+      return { count: (payload.records || []).length };
+    }
+
+    if (action === 'saveStaffPayroll' && K.STAFF_PAYROLL) {
+      const p = payload.payroll || {};
+      const rec = { ...p, updatedAt: now };
+      const idx = st.staffPayroll.findIndex(x => String(x.id) === String(rec.id));
+      if (idx !== -1) st.staffPayroll[idx] = rec;
+      else st.staffPayroll.unshift(rec);
+      localStorage.setItem(K.STAFF_PAYROLL, JSON.stringify(st.staffPayroll));
+      return rec;
+    }
+
+    if (action === 'payStaffPayroll' && K.STAFF_PAYROLL) {
+      const p = Object.assign({}, payload.payroll || payload, {
+        payStatus: 'Paid',
+        paidDate: payload.paidDate || getLocalISODate(0),
+        voucherNo: (payload.payroll && payload.payroll.voucherNo) || ('SAL-' + Date.now().toString().slice(-5)),
+        updatedAt: now
+      });
+      const idx = st.staffPayroll.findIndex(x => String(x.id) === String(p.id));
+      if (idx !== -1) st.staffPayroll[idx] = p;
+      else st.staffPayroll.unshift(p);
+      localStorage.setItem(K.STAFF_PAYROLL, JSON.stringify(st.staffPayroll));
+      const netAmt = Number(p.netPayable || 0);
+      if (netAmt > 0 && !st.accountingEntries.some(e => String(e.id) === 'VCH-SAL-' + p.id)) {
+        st.accountingEntries.unshift({
+          id: 'VCH-SAL-' + p.id,
+          date: p.paidDate,
+          voucherNo: p.voucherNo,
+          ledgerId: 'LDG-9',
+          ledgerName: 'Staff Salary Paid',
+          accountType: 'Expense',
+          entrySide: 'Dr',
+          amount: netAmt,
+          paymentMode: p.paymentMode || 'Cash in Hand',
+          narration: `Salary Paid [${p.month}] to ${p.staffName} (${p.payableDays}/${p.monthDays} days)`,
+          createdBy: payload.createdBy || 'Owner',
+          updatedAt: now,
+          subAccountId: p.staffId
+        });
+        st.accountingEntries.unshift({
+          id: 'VCH-SALCB-' + p.id,
+          date: p.paidDate,
+          voucherNo: p.voucherNo,
+          ledgerId: 'LDG-5',
+          ledgerName: 'Cash & Bank Balance',
+          accountType: 'Asset',
+          entrySide: 'Cr',
+          amount: netAmt,
+          paymentMode: p.paymentMode || 'Cash in Hand',
+          narration: `Salary Payout (${p.staffName} • ${p.month})`,
+          createdBy: payload.createdBy || 'Owner',
+          updatedAt: now,
+          subAccountId: p.subAccountId || 'CBA-CASH-DEFAULT'
+        });
+        localStorage.setItem(K.ACCOUNTING_ENTRIES, JSON.stringify(st.accountingEntries));
+        recalculateAllLedgerClosingBalancesLocal(st);
+      }
+      return { paid: true, payroll: p };
     }
 
     if (action === 'recalculateLedgerClosingBalances') {
