@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.55 - LIVE)
+ * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.56 - LIVE)
  * ============================================================================
  */
 
@@ -173,7 +173,7 @@
   };
 
   window.backupDatabaseJson = function () {
-    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.55', state: API.getState() };
+    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.56', state: API.getState() };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -749,16 +749,29 @@
       renderCashBankMasterTable();
     }
 
-    // Populate ledger dropdowns while preserving selection
+    // Populate ledger dropdowns with Bold parent heads + indented child sub-ledgers
+    const hierLedgersAcc = buildHierarchicalLedgersList(ledgers);
     const ldgSel = document.getElementById('acc-entry-ledger');
     const prevLdg = ldgSel.value;
-    ldgSel.innerHTML = ledgers.map(l => `<option value="${API.escapeHTML(l.id)}">${API.escapeHTML(l.name)} (${API.escapeHTML(l.accountType)})</option>`).join('');
+    ldgSel.innerHTML = hierLedgersAcc.map(item => {
+      const l = item.ledger;
+      if (item.isChild) {
+        return `<option value="${API.escapeHTML(l.id)}" style="font-weight:400;">&nbsp;&nbsp;&nbsp;↳ ${API.escapeHTML(l.name)} (${API.escapeHTML(l.accountType)})</option>`;
+      }
+      return `<option value="${API.escapeHTML(l.id)}" style="font-weight:800;">${API.escapeHTML(l.name)} [${API.escapeHTML(l.id)} • ${API.escapeHTML(l.accountType)}]</option>`;
+    }).join('');
     if (prevLdg && ledgers.some(l => String(l.id) === String(prevLdg))) ldgSel.value = prevLdg;
 
     const filterSel = document.getElementById('acc-ledger-filter');
     const prevFilter = filterSel.value || 'all';
     filterSel.innerHTML = `<option value="all">All Ledgers</option>` +
-      ledgers.map(l => `<option value="${API.escapeHTML(l.id)}">${API.escapeHTML(l.name)}</option>`).join('');
+      hierLedgersAcc.map(item => {
+        const l = item.ledger;
+        if (item.isChild) {
+          return `<option value="${API.escapeHTML(l.id)}" style="font-weight:400;">&nbsp;&nbsp;&nbsp;↳ ${API.escapeHTML(l.name)}</option>`;
+        }
+        return `<option value="${API.escapeHTML(l.id)}" style="font-weight:800;">${API.escapeHTML(l.name)} [${API.escapeHTML(l.id)}]</option>`;
+      }).join('');
     filterSel.value = prevFilter;
 
     // Totals by Type
@@ -795,15 +808,25 @@
       </div>
     `;
 
-    // Ledger Balances List (with dynamic Delivery Boy sub-ledger breakdown under LDG-8)
+    // Ledger Balances List (Bold Parent Ledgers + Indented Child Sub-Ledgers underneath)
     const riderSubLedgers = computeRiderCodSubLedgers();
-    document.getElementById('acc-ledger-balances').innerHTML = ledgers.map(l => {
-      let bal = Number(l.openingBalance || 0);
-      entries.filter(e => String(e.ledgerId) === String(l.id)).forEach(e => {
+    const parentLedgersOnly = ledgers.filter(isParentControlLedger);
+    const childLedgersOnly = ledgers.filter(l => !isParentControlLedger(l));
+    const computeSingleLedgerBal = (ldg) => {
+      let b = Number(ldg.openingBalance || 0);
+      entries.filter(e => String(e.ledgerId) === String(ldg.id)).forEach(e => {
         const amt = Number(e.amount || 0);
-        if (l.accountType === 'Expense' || l.accountType === 'Asset') bal += (e.entrySide === 'Cr' ? -amt : amt);
-        else bal += (e.entrySide === 'Dr' ? -amt : amt);
+        if (ldg.accountType === 'Expense' || ldg.accountType === 'Asset') b += (e.entrySide === 'Cr' ? -amt : amt);
+        else b += (e.entrySide === 'Dr' ? -amt : amt);
       });
+      return Number(b.toFixed(2));
+    };
+
+    document.getElementById('acc-ledger-balances').innerHTML = parentLedgersOnly.map(l => {
+      const directBal = computeSingleLedgerBal(l);
+      const myChildren = childLedgersOnly.filter(c => String(c.parentLedgerId || '').trim() === String(l.id || '').trim());
+      const childrenTotal = myChildren.reduce((s, c) => s + computeSingleLedgerBal(c), 0);
+      const bal = Number((directBal + childrenTotal).toFixed(2));
 
       let subHtml = '';
       if (String(l.id) === 'LDG-7' && Array.isArray(st.suppliers) && st.suppliers.length > 0) {
@@ -854,14 +877,34 @@
         }
       }
 
+      if (myChildren.length > 0) {
+        subHtml += `
+          <div class="mt-2 pt-2 border-t border-indigo-200/80 space-y-1 pl-2">
+            <div class="text-[10px] font-extrabold uppercase text-indigo-800">Sub-Ledgers under ${API.escapeHTML(l.id)}</div>
+            ${myChildren.map(c => {
+              const cBal = computeSingleLedgerBal(c);
+              return `
+                <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-white border border-stone-200/90 text-[11px]">
+                  <div class="min-w-0">
+                    <div class="font-medium text-stone-800 truncate">↳ ${API.escapeHTML(c.name)}</div>
+                    <div class="text-[10px] text-stone-400 font-mono">${API.escapeHTML(c.id)} • Parent: ${API.escapeHTML(l.id)}</div>
+                  </div>
+                  <div class="font-mono font-semibold text-stone-800 shrink-0">₹${cBal.toFixed(2)}</div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        `;
+      }
+
       return `
-        <div class="px-3 py-2 rounded-xl ${String(l.id) === 'LDG-8' ? 'bg-amber-50/60 border-amber-200' : 'bg-stone-50 border-stone-200/80'} border text-xs">
+        <div class="px-3 py-2 rounded-xl ${String(l.id) === 'LDG-8' ? 'bg-amber-50/60 border-amber-200' : 'bg-stone-50 border-stone-200/90'} border text-xs">
           <div class="flex items-center justify-between gap-2">
             <div class="min-w-0">
-              <div class="font-bold text-stone-800 truncate">${API.escapeHTML(l.name)}</div>
-              <div class="text-[10px] text-stone-500">${API.escapeHTML(l.accountType)} • ${API.escapeHTML(l.id)}</div>
+              <div class="font-extrabold text-stone-950 truncate">${API.escapeHTML(l.name)}</div>
+              <div class="text-[10px] font-bold text-stone-500">${API.escapeHTML(l.accountType)} • <span class="font-mono text-stone-800">${API.escapeHTML(l.id)}</span></div>
             </div>
-            <span class="font-mono font-extrabold text-stone-900 shrink-0">₹${bal.toFixed(2)}</span>
+            <span class="font-mono font-extrabold text-stone-950 shrink-0">₹${bal.toFixed(2)}</span>
           </div>
           ${subHtml}
         </div>
@@ -1317,7 +1360,14 @@
         ? `<optgroup label="Payment Modes">${modeOpts}</optgroup>`
         : '';
 
-      const ctrlLdgOpts = ledgers.map(l => `<option value="${API.escapeHTML(String(l.id))}">${API.escapeHTML(l.name)} [${API.escapeHTML(String(l.id))} • ${API.escapeHTML(l.accountType)}]</option>`).join('');
+      const hierLedgers = buildHierarchicalLedgersList(ledgers);
+      const ctrlLdgOpts = hierLedgers.map(item => {
+        const l = item.ledger;
+        if (item.isChild) {
+          return `<option value="${API.escapeHTML(String(l.id))}" style="font-weight:400;">&nbsp;&nbsp;&nbsp;↳ ${API.escapeHTML(l.name)} [${API.escapeHTML(String(l.id))} • ${API.escapeHTML(l.accountType)}]</option>`;
+        }
+        return `<option value="${API.escapeHTML(String(l.id))}" style="font-weight:800;">${API.escapeHTML(l.name)} [${API.escapeHTML(String(l.id))} • ${API.escapeHTML(l.accountType)}]</option>`;
+      }).join('');
       const ctrlLdgGroupHtml = ctrlLdgOpts
         ? `<optgroup label="Parent Control Ledgers (Asset / Liability / Income / Expense)">${ctrlLdgOpts}</optgroup>`
         : '';
@@ -1606,22 +1656,54 @@
     showToast('📊 Multi-Ledger Excel (CSV) downloaded with Opening & Closing Balance!', 'success');
   };
 
+  function isParentControlLedger(l) {
+    if (!l) return false;
+    const pId = String(l.parentLedgerId || '').trim();
+    if (pId && pId !== '-') return false;
+    return true;
+  }
+
+  function buildHierarchicalLedgersList(ledgers) {
+    const list = Array.isArray(ledgers) ? ledgers : [];
+    const parents = list.filter(isParentControlLedger);
+    const children = list.filter(l => !isParentControlLedger(l));
+    const ordered = [];
+    const attachedChildIds = new Set();
+
+    parents.forEach(p => {
+      ordered.push({ ledger: p, isChild: false, parent: null });
+      children
+        .filter(c => String(c.parentLedgerId || '').trim() === String(p.id || '').trim())
+        .forEach(c => {
+          ordered.push({ ledger: c, isChild: true, parent: p });
+          attachedChildIds.add(String(c.id || '').trim());
+        });
+    });
+
+    children.forEach(c => {
+      if (!attachedChildIds.has(String(c.id || '').trim())) {
+        ordered.push({ ledger: c, isChild: true, parent: null });
+      }
+    });
+    return ordered;
+  }
+
   window.populateLedgerParentDropdown = function () {
     const accType = document.getElementById('ldg-new-type')?.value || 'Expense';
     const parSel = document.getElementById('ldg-new-parent');
     if (!parSel) return;
     const st = API.getState();
     const ledgers = Array.isArray(st.ledgers) ? st.ledgers : [];
-    const matching = ledgers.filter(l => String(l.accountType || '').trim() === accType);
+    const matching = ledgers.filter(l => String(l.accountType || '').trim() === accType && isParentControlLedger(l));
     const hasLdg9 = matching.some(l => String(l.id || '').trim() === 'LDG-9');
     const extraOpt = (accType === 'Expense' && !hasLdg9)
-      ? `<option value="LDG-9">LDG-9 • Staff Salary Paid (Expense)</option>`
+      ? `<option value="LDG-9" style="font-weight:700;">LDG-9 • Staff Salary Paid (Expense)</option>`
       : '';
     const optsHtml = matching.map(l =>
-      `<option value="${API.escapeHTML(String(l.id))}">${API.escapeHTML(String(l.id))} • ${API.escapeHTML(String(l.name))} (${API.escapeHTML(accType)})</option>`
+      `<option value="${API.escapeHTML(String(l.id))}" style="font-weight:700;">${API.escapeHTML(String(l.id))} • ${API.escapeHTML(String(l.name))} (${API.escapeHTML(accType)})</option>`
     ).join('') + extraOpt;
 
-    parSel.innerHTML = optsHtml || `<option value="">New ${API.escapeHTML(accType)} Control Head</option>`;
+    parSel.innerHTML = optsHtml || `<option value="-">New ${API.escapeHTML(accType)} Control Head</option>`;
     if (accType === 'Expense') {
       const ldg9Opt = Array.from(parSel.options).find(o => o.value === 'LDG-9');
       if (ldg9Opt) parSel.value = 'LDG-9';
@@ -1650,26 +1732,27 @@
     const accountType = document.getElementById('ldg-new-type').value;
     const openingBalance = Number(document.getElementById('ldg-new-opening').value) || 0;
     const custParent = document.getElementById('ldg-new-parent-custom')?.value.trim() || '';
-    const selParentId = document.getElementById('ldg-new-parent')?.value.trim() || '';
+    const selParentId = document.getElementById('ldg-new-parent')?.value.trim() || '-';
 
     if (!name) { showToast('Enter ledger head name', 'error'); return; }
 
-    let parentLedgerId = selParentId;
+    let parentLedgerId = selParentId && selParentId !== '-' ? selParentId : '-';
     if (custParent) {
       const newParentId = 'LDG-' + Date.now().toString().slice(-5);
       await API.pushMutation('saveLedger', {
-        ledger: { id: newParentId, name: custParent, accountType, openingBalance: 0, parentLedgerId: '' }
+        ledger: { id: newParentId, name: custParent, accountType, openingBalance: 0, parentLedgerId: '-', isDefault: true }
       });
       parentLedgerId = newParentId;
     }
 
+    const isChild = parentLedgerId !== '-';
     await API.pushMutation('saveLedger', {
-      ledger: { name, accountType, openingBalance, parentLedgerId }
+      ledger: { name, accountType, openingBalance, parentLedgerId, isDefault: !isChild }
     });
     closeModal('modal-ledger-head');
     await API.pullFromServer({ role: 'syncAdmin' });
     renderAllModules();
-    showToast(`Sub-Ledger "${name}" (${parentLedgerId || accountType}) saved & synced!`, 'success');
+    showToast(`Sub-Ledger "${name}" (${isChild ? parentLedgerId : 'Default Parent'}) saved & synced!`, 'success');
   };
 
   window.focusJournalEntryForm = function () {
