@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.58 - LIVE)
+ * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.59 - LIVE)
  * ============================================================================
  */
 
@@ -13,7 +13,7 @@
   let posCart = [];
   let posSelectedCat = 'all';
   let posPaymentMethod = 'Cash';
-  let orderStreamFilter = 'Online';
+  let orderStreamFilter = 'All';
   let orderStatusFilter = 'All';
   let catalogSubTab = 'items';
   let settingsSubTab = 'admins';
@@ -173,7 +173,7 @@
   };
 
   window.backupDatabaseJson = function () {
-    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.58', state: API.getState() };
+    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.59', state: API.getState() };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -2780,7 +2780,53 @@
 
   window.setOrderStatusFilter = function (st) { orderStatusFilter = st; renderAllOrdersModule(); };
 
+  let ordersPage = 1;
+  const ORDERS_PAGE_SIZE = 9;
+
+  function renderStandardPaginationBar(containerId, onPageFnName, totalItems, curPage, pageSize) {
+    const el = document.getElementById(containerId);
+    if (!el) return;
+    const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+    const safePage = Math.min(totalPages, Math.max(1, curPage));
+
+    if (totalItems <= pageSize) {
+      el.innerHTML = `<span class="text-stone-400 font-mono">Showing ${totalItems} item${totalItems === 1 ? '' : 's'}</span>`;
+      return;
+    }
+
+    const nums = [];
+    for (let p = 1; p <= totalPages; p++) {
+      nums.push(
+        `<button type="button" onclick="${onPageFnName}(${p})" class="px-2.5 py-1 rounded-lg font-mono font-bold ${p === safePage ? 'bg-stone-900 text-white' : 'bg-stone-100 hover:bg-stone-200 text-stone-700'}">${p}</button>`
+      );
+    }
+
+    el.innerHTML = `
+      <div class="flex flex-wrap items-center gap-1">
+        <button type="button" onclick="${onPageFnName}(${safePage - 1})" ${safePage <= 1 ? 'disabled' : ''} class="px-2.5 py-1 rounded-lg bg-stone-100 hover:bg-stone-200 disabled:opacity-40 font-mono font-bold">&lt;--</button>
+        ${nums.join('')}
+        <button type="button" onclick="${onPageFnName}(${safePage + 1})" ${safePage >= totalPages ? 'disabled' : ''} class="px-2.5 py-1 rounded-lg bg-stone-100 hover:bg-stone-200 disabled:opacity-40 font-mono font-bold">Next</button>
+        <button type="button" onclick="${onPageFnName}(${totalPages})" ${safePage >= totalPages ? 'disabled' : ''} class="px-2.5 py-1 rounded-lg bg-stone-100 hover:bg-stone-200 disabled:opacity-40 font-mono font-bold">Last --&gt;</button>
+      </div>
+      <span class="text-stone-500 font-mono">Page ${safePage}/${totalPages} (${totalItems})</span>
+    `;
+  }
+
+  window.setOrdersPage = function (p) {
+    ordersPage = Math.max(1, Number(p) || 1);
+    renderAllOrdersModule();
+  };
+
   function renderAllOrdersModule() {
+    ['Online', 'Inhouse', 'All'].forEach(s => {
+      const btn = document.getElementById(`stream-btn-${s}`);
+      if (btn) {
+        btn.className = s === orderStreamFilter
+          ? 'px-3.5 py-1.5 rounded-lg text-xs font-extrabold bg-stone-900 text-white shadow-sm'
+          : 'px-3.5 py-1.5 rounded-lg text-xs font-bold text-stone-600 hover:text-stone-900';
+      }
+    });
+
     const st = API.getState();
     const statuses = ['All', 'Pending', 'Preparing', 'Ready', 'Out for Delivery', 'Delivered', 'Completed', 'Cancelled', 'Returned'];
     document.getElementById('orders-status-pills').innerHTML = statuses.map(s => `
@@ -2796,13 +2842,19 @@
       return Number(b.token) - Number(a.token);
     });
 
+    const totalPages = Math.max(1, Math.ceil(orders.length / ORDERS_PAGE_SIZE));
+    if (ordersPage > totalPages) ordersPage = totalPages;
+    const pStart = (ordersPage - 1) * ORDERS_PAGE_SIZE;
+    const pageOrders = orders.slice(pStart, pStart + ORDERS_PAGE_SIZE);
+
     const grid = document.getElementById('all-orders-grid');
-    if (!orders.length) {
+    if (!pageOrders.length) {
       grid.innerHTML = `<div class="md:col-span-2 lg:col-span-3 bg-white rounded-2xl border border-stone-200 p-10 text-center text-xs text-stone-500">No orders match this filter.</div>`;
+      renderStandardPaginationBar('orders-pagination-bar', 'setOrdersPage', 0, 1, ORDERS_PAGE_SIZE);
       return;
     }
 
-    grid.innerHTML = orders.map(o => {
+    grid.innerHTML = pageOrders.map(o => {
       let quickBtn = '';
       if (o.status === 'Pending') {
         quickBtn = `<button type="button" onclick="changeOrderStatusAction('${o.id}', 'Preparing')" class="px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-extrabold transition">Start Preparing →</button>`;
@@ -2879,6 +2931,8 @@
         </div>
       `;
     }).join('');
+
+    renderStandardPaginationBar('orders-pagination-bar', 'setOrdersPage', orders.length, ordersPage, ORDERS_PAGE_SIZE);
   }
 
   window.changeOrderStatusAction = async function (orderId, newStatus) {
@@ -2888,6 +2942,7 @@
   };
 
   window.togglePinOrderAction = async function (orderId) { await API.pushMutation('togglePinOrder', { orderId }); };
+
 
   window.openOrderPdfReceiptById = function (orderId) {
     const order = API.getState().orders.find(o => String(o.id) === String(orderId));
@@ -2966,7 +3021,12 @@
       return true;
     });
 
-    document.getElementById('catalog-items-grid').innerHTML = items.map(item => `
+    const totalCatPages = Math.max(1, Math.ceil(items.length / CATALOG_PAGE_SIZE));
+    if (catalogPage > totalCatPages) catalogPage = totalCatPages;
+    const cStart = (catalogPage - 1) * CATALOG_PAGE_SIZE;
+    const pageItems = items.slice(cStart, cStart + CATALOG_PAGE_SIZE);
+
+    document.getElementById('catalog-items-grid').innerHTML = pageItems.map(item => `
       <div class="bg-white rounded-2xl border border-stone-200 p-4 shadow-sm flex flex-col justify-between gap-3">
         <div class="flex items-start gap-3">
           <div class="relative w-14 h-14 rounded-2xl bg-amber-50 border border-amber-200 flex items-center justify-center text-2xl overflow-hidden shrink-0">
@@ -2996,7 +3056,16 @@
         </div>
       </div>
     `).join('');
+
+    renderStandardPaginationBar('catalog-pagination-bar', 'setCatalogPage', items.length, catalogPage, CATALOG_PAGE_SIZE);
   }
+
+  let catalogPage = 1;
+  const CATALOG_PAGE_SIZE = 9;
+  window.setCatalogPage = function (p) {
+    catalogPage = Math.max(1, Number(p) || 1);
+    renderCatalogItems();
+  };
 
   window.openItemEditorModal = function (itemId = null) {
     const st = API.getState();
@@ -3253,7 +3322,11 @@
       if (o.status !== 'Cancelled' && o.status !== 'Returned') buyerMap[key].total += Number(o.totalAmount);
     });
 
-    const buyerCards = Object.values(buyerMap).sort((a, b) => b.total - a.total).slice(0, 8);
+    const allBuyerCards = Object.values(buyerMap).sort((a, b) => b.total - a.total);
+    const totalBuyerPages = Math.max(1, Math.ceil(allBuyerCards.length / REPORT_BUYER_PAGE_SIZE));
+    if (reportBuyerPage > totalBuyerPages) reportBuyerPage = totalBuyerPages;
+    const bStart = (reportBuyerPage - 1) * REPORT_BUYER_PAGE_SIZE;
+    const buyerCards = allBuyerCards.slice(bStart, bStart + REPORT_BUYER_PAGE_SIZE);
     document.getElementById('reports-buyer-cards').innerHTML = buyerCards.map(b => `
       <button type="button" onclick="filterReportByBuyer('${API.escapeHTML(b.phone || b.label)}')"
         class="text-left p-3 rounded-xl bg-stone-50 hover:bg-amber-50 border border-stone-200 transition">
@@ -3265,6 +3338,7 @@
         </div>
       </button>
     `).join('');
+    renderStandardPaginationBar('reports-buyer-pagination', 'setReportBuyerPage', allBuyerCards.length, reportBuyerPage, REPORT_BUYER_PAGE_SIZE);
 
     const allDelBase = filtered.filter(o => o.mode === 'Delivery');
     const boySel = document.getElementById('rep-del-boy-filter');
@@ -3398,13 +3472,19 @@
       }
     }
 
+    const totalRepPages = Math.max(1, Math.ceil(filtered.length / REPORT_ORDERS_PAGE_SIZE));
+    if (reportOrdersPage > totalRepPages) reportOrdersPage = totalRepPages;
+    const rStart = (reportOrdersPage - 1) * REPORT_ORDERS_PAGE_SIZE;
+    const pageRepOrders = filtered.slice(rStart, rStart + REPORT_ORDERS_PAGE_SIZE);
+
     const tbody = document.getElementById('reports-table-tbody');
-    if (!filtered.length) {
+    if (!pageRepOrders.length) {
       tbody.innerHTML = `<tr><td colspan="8" class="py-6 text-center text-stone-400">No orders found for selected report filters.</td></tr>`;
+      renderStandardPaginationBar('reports-table-pagination', 'setReportOrdersPage', 0, 1, REPORT_ORDERS_PAGE_SIZE);
       return;
     }
 
-    tbody.innerHTML = filtered.map(o => `
+    tbody.innerHTML = pageRepOrders.map(o => `
       <tr class="hover:bg-stone-50">
         <td class="py-2.5 px-3 font-mono whitespace-nowrap">${API.escapeHTML(o.date)} <strong>#${o.token}</strong></td>
         <td class="py-2.5 px-3 font-bold">${API.escapeHTML(o.source || 'Online')}</td>
@@ -3421,7 +3501,22 @@
         </td>
       </tr>
     `).join('');
+    renderStandardPaginationBar('reports-table-pagination', 'setReportOrdersPage', filtered.length, reportOrdersPage, REPORT_ORDERS_PAGE_SIZE);
   }
+
+  let reportBuyerPage = 1;
+  const REPORT_BUYER_PAGE_SIZE = 4;
+  let reportOrdersPage = 1;
+  const REPORT_ORDERS_PAGE_SIZE = 10;
+
+  window.setReportBuyerPage = function (p) {
+    reportBuyerPage = Math.max(1, Number(p) || 1);
+    renderReportsModule();
+  };
+  window.setReportOrdersPage = function (p) {
+    reportOrdersPage = Math.max(1, Number(p) || 1);
+    renderReportsModule();
+  };
 
   let reportSubTab = 'overview';
 

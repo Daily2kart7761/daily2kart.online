@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * modules/payment/buyer-payment.js — BUYER PAYMENT CHECKOUT & EXIT FLOW MODULE (V6.20.58 - LIVE)
+ * modules/payment/buyer-payment.js — BUYER PAYMENT CHECKOUT & EXIT FLOW MODULE (V6.20.59 - LIVE)
  * ============================================================================
  */
 

@@ -25,7 +25,7 @@
         <div class="w-14 h-14 rounded-2xl bg-gradient-to-br from-amber-400 to-orange-600 text-white flex items-center justify-center text-2xl mx-auto shadow-lg">🔐</div>
         <h1 class="text-xl font-extrabold text-stone-900">Admin ERP Portal</h1>
         <p class="text-xs text-stone-500">Enter 4-digit Admin Passcode to unlock</p>
-        <p class="text-[10px] font-mono text-amber-700 font-bold">Build: V6.20.58 • DAILY2KART ERP</p>
+        <p class="text-[10px] font-mono text-amber-700 font-bold">Build: V6.20.59 • DAILY2KART ERP</p>
       </div>
 
       <div class="space-y-2">
@@ -67,7 +67,7 @@
           <div class="flex items-center gap-2">
             <span id="admin-header-title" class="font-extrabold text-sm sm:text-base tracking-tight truncate">DAILY2KART ERP</span>
             <span id="active-admin-badge" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">Owner</span>
-            <span id="admin-version-badge" class="px-2 py-0.5 rounded-full text-[10px] font-mono font-extrabold bg-amber-400/20 text-amber-200 border border-amber-300/30">V6.20.58</span>
+            <span id="admin-version-badge" class="px-2 py-0.5 rounded-full text-[10px] font-mono font-extrabold bg-amber-400/20 text-amber-200 border border-amber-300/30">V6.20.59</span>
           </div>
           <div class="text-[11px] text-amber-200/80">3s Real-Time Cloud Sync Active</div>
         </div>
@@ -287,14 +287,17 @@
     <section id="module-orders" class="hidden space-y-4">
       <div class="bg-white rounded-2xl border border-stone-200 p-3.5 shadow-sm flex flex-wrap items-center justify-between gap-3">
         <div class="inline-flex p-1 rounded-xl bg-stone-100 border border-stone-200">
-          <button type="button" onclick="setOrderStreamFilter('Online')" id="stream-btn-Online" class="px-3.5 py-1.5 rounded-lg text-xs font-extrabold bg-stone-900 text-white shadow-sm">🌐 Online Orders</button>
+          <button type="button" onclick="setOrderStreamFilter('Online')" id="stream-btn-Online" class="px-3.5 py-1.5 rounded-lg text-xs font-bold text-stone-600 hover:text-stone-900">🌐 Online Orders</button>
           <button type="button" onclick="setOrderStreamFilter('Inhouse')" id="stream-btn-Inhouse" class="px-3.5 py-1.5 rounded-lg text-xs font-bold text-stone-600 hover:text-stone-900">🏪 Inhouse Sales Orders</button>
-          <button type="button" onclick="setOrderStreamFilter('All')" id="stream-btn-All" class="px-3.5 py-1.5 rounded-lg text-xs font-bold text-stone-600 hover:text-stone-900">All Combined</button>
+          <button type="button" onclick="setOrderStreamFilter('All')" id="stream-btn-All" class="px-3.5 py-1.5 rounded-lg text-xs font-extrabold bg-stone-900 text-white shadow-sm">All Combined</button>
         </div>
         <div id="orders-status-pills" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar"></div>
       </div>
 
-      <div id="all-orders-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+      <div class="max-h-[760px] overflow-y-auto pr-1">
+        <div id="all-orders-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+      </div>
+      <div id="orders-pagination-bar" class="bg-white rounded-2xl border border-stone-200 px-4 py-2.5 shadow-sm flex flex-wrap items-center justify-between gap-2 text-xs"></div>
     </section>
 
     <!-- MODULE 4: ITEMS & CATEGORIES -->
@@ -316,7 +319,10 @@
           <input id="catalog-item-search" type="text" oninput="renderCatalogItems()" placeholder="Search items by name or tag..." class="flex-1 px-3.5 py-2 rounded-xl bg-white border border-stone-200 text-sm" />
           <select id="catalog-item-cat-filter" onchange="renderCatalogItems()" class="px-3.5 py-2 rounded-xl bg-white border border-stone-200 text-xs font-bold"></select>
         </div>
-        <div id="catalog-items-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+        <div class="max-h-[760px] overflow-y-auto pr-1">
+          <div id="catalog-items-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+        </div>
+        <div id="catalog-pagination-bar" class="bg-white rounded-2xl border border-stone-200 px-4 py-2.5 shadow-sm flex flex-wrap items-center justify-between gap-2 text-xs"></div>
       </div>
 
       <div id="catalog-panel-categories" class="hidden grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"></div>
@@ -389,13 +395,16 @@
 
       <div class="bg-white rounded-2xl border border-stone-200 p-4 shadow-sm space-y-3">
         <h3 class="font-bold text-sm text-stone-900">👤 Buyer-Wise Order Summary (Click a Buyer to Filter)</h3>
-        <div id="reports-buyer-cards" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3"></div>
+        <div class="max-h-64 overflow-y-auto pr-1">
+          <div id="reports-buyer-cards" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3"></div>
+        </div>
+        <div id="reports-buyer-pagination" class="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px]"></div>
       </div>
 
       <div class="bg-white rounded-2xl border border-stone-200 shadow-sm overflow-hidden">
-        <div class="overflow-x-auto">
+        <div class="max-h-[480px] overflow-y-auto overflow-x-auto">
           <table class="w-full text-left border-collapse text-xs">
-            <thead class="bg-stone-50 text-stone-600 uppercase text-[10px] border-b border-stone-200">
+            <thead class="bg-stone-50 text-stone-600 uppercase text-[10px] border-b border-stone-200 sticky top-0">
               <tr>
                 <th class="py-2.5 px-3">Date &amp; Token</th>
                 <th class="py-2.5 px-3">Source</th>
@@ -410,6 +419,7 @@
             <tbody id="reports-table-tbody" class="divide-y divide-stone-100"></tbody>
           </table>
         </div>
+        <div id="reports-table-pagination" class="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 bg-stone-50 border-t border-stone-200 text-[11px]"></div>
       </div>
       </div>
 
