@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.57 - LIVE)
+ * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.58 - LIVE)
  * ============================================================================
  */
 
@@ -365,7 +365,12 @@
         } catch (_) {}
         return [{ id: 'ADM-1', name: 'Main Owner', role: 'Owner', pin: String(CFG.DEFAULT_OWNER_PIN || '2026'), active: true }];
       })(),
-      ledgers: JSON.parse(localStorage.getItem(K.LEDGERS) || '[]'),
+      ledgers: (() => {
+        const rawL = JSON.parse(localStorage.getItem(K.LEDGERS) || '[]');
+        const rawE = JSON.parse(localStorage.getItem(K.ACCOUNTING_ENTRIES) || '[]');
+        const tmp = { ledgers: rawL, accountingEntries: rawE };
+        return recalculateAllLedgerClosingBalancesLocal(tmp);
+      })(),
       accountingEntries: JSON.parse(localStorage.getItem(K.ACCOUNTING_ENTRIES) || '[]'),
       inventory: JSON.parse(localStorage.getItem(K.INVENTORY) || '[]'),
       suppliers: JSON.parse(localStorage.getItem(K.SUPPLIERS) || '[]'),
@@ -1433,7 +1438,58 @@
       }
     }
 
+    if (action === 'recalculateLedgerClosingBalances') {
+      return recalculateAllLedgerClosingBalancesLocal(st);
+    }
+
+    if (['createOrder', 'updateOrderStatus', 'saveLedger', 'deleteLedger', 'addAccountingEntry', 'deleteAccountingEntry', 'recordSupplierTransaction', 'recordPurchaseVoucher', 'saveDailyCashClosing', 'syncDeliveryDispatch'].includes(action)) {
+      recalculateAllLedgerClosingBalancesLocal(st);
+    }
+
     return null;
+  }
+
+  function recalculateAllLedgerClosingBalancesLocal(st) {
+    if (!st || !Array.isArray(st.ledgers)) return [];
+    const entries = Array.isArray(st.accountingEntries) ? st.accountingEntries : [];
+    const directMap = {};
+    st.ledgers.forEach(l => {
+      const id = String(l.id || '').trim();
+      const accType = String(l.accountType || 'Expense').trim();
+      const openBal = Number(l.openingBalance || 0);
+      const isDrNature = (accType === 'Expense' || accType === 'Asset');
+      let net = 0;
+      entries.forEach(e => {
+        if (String(e.ledgerId || '').trim() !== id) return;
+        const amt = Number(e.amount || 0);
+        if (isDrNature) net += (e.entrySide === 'Cr' ? -amt : amt);
+        else net += (e.entrySide === 'Dr' ? -amt : amt);
+      });
+      directMap[id] = Number((openBal + net).toFixed(2));
+    });
+
+    st.ledgers = st.ledgers.map(l => {
+      const id = String(l.id || '').trim();
+      const pId = String(l.parentLedgerId || '').trim() || '-';
+      const isParent = pId === '-' || pId === '';
+      let finalClosing = directMap[id] !== undefined ? directMap[id] : Number(l.openingBalance || 0);
+      if (isParent) {
+        const childSum = st.ledgers
+          .filter(c => {
+            const cp = String(c.parentLedgerId || '').trim();
+            return cp && cp !== '-' && cp === id;
+          })
+          .reduce((s, c) => s + Number(directMap[String(c.id || '').trim()] || 0), 0);
+        finalClosing = Number((finalClosing + childSum).toFixed(2));
+      }
+      return Object.assign({}, l, {
+        parentLedgerId: pId,
+        closingBalance: finalClosing
+      });
+    });
+
+    try { localStorage.setItem(K.LEDGERS, JSON.stringify(st.ledgers)); } catch (_) {}
+    return st.ledgers;
   }
 
   function startAutoSync({ role = 'syncAll', intervalMs = 3000, onUpdate, onStatusChange }) {

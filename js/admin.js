@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.57 - LIVE)
+ * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.58 - LIVE)
  * ============================================================================
  */
 
@@ -151,7 +151,7 @@
     closeModal('modal-gsheet-setup');
     if (enabled && url) {
       await API.pullFromCloud('syncAdmin');
-      showToast('✅ Google Sheet URL saved & synced!', 'success');
+      showSuccessOkPopup('Successful ✔', 'Google Sheet URL saved & synced!');
     } else {
       showToast('Sync settings saved', 'info');
     }
@@ -161,7 +161,7 @@
     const url = document.getElementById('gsheet-url-input').value.trim();
     if (url) API.setGasUrl(url);
     const res = await API.pushAllToCloud();
-    if (res.ok) showToast('⬆️ All local data pushed to Google Sheet!', 'success');
+    if (res.ok) showSuccessOkPopup('Successful ✔', 'All local data pushed to Google Sheet!');
     else showToast('Failed to push: ' + (res.error || 'Check GAS URL'), 'error');
   };
 
@@ -173,7 +173,7 @@
   };
 
   window.backupDatabaseJson = function () {
-    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.57', state: API.getState() };
+    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.58', state: API.getState() };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -346,7 +346,7 @@
     const logoUrl = API.isImageUrl(rawLogo) ? API.normalizeGPhotoUrl(rawLogo) : rawLogo;
     await API.pushMutation('saveSetting', { key: 'admin_header_cms', value: { erpTitle, logoUrl } });
     renderAdminHeaderBranding();
-    showToast('✅ Admin Header Logo & Title synced to Sheet!', 'success');
+    showSuccessOkPopup('Successful ✔', 'Admin Header Logo & Title synced to Sheet!');
   };
 
   function renderAllModules() {
@@ -625,7 +625,7 @@
     resetCashBankMasterForm();
     renderCashBankMasterTable();
     renderAccountingModule();
-    showToast('🏦 Sub-ledger saved under Main Ledger LDG-5 & synced!', 'success');
+    showSuccessOkPopup('Successful ✔', 'Cash / Bank sub-ledger saved under LDG-5 & synced!');
   };
 
   window.renderCashBankMasterTable = function () {
@@ -1437,7 +1437,7 @@
     closeModal('modal-cash-collection');
     await API.pullFromCloud('syncAdmin');
     renderAllModules();
-    showToast(`✅ Verified ₹${receiveAmt.toFixed(2)} COD cash from ${riderLabel}${selPlan.remainingDue > 0 ? ` (₹${selPlan.remainingDue.toFixed(2)} due next)` : ' & added to Admin Cash'}!`, 'success');
+    showSuccessOkPopup('Successful ✔', `Verified ₹${receiveAmt.toFixed(2)} COD cash from ${riderLabel}${selPlan.remainingDue > 0 ? ` (₹${selPlan.remainingDue.toFixed(2)} due next)` : ' & added to Admin Cash'}!`);
   };
 
   const MULTI_LEDGER_MODES = ['COD Receivable'];
@@ -1870,7 +1870,7 @@
     closeModal('modal-ledger-head');
     await API.pullFromCloud('syncAdmin');
     renderAllModules();
-    showToast(`Sub-Ledger "${name}" (${isChild ? parentLedgerId : 'Default Parent'}) saved & synced!`, 'success');
+    showSuccessOkPopup('Successful ✔', `Ledger "${name}" (${isChild ? parentLedgerId : 'Default Parent'}) saved & closing balance synced!`);
   };
 
   window.focusJournalEntryForm = function () {
@@ -2005,7 +2005,7 @@
     if (document.getElementById('acc-entry-party')) document.getElementById('acc-entry-party').value = '';
     document.getElementById('acc-entry-narration').value = '';
     renderAccountingModule();
-    showToast('Journal Entry saved & synced to Sheet!', 'success');
+    showSuccessOkPopup('Successful ✔', 'Journal Entry saved & Ledger Closing Balances updated!');
   };
 
   window.deleteAccountingEntryAction = async function (entryId) {
@@ -2280,7 +2280,7 @@
       routeName,
       deliveryEta
     });
-    showToast('Delivery dispatch & route synced!', 'success');
+    showSuccessOkPopup('Successful ✔', 'Delivery dispatch & route synced!');
   };
 
   window.quickSetDeliveryStage = async function (orderId, stageName) {
@@ -2330,7 +2330,7 @@
     await API.pushMutation('saveDeliveryRider', { rider: { id, name, phone, vehicle, active } });
     resetDeliveryRiderForm();
     renderSettingsModule(true);
-    showToast('Delivery boy saved & synced!', 'success');
+    showSuccessOkPopup('Successful ✔', 'Delivery boy saved & synced!');
   };
 
   window.deleteDeliveryRiderAction = async function (riderId) {
@@ -2358,7 +2358,7 @@
         etaPresets: etaPresets.length ? etaPresets : ['5 min', '10 min', '15 min', 'Arriving Now']
       }
     });
-    showToast('Delivery fee, packaging charges, stages & ETA synced!', 'success');
+    showSuccessOkPopup('Successful ✔', 'Delivery fee, packaging charges, stages & ETA synced!');
   };
 
 
@@ -3069,7 +3069,7 @@
       adminName: admin ? admin.name : 'Admin'
     });
     closeModal('modal-item-editor');
-    showToast('Item saved & synced to Buyer & Sheet!', 'success');
+    showSuccessOkPopup('Successful ✔', 'Menu item saved & synced!');
   };
 
   window.quickItemStockChange = async function (itemId, stock) {
@@ -3141,7 +3141,7 @@
     if (!name) { showToast('Category name is required', 'error'); return; }
     await API.pushMutation('saveCategory', { category: { id, name, emoji, order, visible } });
     closeModal('modal-cat-editor');
-    showToast('Category saved & synced to Buyer & Sheet!', 'success');
+    showSuccessOkPopup('Successful ✔', 'Category saved & synced!');
   };
 
   window.deleteCategoryAction = async function (catId) {
@@ -3462,7 +3462,7 @@
       });
     }
     renderReportsModule();
-    showToast('✅ COD Cash verified & settled at Counter!', 'success');
+    showSuccessOkPopup('Successful ✔', 'COD Cash verified & settled at Counter!');
   };
 
   window.openDeliveryBoyReportFocus = function () {
@@ -3623,7 +3623,7 @@
       key: 'buyer_payment_methods',
       value: { upi: true, cash }
     });
-    showToast(`✅ Payment settings saved (UPI & ${cash ? 'Cash' : 'UPI Only'})!`, 'success');
+    showSuccessOkPopup('Successful ✔', `Payment settings saved (UPI & ${cash ? 'Cash' : 'UPI Only'})!`);
   };
 
   function renderSignaturePairingsAdmin() {
@@ -3759,7 +3759,7 @@
     await API.pushMutation('saveSetting', { key: 'signature_pairings', value: existing });
     resetPairingForm();
     renderSignaturePairingsAdmin();
-    showToast('⚡ Signature Pairing saved & synced to Buyer Portal!', 'success');
+    showSuccessOkPopup('Successful ✔', 'Signature Pairing saved & synced!');
   };
 
   window.deleteSignaturePairing = async function (pairId) {
@@ -3819,7 +3819,7 @@
     await API.pushMutation('saveSetting', { key: 'buyer_home_feeds', value: existing });
     resetHomeFeedForm();
     renderHomeFeedsAdmin();
-    showToast('🎬 Buyer Home Feed saved & synced!', 'success');
+    showSuccessOkPopup('Successful ✔', 'Buyer Home Feed saved & synced!');
   };
 
   window.deleteHomeFeed = async function (feedId) {
@@ -3927,7 +3927,7 @@
     document.getElementById('owner-new-private-pin').value = '';
     document.getElementById('owner-confirm-private-pin').value = '';
     renderSettingsModule(true);
-    showToast('👑 Owner Private 4-Digit PIN updated & synced to Sheet!', 'success');
+    showSuccessOkPopup('Successful ✔', 'Owner Private 4-Digit PIN updated & synced!');
   };
 
   window.openAdminAccountModal = function (admId = null) {
@@ -3982,7 +3982,7 @@
 
     closeModal('modal-admin-account');
     renderSettingsModule(true);
-    showToast('Admin account saved & synced!', 'success');
+    showSuccessOkPopup('Successful ✔', 'Admin account saved & synced!');
   };
 
   window.deleteAdminAccountAction = async function (adminId) {
@@ -4039,7 +4039,7 @@
       banners: draftBanners
     };
     await API.pushMutation('saveSetting', { key: 'header_cms', value: header_cms });
-    showToast('Header & Banner slides synced to Buyer Portal!', 'success');
+    showSuccessOkPopup('Successful ✔', 'Header & Banner slides synced!');
   };
 
   window.saveFooterCmsSettings = async function () {
@@ -4055,7 +4055,7 @@
       deliveryPolicy: document.getElementById('cms-policy-delivery').value.trim()
     };
     await API.pushMutation('saveSetting', { key: 'footer_cms', value: footer_cms });
-    showToast('Footer & Policies synced to Buyer Portal!', 'success');
+    showSuccessOkPopup('Successful ✔', 'Footer & Policies synced!');
   };
 
   window.saveOpsNotice = async function () {
@@ -4065,7 +4065,7 @@
       text: document.getElementById('ops-notice-text').value.trim()
     };
     await API.pushMutation('saveSetting', { key: 'pinned_notice', value: pinned_notice });
-    showToast('Pinned notice synced!', 'success');
+    showSuccessOkPopup('Successful ✔', 'Pinned notice synced!');
   };
 
 
@@ -4099,6 +4099,33 @@
 
   window.openModal = function (id) { document.getElementById(id).classList.remove('hidden'); };
   window.closeModal = function (id) { document.getElementById(id).classList.add('hidden'); };
+
+
+  window.showSuccessOkPopup = function (titleText, descText) {
+    const tEl = document.getElementById('admin-success-ok-title');
+    const dEl = document.getElementById('admin-success-ok-desc');
+    if (tEl) tEl.textContent = titleText || 'Successful ✔';
+    if (dEl) dEl.textContent = descText || 'Saved & synced with Google Sheet.';
+    openModal('modal-admin-success-ok');
+    const okBtn = document.getElementById('btn-admin-success-ok');
+    if (okBtn) setTimeout(() => okBtn.focus(), 40);
+  };
+
+  window.closeAdminSuccessOkPopup = function () {
+    closeModal('modal-admin-success-ok');
+  };
+
+  window.recalculateAllLedgerClosingBalancesAction = async function () {
+    const res = await API.pushMutation('recalculateLedgerClosingBalances', {});
+    if (API.hasCloudEndpoint() && API.isAutoSyncEnabled()) {
+      await API.pullFromCloud('syncAdmin');
+    }
+    renderAllModules();
+    const updCount = res && res.result && typeof res.result.updatedCount === 'number'
+      ? res.result.updatedCount
+      : (API.getState().ledgers || []).length;
+    showSuccessOkPopup('Successful ✔', `All Ledger Closing Balances recalculated & synced (${updCount} updated)!`);
+  };
 
   function showToast(msg, type = 'info') {
     const container = document.getElementById('toast-container');
@@ -4216,7 +4243,7 @@
     resetGstMasterForm();
     renderGstMasterList();
     renderInventoryModule();
-    showToast('GST Master slab saved!', 'success');
+    showSuccessOkPopup('Successful ✔', 'GST Master slab saved!');
   };
 
   window.deleteGstSlab = async function (slabId) {
@@ -4489,7 +4516,7 @@
     purchaseVoucherRows = [];
     await API.pullFromCloud('syncAdmin');
     renderAllModules();
-    showToast(`✅ Purchase Bill (${itemsPayload.length} item${itemsPayload.length > 1 ? 's' : ''}) saved & synced!`, 'success');
+    showSuccessOkPopup('Successful ✔', `Purchase Bill (${itemsPayload.length} item${itemsPayload.length > 1 ? 's' : ''}) saved & Ledger Closing Balances updated!`);
   };
 
   window.openSupMultiLedgerReport = function (supplierId) {
@@ -4724,7 +4751,7 @@
     document.getElementById('inv-new-cost').value = '';
     closeModal('modal-add-inventory');
     renderInventoryModule();
-    showToast(editId ? 'Item updated & synced!' : 'Raw material added & synced!', 'success');
+    showSuccessOkPopup('Successful ✔', editId ? 'Raw material updated & synced!' : 'Raw material added & synced!');
   };
 
   window.saveNewSupplier = async function () {
@@ -4744,7 +4771,7 @@
     document.getElementById('sup-new-cat').value = '';
     closeModal('modal-add-supplier');
     renderInventoryModule();
-    showToast(editId ? 'Supplier updated (LDG-7)!' : 'Supplier added (LDG-7) & synced!', 'success');
+    showSuccessOkPopup('Successful ✔', editId ? 'Supplier updated (LDG-7)!' : 'Supplier added (LDG-7) & synced!');
   };
 
   window.submitSupplierTransaction = async function () {
@@ -4804,7 +4831,7 @@
     document.getElementById('sup-tx-notes').value = '';
     await API.pullFromCloud('syncAdmin');
     renderAllModules();
-    showToast('Dr. / Cr. Vendor Entry & LDG-7 ↔ LDG-5 synced!', 'success');
+    showSuccessOkPopup('Successful ✔', 'Vendor Entry & Ledger Closing Balances synced!');
   };
 
   function getDayCashMetrics(dateStr) {
@@ -4900,13 +4927,13 @@
     document.getElementById('cls-actual').value = '';
     document.getElementById('cls-notes').value = '';
     renderCashClosingModule();
-    showToast('Daily Cash Closing saved to Google Sheet!', 'success');
+    showSuccessOkPopup('Successful ✔', 'Daily Cash Closing saved & synced!');
   };
 
   window.saveReportEmailSetting = async function () {
     const email = document.getElementById('eod-report-email').value.trim();
     await API.pushMutation('saveSetting', { key: 'report_email', value: { email, enabled: Boolean(email) } });
-    showToast('Daily summary email saved!', 'success');
+    showSuccessOkPopup('Successful ✔', 'Daily summary email saved!');
   };
 
   window.triggerDailySummaryEmailNow = async function () {

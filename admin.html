@@ -25,7 +25,7 @@
         <div class="w-14 h-14 rounded-2xl bg-gradient-to-br from-amber-400 to-orange-600 text-white flex items-center justify-center text-2xl mx-auto shadow-lg">🔐</div>
         <h1 class="text-xl font-extrabold text-stone-900">Admin ERP Portal</h1>
         <p class="text-xs text-stone-500">Enter 4-digit Admin Passcode to unlock</p>
-        <p class="text-[10px] font-mono text-amber-700 font-bold">Build: V6.20.57 • DAILY2KART ERP</p>
+        <p class="text-[10px] font-mono text-amber-700 font-bold">Build: V6.20.58 • DAILY2KART ERP</p>
       </div>
 
       <div class="space-y-2">
@@ -67,7 +67,7 @@
           <div class="flex items-center gap-2">
             <span id="admin-header-title" class="font-extrabold text-sm sm:text-base tracking-tight truncate">DAILY2KART ERP</span>
             <span id="active-admin-badge" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">Owner</span>
-            <span id="admin-version-badge" class="px-2 py-0.5 rounded-full text-[10px] font-mono font-extrabold bg-amber-400/20 text-amber-200 border border-amber-300/30">V6.20.57</span>
+            <span id="admin-version-badge" class="px-2 py-0.5 rounded-full text-[10px] font-mono font-extrabold bg-amber-400/20 text-amber-200 border border-amber-300/30">V6.20.58</span>
           </div>
           <div class="text-[11px] text-amber-200/80">3s Real-Time Cloud Sync Active</div>
         </div>
@@ -948,6 +948,9 @@
           </button>
           <button type="button" onclick="openLedgerPdfReportModal()" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-sm">
             🖨️ Custom Date Ledger PDF
+          </button>
+          <button type="button" onclick="recalculateAllLedgerClosingBalancesAction()" class="px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold shadow-sm">
+            🔄 Recalculate Closing Balances
           </button>
           <button type="button" onclick="createNativeSheetFormulaTabs()" class="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold shadow-sm">
             📊 Sync P&amp;L + B2B GST Tabs
@@ -1903,6 +1906,22 @@
           <tbody id="cbm-accounts-tbody" class="divide-y divide-stone-100"></tbody>
         </table>
       </div>
+    </div>
+  </div>
+
+
+  <!-- MODAL: ADMIN SAVE & VERIFY SUCCESSFUL ✔ + OK POPUP -->
+  <div id="modal-admin-success-ok" class="fixed inset-0 z-[70] hidden bg-stone-950/70 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border border-emerald-200 text-center space-y-4">
+      <div class="w-14 h-14 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center text-3xl font-extrabold mx-auto shadow-sm">✔</div>
+      <div class="space-y-1">
+        <h3 id="admin-success-ok-title" class="text-lg font-extrabold text-stone-900">Successful ✔</h3>
+        <p id="admin-success-ok-desc" class="text-xs text-stone-600 leading-relaxed">Saved &amp; synced with Google Sheet.</p>
+      </div>
+      <button type="button" id="btn-admin-success-ok" onclick="closeAdminSuccessOkPopup()"
+        class="w-full py-2.5 px-5 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white text-sm font-extrabold shadow-sm transition">
+        OK
+      </button>
     </div>
   </div>
 
