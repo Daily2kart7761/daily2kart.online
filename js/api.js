@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.53 - LIVE)
+ * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.54 - LIVE)
  * ============================================================================
  */
 
@@ -1278,6 +1278,7 @@
         phone: String(payload.rider.phone || '').trim(),
         vehicle: String(payload.rider.vehicle || 'Bike').trim(),
         active: payload.rider.active !== false,
+        ledgerId: 'LDG-8',
         updatedAt: now
       };
       const idx = st.deliveryRiders.findIndex(x => String(x.id) === r.id);
