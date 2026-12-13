@@ -3695,7 +3695,7 @@
     document.getElementById('pur-vch-billno').value = '';
     document.getElementById('pur-vch-narration').value = '';
     purchaseVoucherRows = [];
-    await API.pullFromServer({ role: 'syncAdmin' });
+    await API.pullFromCloud('syncAdmin');
     renderAllModules();
     showToast(`✅ Purchase Bill (${itemsPayload.length} item${itemsPayload.length > 1 ? 's' : ''}) saved & synced!`, 'success');
   };
@@ -4010,7 +4010,7 @@
 
     document.getElementById('sup-tx-amount').value = '';
     document.getElementById('sup-tx-notes').value = '';
-    await API.pullFromServer({ role: 'syncAdmin' });
+    await API.pullFromCloud('syncAdmin');
     renderAllModules();
     showToast('Dr. / Cr. Vendor Entry & LDG-7 ↔ LDG-5 synced!', 'success');
   };

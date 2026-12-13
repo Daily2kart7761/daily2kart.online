@@ -18,7 +18,7 @@ window.POS_CONFIG = {
   DEFAULT_OWNER_PIN: '2026',
 
   // Deployed Google Apps Script Web App URL
-  DEFAULT_GAS_URL: 'https://script.google.com/macros/s/AKfycbwxvokc3JZ3W0E1PTkkvW9xv8QY_n_WJDytx8S7iyduPXcKT0ddHxl2HTX6ri_kAbTC/exec',
+  DEFAULT_GAS_URL: 'https://script.google.com/macros/s/AKfycbyMGNw3_e8PXDCFHATtIddgcSamn0MF7QFk3eg7mn4HAY8g4f6aXx_lCdZNlV6OgUBA/exec',
 
   // Optional direct Google Sheet URL for quick-open button
   DEFAULT_SHEET_URL: 'https://docs.google.com/spreadsheets/d/17qZTXGvpJeq73e_a0KMsFYdJyxcuyM6qcEt77CDBWLg/edit',
