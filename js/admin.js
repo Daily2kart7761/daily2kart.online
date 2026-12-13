@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.56 - LIVE)
+ * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.57 - LIVE)
  * ============================================================================
  */
 
@@ -173,7 +173,7 @@
   };
 
   window.backupDatabaseJson = function () {
-    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.56', state: API.getState() };
+    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.57', state: API.getState() };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -524,6 +524,7 @@
       document.getElementById('cbm-acc-type').value = 'Cash';
       document.getElementById('cbm-acc-type').disabled = false;
     }
+    if (document.getElementById('cbm-parent-ledger')) document.getElementById('cbm-parent-ledger').value = 'LDG-5';
     if (document.getElementById('cbm-acc-ref')) document.getElementById('cbm-acc-ref').value = '';
     if (document.getElementById('cbm-acc-opening')) document.getElementById('cbm-acc-opening').value = '0';
   };
@@ -912,11 +913,35 @@
     }).join('');
 
     const filteredEntries = getFilteredAccountingEntries();
+    renderRecentEntriesTableWithPagination(filteredEntries);
+    renderDaybookSplitReport();
+  }
+
+  let recentEntriesPage = 1;
+  const RECENT_ENTRIES_PAGE_SIZE = 6;
+
+  window.setRecentEntriesPage = function (pageNum) {
+    const total = getFilteredAccountingEntries().length;
+    const totalPages = Math.max(1, Math.ceil(total / RECENT_ENTRIES_PAGE_SIZE));
+    recentEntriesPage = Math.min(totalPages, Math.max(1, Number(pageNum) || 1));
+    renderRecentEntriesTableWithPagination(getFilteredAccountingEntries());
+  };
+
+  function renderRecentEntriesTableWithPagination(filteredEntries) {
     const tbody = document.getElementById('acc-entries-tbody');
-    if (!filteredEntries.length) {
+    const pagEl = document.getElementById('acc-entries-pagination');
+    if (!tbody) return;
+
+    const list = Array.isArray(filteredEntries) ? filteredEntries : [];
+    const totalPages = Math.max(1, Math.ceil(list.length / RECENT_ENTRIES_PAGE_SIZE));
+    if (recentEntriesPage > totalPages) recentEntriesPage = totalPages;
+    const start = (recentEntriesPage - 1) * RECENT_ENTRIES_PAGE_SIZE;
+    const pageRows = list.slice(start, start + RECENT_ENTRIES_PAGE_SIZE);
+
+    if (!pageRows.length) {
       tbody.innerHTML = `<tr><td colspan="7" class="py-6 text-center text-stone-400">No accounting entries found for selected filters.</td></tr>`;
     } else {
-      tbody.innerHTML = filteredEntries.map(e => `
+      tbody.innerHTML = pageRows.map(e => `
         <tr class="hover:bg-stone-50">
           <td class="py-2.5 px-3 font-mono whitespace-nowrap">${API.escapeHTML(e.date)}<div class="text-[10px] text-stone-400">${API.escapeHTML(e.voucherNo || '')}</div></td>
           <td class="py-2.5 px-3 font-bold text-stone-800">${API.escapeHTML(e.ledgerName || '')}</td>
@@ -931,17 +956,59 @@
       `).join('');
     }
 
-    renderDaybookSplitReport(filteredEntries);
+    if (pagEl) {
+      if (list.length <= RECENT_ENTRIES_PAGE_SIZE) {
+        pagEl.innerHTML = `<span class="text-stone-400 font-mono">Showing ${list.length} entr${list.length === 1 ? 'y' : 'ies'}</span>`;
+      } else {
+        const btns = [];
+        for (let p = 1; p <= totalPages; p++) {
+          btns.push(`<button type="button" onclick="setRecentEntriesPage(${p})" class="px-2 py-0.5 rounded font-mono font-bold ${p === recentEntriesPage ? 'bg-stone-900 text-white' : 'bg-stone-100 hover:bg-stone-200 text-stone-700'}">${p}</button>`);
+        }
+        pagEl.innerHTML = `
+          <div class="flex items-center gap-1">
+            <button type="button" onclick="setRecentEntriesPage(${recentEntriesPage - 1})" ${recentEntriesPage <= 1 ? 'disabled' : ''} class="px-2 py-0.5 rounded bg-stone-100 hover:bg-stone-200 disabled:opacity-40 font-mono font-bold">&lt;--</button>
+            ${btns.join('')}
+            <button type="button" onclick="setRecentEntriesPage(${recentEntriesPage + 1})" ${recentEntriesPage >= totalPages ? 'disabled' : ''} class="px-2 py-0.5 rounded bg-stone-100 hover:bg-stone-200 disabled:opacity-40 font-mono font-bold">Next</button>
+            <button type="button" onclick="setRecentEntriesPage(${totalPages})" ${recentEntriesPage >= totalPages ? 'disabled' : ''} class="px-2 py-0.5 rounded bg-stone-100 hover:bg-stone-200 disabled:opacity-40 font-mono font-bold">Last --&gt;</button>
+          </div>
+          <span class="text-stone-500 font-mono">Page ${recentEntriesPage}/${totalPages} (${list.length})</span>
+        `;
+      }
+    }
   }
 
   let daybookLeftPage = 1;
   let daybookRightPage = 1;
   const DAYBOOK_PAGE_SIZE = 5;
 
+  function addDaysToIsoDate(isoStr, deltaDays) {
+    const base = isoStr && /^\d{4}-\d{2}-\d{2}$/.test(isoStr)
+      ? new Date(isoStr + 'T12:00:00')
+      : new Date();
+    base.setDate(base.getDate() + Number(deltaDays || 0));
+    const y = base.getFullYear();
+    const m = String(base.getMonth() + 1).padStart(2, '0');
+    const d = String(base.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+
+  window.setDaybookQuickDate = function (which) {
+    const fEl = document.getElementById('daybook-from-date');
+    const tEl = document.getElementById('daybook-to-date');
+    const targetIso = which === 'tomorrow'
+      ? addDaysToIsoDate(API.getLocalISODate(0), 1)
+      : API.getLocalISODate(0);
+    if (fEl) fEl.value = targetIso;
+    if (tEl) tEl.value = targetIso;
+    daybookLeftPage = 1;
+    daybookRightPage = 1;
+    renderDaybookSplitReport();
+  };
+
   window.setDaybookPage = function (side, pageNum) {
     if (side === 'left') daybookLeftPage = Math.max(1, Number(pageNum) || 1);
     else daybookRightPage = Math.max(1, Number(pageNum) || 1);
-    renderDaybookSplitReport(getFilteredAccountingEntries());
+    renderDaybookSplitReport();
   };
 
   function renderDaybookSidePagination(containerId, side, totalItems, curPage) {
@@ -975,17 +1042,73 @@
     `;
   }
 
-  function renderDaybookSplitReport(entriesList) {
+  function computeCashInHandOpeningClosing(fromD, toD, st) {
+    const cbList = getCashBankAccountsList();
+    const cashAcc = cbList.find(a => String(a.id || '').trim() === 'CBA-CASH-DEFAULT' || String(a.subType || '').trim().toLowerCase() === 'cash');
+    const baseOpen = cashAcc ? Number(cashAcc.openingBalance || 0) : 0;
+    const allEntries = Array.isArray(st.accountingEntries) ? st.accountingEntries : [];
+    const allOrders = Array.isArray(st.orders) ? st.orders : [];
+
+    const cashEntries = allEntries.filter(e => cashAcc && entryMatchesCashBankAccount(e, cashAcc, allOrders));
+
+    let priorCashNet = 0;
+    let periodCashNet = 0;
+
+    cashEntries.forEach(e => {
+      const eDate = String(e.date || '').trim();
+      const amt = Number(e.amount || 0);
+      const delta = e.entrySide === 'Dr' ? amt : -amt;
+      if (fromD && eDate && eDate < fromD) {
+        priorCashNet = Number((priorCashNet + delta).toFixed(2));
+      } else if (fromD && eDate && (!toD || eDate <= toD)) {
+        periodCashNet = Number((periodCashNet + delta).toFixed(2));
+      } else if (!fromD && (!toD || eDate <= toD)) {
+        periodCashNet = Number((periodCashNet + delta).toFixed(2));
+      }
+    });
+
+    const cashOpening = Number((baseOpen + priorCashNet).toFixed(2));
+    const cashClosing = Number((cashOpening + periodCashNet).toFixed(2));
+    return { cashOpening, cashClosing };
+  }
+
+  window.renderDaybookSplitReport = function () {
     const leftBody = document.getElementById('daybook-receipt-tbody');
     const rightBody = document.getElementById('daybook-payment-tbody');
     const stripEl = document.getElementById('daybook-summary-strip');
     if (!leftBody || !rightBody) return;
 
+    const fEl = document.getElementById('daybook-from-date');
+    const tEl = document.getElementById('daybook-to-date');
+    const todayIso = API.getLocalISODate(0);
+    if (fEl && !fEl.value) fEl.value = todayIso;
+    if (tEl && !tEl.value) tEl.value = todayIso;
+
+    const fromD = fEl ? fEl.value : '';
+    const toD = tEl ? tEl.value : '';
+    const fDmy = document.getElementById('daybook-from-dmy');
+    const tDmy = document.getElementById('daybook-to-dmy');
+    if (fDmy) fDmy.textContent = formatIsoToDmy(fromD);
+    if (tDmy) tDmy.textContent = formatIsoToDmy(toD);
+
+    const st = API.getState();
+    const { cashOpening, cashClosing } = computeCashInHandOpeningClosing(fromD, toD, st);
+    const openLbl = document.getElementById('daybook-cash-opening-label');
+    const closeLbl = document.getElementById('daybook-cash-closing-label');
+    if (openLbl) openLbl.textContent = `Cash Opening (${formatIsoToDmy(fromD)}) : ₹${cashOpening.toFixed(2)}`;
+    if (closeLbl) closeLbl.textContent = `Cash Closing (${formatIsoToDmy(toD)}) : ₹${cashClosing.toFixed(2)}`;
+
+    const entriesList = (st.accountingEntries || []).filter(e => {
+      const d = String(e.date || '').trim();
+      if (fromD && d && d < fromD) return false;
+      if (toD && d && d > toD) return false;
+      return true;
+    });
+
     const receipts = [];
     const payments = [];
 
-    // Avoid double-counting internal double-entry legs on the same voucher (e.g. PUR-*, SUP-*, CODREC)
-    (entriesList || []).forEach(e => {
+    entriesList.forEach(e => {
       const amt = Number(e.amount || 0);
       if (amt <= 0) return;
       const vid = String(e.id || '').trim();
@@ -993,9 +1116,7 @@
       const accType = String(e.accountType || '').trim();
       const side = String(e.entrySide || '').trim();
 
-      if (vid.startsWith('VCH-CODREC-')) {
-        return;
-      }
+      if (vid.startsWith('VCH-CODREC-')) return;
 
       if (side === 'Cr' && accType === 'Income') {
         receipts.push(e);
@@ -1052,7 +1173,7 @@
             <td class="py-2 px-2.5 text-right font-mono font-bold text-emerald-700 whitespace-nowrap">₹${Number(r.amount || 0).toFixed(2)}</td>
           </tr>
         `).join('')
-      : `<tr><td colspan="4" class="py-6 text-center text-stone-400">No Receipt / Income entries.</td></tr>`;
+      : `<tr><td colspan="4" class="py-6 text-center text-stone-400">No Receipt / Income entries for selected date.</td></tr>`;
 
     renderDaybookSidePagination('daybook-receipt-pagination', 'left', receipts.length, daybookLeftPage);
 
@@ -1070,16 +1191,16 @@
             <td class="py-2 px-2.5 text-right font-mono font-bold text-rose-700 whitespace-nowrap">₹${Number(p.amount || 0).toFixed(2)}</td>
           </tr>
         `).join('')
-      : `<tr><td colspan="4" class="py-6 text-center text-stone-400">No Payment / Expense entries.</td></tr>`;
+      : `<tr><td colspan="4" class="py-6 text-center text-stone-400">No Payment / Expense entries for selected date.</td></tr>`;
 
     renderDaybookSidePagination('daybook-payment-pagination', 'right', payments.length, daybookRightPage);
-  }
+  };
 
   window.exportDaybookReportPdf = function () {
     const el = document.getElementById('acc-daybook-printable');
     if (!el) return;
-    const fromD = document.getElementById('acc-from-date')?.value || 'All';
-    const toD = document.getElementById('acc-to-date')?.value || 'Today';
+    const fromD = formatIsoToDmy(document.getElementById('daybook-from-date')?.value || '');
+    const toD = formatIsoToDmy(document.getElementById('daybook-to-date')?.value || '');
     const win = window.open('', '_blank');
     if (!win) { showToast('Allow pop-up to export DayBook PDF', 'error'); return; }
     win.document.write(`
@@ -1087,12 +1208,9 @@
       <style>
         body { font-family: Arial, sans-serif; padding: 18px; color: #1c1917; font-size: 11px; }
         h2 { margin: 0 0 4px 0; }
-        .grid { display: flex; gap: 14px; margin-top: 12px; }
-        .col { flex: 1; border: 1px solid #d6d3d1; padding: 8px; border-radius: 8px; }
         table { width: 100%; border-collapse: collapse; margin-top: 6px; }
         th, td { border: 1px solid #e7e5e4; padding: 5px 6px; text-align: left; }
         th { background: #f5f5f4; font-size: 10px; }
-        .num { text-align: right; font-family: monospace; }
       </style></head><body>
       <h2>DAILY2KART ERP — DayBook Report</h2>
       <div>Period: <strong>${API.escapeHTML(fromD)}</strong> to <strong>${API.escapeHTML(toD)}</strong></div>
@@ -1104,849 +1222,137 @@
     win.print();
   };
 
-  function getFilteredAccountingEntries() {
-    const fromDate = document.getElementById('acc-from-date').value;
-    const toDate = document.getElementById('acc-to-date').value;
-    const typeF = document.getElementById('acc-type-filter').value;
-    const ldgF = document.getElementById('acc-ledger-filter').value;
-
-    return (API.getState().accountingEntries || []).filter(e => {
-      if (fromDate && e.date < fromDate) return false;
-      if (toDate && e.date > toDate) return false;
-      if (typeF !== 'All' && e.accountType !== typeF) return false;
-      if (ldgF !== 'all' && String(e.ledgerId) !== String(ldgF)) return false;
-      return true;
-    });
-  }
-
-  function getUnverifiedRiderCodOrders(riderFilter = 'all') {
-    const st = API.getState();
-    return (st.orders || []).filter(o => {
-      if (String(o.mode || '').trim() !== 'Delivery') return false;
-      if (String(o.paymentMethod || '').toUpperCase() !== 'CASH') return false;
-      if (o.status === 'Cancelled' || o.status === 'Returned') return false;
-      const stg = String(o.deliveryStage || '').trim();
-      if (stg === 'Buyer Not Received' || stg === 'Cash Verified') return false;
-      const isDone = (o.status === 'Delivered' || o.status === 'Completed' || stg === 'Delivered' || stg === 'Handover Pending');
-      if (!isDone) return false;
-      if (riderFilter !== 'all') {
-        const rName = String(o.deliveryBoyName || '').trim() || 'Unassigned';
-        if (rName !== riderFilter) return false;
-      }
-      return true;
-    });
-  }
-
-  window.openCashCollectionVerifyModal = function () {
-    const st = API.getState();
-    const sel = document.getElementById('cc-verify-rider-filter');
-    if (sel) {
-      const prev = sel.value || 'all';
-      const delCodAll = (st.orders || []).filter(o => String(o.mode || '').trim() === 'Delivery' && String(o.paymentMethod || '').toUpperCase() === 'CASH');
-      const names = Array.from(new Set(delCodAll.map(o => String(o.deliveryBoyName || '').trim() || 'Unassigned')));
-      sel.innerHTML = `<option value="all">All Delivery Boys (${names.length})</option>` +
-        names.map(n => `<option value="${API.escapeHTML(n)}">${API.escapeHTML(n)}</option>`).join('');
-      if (names.includes(prev)) sel.value = prev;
-    }
-    renderCashCollectionVerifyModal();
-    openModal('modal-cash-collection');
-  };
-
-  function resolvePartialCodSelection(payableOrders, rawPartialVal) {
-    const sumPayable = Number(payableOrders.reduce((s, o) => s + Number(o.totalAmount || 0), 0).toFixed(2));
-    const parsed = Number(rawPartialVal);
-    if (!Number.isFinite(parsed) || parsed <= 0 || parsed >= sumPayable) {
-      return {
-        isPartial: false,
-        receiveAmt: sumPayable,
-        remainingDue: 0,
-        settledOrders: payableOrders,
-        pendingOrders: []
-      };
-    }
-    let acc = 0;
-    const settledOrders = [];
-    const pendingOrders = [];
-    for (let i = 0; i < payableOrders.length; i++) {
-      const ord = payableOrders[i];
-      const amt = Number(ord.totalAmount || 0);
-      if (settledOrders.length === 0 || Number((acc + amt).toFixed(2)) <= parsed) {
-        settledOrders.push(ord);
-        acc = Number((acc + amt).toFixed(2));
-      } else {
-        pendingOrders.push(ord);
-      }
-    }
-    const receiveAmt = settledOrders.length > 0 ? acc : Number(parsed.toFixed(2));
-    const remainingDue = Number(Math.max(0, sumPayable - receiveAmt).toFixed(2));
-    return {
-      isPartial: true,
-      receiveAmt: receiveAmt,
-      remainingDue: remainingDue,
-      settledOrders: settledOrders,
-      pendingOrders: pendingOrders
-    };
-  }
-
-  window.renderCashCollectionVerifyModal = function () {
-    const st = API.getState();
-    const riderFilter = document.getElementById('cc-verify-rider-filter')?.value || 'all';
-    const rawPartial = document.getElementById('cc-partial-deposit-amt')?.value;
-    const payableOrders = getUnverifiedRiderCodOrders(riderFilter);
-    const undeliveredCod = (st.orders || []).filter(o => {
-      if (String(o.mode || '').trim() !== 'Delivery') return false;
-      if (String(o.paymentMethod || '').toUpperCase() !== 'CASH') return false;
-      if (riderFilter !== 'all' && (String(o.deliveryBoyName || '').trim() || 'Unassigned') !== riderFilter) return false;
-      return String(o.deliveryStage || '').trim() === 'Buyer Not Received' || o.status === 'Returned' || o.status === 'Cancelled';
-    });
-
-    const sumPayable = payableOrders.reduce((s, o) => s + Number(o.totalAmount || 0), 0);
-    const sumUndel = undeliveredCod.reduce((s, o) => s + Number(o.totalAmount || 0), 0);
-    const selPlan = resolvePartialCodSelection(payableOrders, rawPartial);
-    const settleIds = new Set(selPlan.settledOrders.map(o => o.id));
-
-    const badgesEl = document.getElementById('cc-verify-summary-badges');
-    if (badgesEl) {
-      badgesEl.innerHTML = `
-        <span class="px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-900 font-bold">Receiving Now: ₹${selPlan.receiveAmt.toFixed(2)} (Total COD: ₹${sumPayable.toFixed(2)})</span>
-        ${selPlan.remainingDue > 0 ? `<span class="px-2.5 py-1 rounded-lg bg-amber-100 text-amber-900 font-bold">Remaining Due: ₹${selPlan.remainingDue.toFixed(2)}</span>` : ''}
-        <span class="px-2.5 py-1 rounded-lg bg-rose-100 text-rose-800 font-bold">Not Received: ₹${sumUndel.toFixed(2)} (${undeliveredCod.length})</span>
-      `;
-    }
-
-    const listEl = document.getElementById('cc-verify-orders-list');
-    if (!listEl) return;
-    if (!payableOrders.length && !undeliveredCod.length) {
-      listEl.innerHTML = `<div class="text-center text-stone-400 py-6">No pending COD orders to verify for this filter.</div>`;
-      return;
-    }
-
-    listEl.innerHTML =
-      payableOrders.map(o => {
-        const willSettle = settleIds.has(o.id);
-        return `
-        <div class="p-2.5 rounded-xl ${willSettle ? 'bg-white border-emerald-200' : 'bg-amber-50/70 border-amber-300'} border flex items-center justify-between gap-2">
-          <div>
-            <div class="font-bold text-stone-900">Token #${API.escapeHTML(String(o.token || ''))} • ${API.escapeHTML(o.buyerName || 'Guest')}</div>
-            <div class="text-[11px] text-stone-500">Rider: <strong>${API.escapeHTML(o.deliveryBoyName || 'Unassigned')}</strong> • ${willSettle ? 'Included in Deposit' : 'Held for Next Deposit'}</div>
-          </div>
-          <div class="font-mono font-extrabold ${willSettle ? 'text-emerald-700' : 'text-amber-800'}">₹${Number(o.totalAmount || 0).toFixed(2)}</div>
-        </div>
-      `;
-      }).join('') +
-      undeliveredCod.map(o => `
-        <div class="p-2.5 rounded-xl bg-rose-50/70 border border-rose-200 flex items-center justify-between gap-2 opacity-85">
-          <div>
-            <div class="font-bold text-rose-900">Token #${API.escapeHTML(String(o.token || ''))} • ${API.escapeHTML(o.buyerName || 'Guest')}</div>
-            <div class="text-[11px] text-rose-700">Rider: <strong>${API.escapeHTML(o.deliveryBoyName || 'Unassigned')}</strong> • ${API.escapeHTML(o.deliveryStage || o.status)} (Excluded from Cash)</div>
-          </div>
-          <div class="font-mono font-bold text-rose-700 line-through">₹${Number(o.totalAmount || 0).toFixed(2)}</div>
-        </div>
-      `).join('');
-  };
-
-  window.confirmAndPostRiderCashCollection = async function () {
-    const riderFilter = document.getElementById('cc-verify-rider-filter')?.value || 'all';
-    const rawPartial = document.getElementById('cc-partial-deposit-amt')?.value;
-    const payableOrders = getUnverifiedRiderCodOrders(riderFilter);
-    const totalPayable = payableOrders.reduce((s, o) => s + Number(o.totalAmount || 0), 0);
-    if (!payableOrders.length || totalPayable <= 0) {
-      showToast('No unverified COD cash to receive', 'info');
-      return;
-    }
-
-    const selPlan = resolvePartialCodSelection(payableOrders, rawPartial);
-    const receiveAmt = selPlan.receiveAmt;
-    const ordersToMarkVerified = selPlan.isPartial ? selPlan.settledOrders : payableOrders;
-    const tokenList = ordersToMarkVerified.map(o => `#${o.token}`).join(', ');
-    const riderLabel = riderFilter === 'all' ? 'Delivery Boys' : riderFilter;
-    const admin = getActiveAdmin();
-
-    for (let i = 0; i < ordersToMarkVerified.length; i++) {
-      await API.pushMutation('syncDeliveryDispatch', {
-        orderId: ordersToMarkVerified[i].id,
-        deliveryStage: 'Cash Verified'
-      });
-    }
-
-    const todayStr = API.getLocalISODate(0);
-    const expectedNarration = selPlan.isPartial
-      ? `Partial COD Cash Received from ${riderLabel} • Tokens: ${tokenList} (Bal Due: ₹${selPlan.remainingDue.toFixed(2)})`
-      : `COD Cash Received from ${riderLabel} • Tokens: ${tokenList}`;
-    const existingEntries = (API.getState().accountingEntries || []);
-    const alreadyRecorded = existingEntries.some(e =>
-      String(e.date || '').trim() === todayStr &&
-      Number(e.amount || 0).toFixed(2) === Number(receiveAmt).toFixed(2) &&
-      String(e.narration || '').trim() === expectedNarration
-    );
-
-    if (!alreadyRecorded && receiveAmt > 0) {
-      const codVchNo = 'COD-' + Date.now().toString().slice(-5);
-      await API.pushMutation('addAccountingEntry', {
-        entry: {
-          date: todayStr,
-          voucherNo: codVchNo,
-          ledgerId: 'LDG-5',
-          subAccountId: 'CBA-CASH-DEFAULT',
-          ledgerName: 'Cash & Bank Balance',
-          accountType: 'Asset',
-          entrySide: 'Cr',
-          amount: Number(receiveAmt.toFixed(2)),
-          paymentMode: 'Cash in Hand',
-          narration: expectedNarration,
-          createdBy: admin ? admin.name : 'Owner'
-        }
-      });
-      await API.pushMutation('addAccountingEntry', {
-        entry: {
-          date: todayStr,
-          voucherNo: codVchNo,
-          ledgerId: 'LDG-8',
-          subAccountId: '',
-          ledgerName: 'Sundry Debtors (COD Receivable)',
-          accountType: 'Asset',
-          entrySide: 'Cr',
-          amount: Number(receiveAmt.toFixed(2)),
-          paymentMode: 'COD Receivable',
-          narration: `COD Receivable Settled from ${riderLabel} • Tokens: ${tokenList}`,
-          createdBy: admin ? admin.name : 'Owner'
-        }
-      });
-    }
-
-    const pInp = document.getElementById('cc-partial-deposit-amt');
-    if (pInp) pInp.value = '';
-    closeModal('modal-cash-collection');
-    await API.pullFromServer({ role: 'syncAdmin' });
-    renderAllModules();
-    showToast(`✅ Verified ₹${receiveAmt.toFixed(2)} COD cash from ${riderLabel}${selPlan.remainingDue > 0 ? ` (₹${selPlan.remainingDue.toFixed(2)} due next)` : ' & added to Admin Cash'}!`, 'success');
-  };
-
-  const MULTI_LEDGER_MODES = ['COD Receivable'];
-
-  window.openMultiLedgerReportModal = function () {
-    const st = API.getState();
-    const ledgers = st.ledgers || [];
-    const sel = document.getElementById('mlr-ledger-select');
-    if (sel) {
-      const prev = sel.value || 'all';
-      const cbAccounts = getCashBankAccountsList();
-      const cbOpts = cbAccounts.map(a => {
-        const icon = a.subType === 'Cash' ? '💵' : (a.subType === 'Bank' ? '🏦' : (a.subType === 'Card' ? '💳' : '📱'));
-        const label = a.isDefault ? `Cash (${a.name})` : `${a.name} (${a.subType})`;
-        return `<option value="cba:${API.escapeHTML(String(a.id))}">${icon} ${API.escapeHTML(label)} [LDG-5 • Asset]</option>`;
-      }).join('');
-      const cbGroupHtml = cbOpts
-        ? `<optgroup label="LDG-5 • Cash &amp; Bank Balance (Asset)">${cbOpts}</optgroup>`
-        : '';
-
-      const riderSubs = computeRiderCodSubLedgers();
-      const riderOpts = riderSubs.map(r => `<option value="ridercod:${API.escapeHTML(r.name)}">🛵 LDG-8 Rider: ${API.escapeHTML(r.name)} [Asset]</option>`).join('');
-      const codAssetGroupHtml =
-        `<optgroup label="LDG-8 • Sundry Debtors / COD Receivable (Asset)">` +
-        `<option value="mode:COD Receivable">💳 COD Receivable (All Riders) [LDG-8 • Asset]</option>` +
-        riderOpts +
-        `</optgroup>`;
-
-      const supSubs = Array.isArray(st.suppliers) ? st.suppliers : [];
-      const supOpts = supSubs.map(s => `<option value="sup:${API.escapeHTML(String(s.id))}">🤝 LDG-7 Vendor: ${API.escapeHTML(s.name)} (${API.escapeHTML(s.id)}) [Liability]</option>`).join('');
-      const supGroupHtml = supOpts
-        ? `<optgroup label="LDG-7 • Sundry Creditors Vendor Payables &amp; Dues (Liability)">${supOpts}</optgroup>`
-        : '';
-
-      const nonCodModes = MULTI_LEDGER_MODES.filter(m => String(m).toLowerCase() !== 'cod receivable');
-      const modeOpts = nonCodModes.map(m => `<option value="mode:${API.escapeHTML(m)}">${API.escapeHTML(m)} (Mode)</option>`).join('');
-      const modeGroupHtml = modeOpts
-        ? `<optgroup label="Payment Modes">${modeOpts}</optgroup>`
-        : '';
-
-      const hierLedgers = buildHierarchicalLedgersList(ledgers);
-      const ctrlLdgOpts = hierLedgers.map(item => {
-        const l = item.ledger;
-        if (item.isChild) {
-          return `<option value="${API.escapeHTML(String(l.id))}" style="font-weight:400;">&nbsp;&nbsp;&nbsp;↳ ${API.escapeHTML(l.name)} [${API.escapeHTML(String(l.id))} • ${API.escapeHTML(l.accountType)}]</option>`;
-        }
-        return `<option value="${API.escapeHTML(String(l.id))}" style="font-weight:800;">${API.escapeHTML(l.name)} [${API.escapeHTML(String(l.id))} • ${API.escapeHTML(l.accountType)}]</option>`;
-      }).join('');
-      const ctrlLdgGroupHtml = ctrlLdgOpts
-        ? `<optgroup label="Parent Control Ledgers (Asset / Liability / Income / Expense)">${ctrlLdgOpts}</optgroup>`
-        : '';
-
-      sel.innerHTML =
-        `<option value="all">All Ledgers &amp; Modes</option>` +
-        cbGroupHtml +
-        codAssetGroupHtml +
-        supGroupHtml +
-        modeGroupHtml +
-        ctrlLdgGroupHtml;
-      const validVals = ['all', ...cbAccounts.map(a => 'cba:' + a.id), ...MULTI_LEDGER_MODES.map(m => 'mode:' + m), ...supSubs.map(s => 'sup:' + String(s.id)), ...riderSubs.map(r => 'ridercod:' + r.name), ...ledgers.map(l => String(l.id))];
-      if (prev && validVals.includes(prev)) sel.value = prev;
-    }
-    const fromEl = document.getElementById('mlr-from-date');
-    const toEl = document.getElementById('mlr-to-date');
-    if (fromEl && !fromEl.value) fromEl.value = API.getLocalISODate(-30);
-    if (toEl && !toEl.value) toEl.value = API.getLocalISODate(0);
-
-    renderMultiLedgerReportView();
-    openModal('modal-multi-ledger-report');
-  };
-
-  function entryMatchesMultiLedgerFilter(e, ldgId, st) {
-    if (ldgId === 'all') return true;
-    if (String(ldgId).startsWith('sup:')) {
-      const targetSupId = String(ldgId).slice(4).trim();
-      const supObj = (st.suppliers || []).find(s => String(s.id).trim() === targetSupId);
-      const supNameLow = supObj ? String(supObj.name || '').trim().toLowerCase() : '';
-      const narLow = String(e.narration || '').trim().toLowerCase();
-      const subMatch = String(e.subAccountId || '').trim() === targetSupId;
-      const nameMatch = Boolean(supNameLow && (narLow.includes(`vendor: ${supNameLow}`) || narLow.includes(`(${supNameLow})`) || narLow.includes(`from ${supNameLow}`) || narLow.includes(`vendor ${supNameLow}`)));
-      if (!subMatch && !nameMatch) return false;
-      if (String(e.ledgerId || '') === 'LDG-7') return true;
-      if (String(e.ledgerId || '') === 'LDG-1' && narLow.startsWith('paid vendor')) return true;
-      return false;
-    }
-    if (String(ldgId).startsWith('ridercod:')) {
-      const targetRiderLow = String(ldgId).slice(9).trim().toLowerCase();
-      if (String(e.ledgerId || '') !== 'LDG-8') return false;
-      const narLow = String(e.narration || '').trim().toLowerCase();
-      if (narLow.includes(`rider: ${targetRiderLow}`) || narLow.includes(`from ${targetRiderLow}`)) return true;
-      const vch = String(e.voucherNo || '').trim();
-      if (vch.startsWith('SALE-#') || vch.startsWith('REV-#')) {
-        const tokNum = Number(vch.replace(/^SALE-#|^REV-#/, '').trim());
-        const linkedOrd = (st.orders || []).find(o => Number(o.token) === tokNum);
-        const ordRiderLow = (String(linkedOrd?.deliveryBoyName || '').trim() || 'unassigned').toLowerCase();
-        return ordRiderLow === targetRiderLow;
-      }
-      return false;
-    }
-    if (String(ldgId).startsWith('cba:')) {
-      const cbaId = String(ldgId).slice(4);
-      const acc = getCashBankAccountsList().find(a => String(a.id) === cbaId);
-      if (!acc) return false;
-      return entryMatchesCashBankAccount(e, acc, st.orders || []);
-    }
-    if (String(ldgId).startsWith('mode:')) {
-      const targetMode = String(ldgId).slice(5).trim().toLowerCase();
-      const rowMode = String(e.paymentMode || '').trim().toLowerCase();
-      const rowType = String(e.accountType || '').trim().toLowerCase();
-      const normTarget = targetMode === 'bank transfer' ? 'bank' : targetMode;
-      const normRow = rowMode === 'bank transfer' ? 'bank' : rowMode;
-      if (normTarget === 'cod receivable') {
-        const vch = String(e.voucherNo || '').trim();
-        const isLegacyDelCod = vch.startsWith('SALE-#') && (() => {
-          const tokNum = Number(vch.replace('SALE-#', '').trim());
-          const linkedOrd = (st.orders || []).find(o => Number(o.token) === tokNum);
-          return Boolean(linkedOrd && String(linkedOrd.mode || '').trim() === 'Delivery' && String(linkedOrd.paymentMethod || '').toUpperCase() === 'CASH');
-        })();
-        if (String(e.ledgerId || '') === 'LDG-8') return true;
-        if (normRow !== 'cod receivable' && !isLegacyDelCod) return false;
-        return true;
-      }
-      return normRow === normTarget || rowType === targetMode;
-    }
-    return String(e.ledgerId) === String(ldgId);
-  }
-
-  function computeMultiLedgerReportData() {
-    const st = API.getState();
-    const sel = document.getElementById('mlr-ledger-select');
-    const ldgVal = sel ? sel.value : 'all';
-    const ledgerName = sel && sel.options[sel.selectedIndex] ? sel.options[sel.selectedIndex].text : 'All Ledgers';
-    const fromD = document.getElementById('mlr-from-date')?.value || '';
-    const toD = document.getElementById('mlr-to-date')?.value || '';
-    const entries = Array.isArray(st.accountingEntries) ? [...st.accountingEntries] : [];
-
-    // 1. Master Opening Balance of selected sub-account or ledger
-    let baseOpening = 0;
-    if (ldgVal && String(ldgVal).startsWith('cba:')) {
-      const acc = getCashBankAccountsList().find(a => String(a.id) === String(ldgVal).slice(4));
-      if (acc) baseOpening = Number(acc.openingBalance || 0);
-    } else if (ldgVal && ldgVal !== 'all' && !String(ldgVal).startsWith('mode:')) {
-      const lObj = (st.ledgers || []).find(l => String(l.id) === String(ldgVal));
-      if (lObj) baseOpening = Number(lObj.openingBalance || 0);
-    }
-
-    const matchingAll = entries
-      .filter(e => entryMatchesMultiLedgerFilter(e, ldgVal, st))
-      .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
-
-    // 2. Brought-Forward (B/F) Opening Balance: carry forward all entries strictly before fromD
-    let priorNet = 0;
-    const isAssetPrior =
-      (ldgVal && String(ldgVal).startsWith('cba:')) ||
-      (ldgVal && String(ldgVal).startsWith('mode:') && String(ldgVal).slice(5).trim().toLowerCase() === 'cash in hand') ||
-      ['LDG-5', 'LDG-6', 'LDG-8'].includes(String(ldgVal || '').trim());
-    if (fromD) {
-      matchingAll.forEach(e => {
-        if (String(e.date || '') < fromD) {
-          const amt = Number(e.amount || 0);
-          if (isAssetPrior) {
-            if (e.entrySide === 'Dr') priorNet += amt;
-            else priorNet -= amt;
-          } else {
-            if (e.entrySide === 'Dr') priorNet -= amt;
-            else priorNet += amt;
-          }
-        }
-      });
-    }
-
-    const effectiveOpening = Number((baseOpening + priorNet).toFixed(2));
-    const periodRows = matchingAll.filter(e => {
-      if (fromD && String(e.date || '') < fromD) return false;
-      if (toD && String(e.date || '') > toD) return false;
-      return true;
-    });
-
-    const isAssetOrCashLedger =
-      (ldgVal && String(ldgVal).startsWith('cba:')) ||
-      (ldgVal && String(ldgVal).startsWith('mode:') && String(ldgVal).slice(5).trim().toLowerCase() === 'cash in hand') ||
-      ['LDG-5', 'LDG-6', 'LDG-8'].includes(String(ldgVal || '').trim());
-
-    let drSum = 0;
-    let crSum = 0;
-    let runBal = effectiveOpening;
-
-    const enrichedRows = periodRows.map(r => {
-      const amt = Number(r.amount || 0);
-      const isDr = r.entrySide === 'Dr';
-      if (isDr) {
-        drSum += amt;
-        runBal = isAssetOrCashLedger
-          ? Number((runBal + amt).toFixed(2))
-          : Number((runBal - amt).toFixed(2));
-      } else {
-        crSum += amt;
-        runBal = isAssetOrCashLedger
-          ? Number((runBal - amt).toFixed(2))
-          : Number((runBal + amt).toFixed(2));
-      }
-      return Object.assign({}, r, {
-        drAmount: isDr ? amt : 0,
-        crAmount: !isDr ? amt : 0,
-        netBalance: runBal
-      });
-    });
-
-    const closingBal = isAssetOrCashLedger
-      ? Number((effectiveOpening + drSum - crSum).toFixed(2))
-      : Number((effectiveOpening + crSum - drSum).toFixed(2));
-
-    return {
-      ldgVal,
-      ledgerName,
-      fromD: fromD || 'Start',
-      toD: toD || 'Today',
-      baseOpening,
-      priorNet: Number(priorNet.toFixed(2)),
-      effectiveOpening,
-      drSum: Number(drSum.toFixed(2)),
-      crSum: Number(crSum.toFixed(2)),
-      closingBal,
-      rows: enrichedRows
-    };
-  }
-
-  function getMultiLedgerFilteredRows() {
-    return computeMultiLedgerReportData().rows;
-  }
-
-  window.renderMultiLedgerReportView = function () {
-    const bodyEl = document.getElementById('mlr-printable-body');
-    if (!bodyEl) return;
-    const rep = computeMultiLedgerReportData();
-
-    const tableRows = rep.rows.map(r => `
-      <tr>
-        <td class="border border-stone-300 py-1.5 px-2 font-mono whitespace-nowrap">${API.escapeHTML(r.date || '')}</td>
-        <td class="border border-stone-300 py-1.5 px-2 font-mono">${API.escapeHTML(r.voucherNo || '')}</td>
-        <td class="border border-stone-300 py-1.5 px-2 font-bold">${API.escapeHTML(r.ledgerName || '')}</td>
-        <td class="border border-stone-300 py-1.5 px-2 text-stone-600">${API.escapeHTML(r.narration || r.paymentMode || '')}</td>
-        <td class="border border-stone-300 py-1.5 px-2 text-right font-mono text-rose-700">${r.drAmount.toFixed(2)}</td>
-        <td class="border border-stone-300 py-1.5 px-2 text-right font-mono text-emerald-700">${r.crAmount.toFixed(2)}</td>
-        <td class="border border-stone-300 py-1.5 px-2 text-right font-mono font-bold">${r.netBalance.toFixed(2)}</td>
-      </tr>
-    `).join('');
-
-    const bfHint = rep.priorNet !== 0
-      ? `<span class="text-[10px] font-normal text-stone-500 ml-1">(B/F from prior dates)</span>`
-      : '';
-
-    let supSummaryBar = '';
-    if (String(rep.ldgVal || '').startsWith('sup:')) {
-      const targetSupId = String(rep.ldgVal).slice(4).trim();
-      const supObj = (API.getState().suppliers || []).find(s => String(s.id).trim() === targetSupId);
-      const liveSheetDue = supObj ? Number(supObj.balanceDue || 0) : rep.closingBal;
-      supSummaryBar = `
-        <div class="grid grid-cols-3 gap-2 p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-xs font-mono">
-          <div><span class="text-[10px] font-sans font-bold uppercase text-stone-500 block">Total Purchase (Cr.)</span><strong class="text-amber-900">₹${rep.crSum.toFixed(2)}</strong></div>
-          <div><span class="text-[10px] font-sans font-bold uppercase text-stone-500 block">Total Payment (Dr.)</span><strong class="text-emerald-700">₹${rep.drSum.toFixed(2)}</strong></div>
-          <div><span class="text-[10px] font-sans font-bold uppercase text-stone-500 block">Net Due (LDG-7)</span><strong class="text-rose-700">₹${liveSheetDue.toFixed(2)}</strong></div>
-        </div>
-      `;
-    }
-
-    bodyEl.innerHTML = `
-      <div class="p-3 rounded-xl bg-stone-50 border border-stone-200 flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <div class="font-extrabold text-sm text-stone-900">DAILY2KART ERP — ${API.escapeHTML(rep.ledgerName)}</div>
-          <div class="text-[11px] text-stone-500">Period: <strong>${API.escapeHTML(rep.fromD)}</strong> to <strong>${API.escapeHTML(rep.toD)}</strong> • Entries: <strong>${rep.rows.length}</strong></div>
-        </div>
-        <div class="font-mono text-xs font-extrabold text-stone-900">
-          Opening Cash Amount: <span class="text-sky-800">${rep.effectiveOpening.toFixed(2)}</span>${bfHint}
-        </div>
-      </div>
-      ${supSummaryBar}
-      <div class="overflow-x-auto border border-stone-200 rounded-xl">
-        <table class="w-full text-left border-collapse text-xs">
-          <thead class="bg-stone-100 text-[10px] uppercase">
-            <tr>
-              <th class="border border-stone-300 py-2 px-2">Date</th>
-              <th class="border border-stone-300 py-2 px-2">Voucher</th>
-              <th class="border border-stone-300 py-2 px-2">Ledger Name</th>
-              <th class="border border-stone-300 py-2 px-2">Narration</th>
-              <th class="border border-stone-300 py-2 px-2 text-right">DR</th>
-              <th class="border border-stone-300 py-2 px-2 text-right">CR</th>
-              <th class="border border-stone-300 py-2 px-2 text-right">NET BAL</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${tableRows || `<tr><td colspan="7" class="border border-stone-300 py-5 text-center text-stone-400">No ledger entries in selected range.</td></tr>`}
-            <tr class="bg-stone-100 font-extrabold">
-              <td colspan="4" class="border border-stone-300 py-2 px-2">Total (Closing Bal: ${rep.closingBal.toFixed(2)})</td>
-              <td class="border border-stone-300 py-2 px-2 text-right font-mono text-rose-700">${rep.drSum.toFixed(2)}</td>
-              <td class="border border-stone-300 py-2 px-2 text-right font-mono text-emerald-700">${rep.crSum.toFixed(2)}</td>
-              <td class="border border-stone-300 py-2 px-2 text-right font-mono text-stone-900">${rep.closingBal.toFixed(2)}</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    `;
-  };
-
-  window.downloadMultiLedgerPdf = function () {
-    renderMultiLedgerReportView();
-    const content = document.getElementById('mlr-printable-body')?.innerHTML || '';
-    const target = document.getElementById('ledger-report-printable');
-    if (target) {
-      target.innerHTML = content;
-      openModal('modal-ledger-pdf');
-      setTimeout(() => window.print(), 120);
-    }
-  };
-
-  window.downloadMultiLedgerExcel = function () {
-    const rep = computeMultiLedgerReportData();
-    const esc = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
-    const metaLines = [
-      ['DAILY2KART ERP', rep.ledgerName, `Period: ${rep.fromD} to ${rep.toD}`, '', '', 'Opening Balance:', rep.effectiveOpening.toFixed(2)].map(esc).join(','),
-      ['Date', 'Voucher', 'Ledger Name', 'Narration', 'DR', 'CR', 'NET BAL'].map(esc).join(',')
-    ];
-    const rowLines = rep.rows.map(r => [
-      r.date || '', r.voucherNo || '', r.ledgerName || '', r.narration || r.paymentMode || '',
-      r.drAmount.toFixed(2), r.crAmount.toFixed(2), r.netBalance.toFixed(2)
-    ].map(esc).join(','));
-    const totalLine = ['Total', '', '', '', rep.drSum.toFixed(2), rep.crSum.toFixed(2), rep.closingBal.toFixed(2)].map(esc).join(',');
-    const csvLines = [...metaLines, ...rowLines, totalLine];
-    const blob = new Blob([csvLines.join('\n')], { type: 'text/csv;charset=utf-8;' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `daily2kart_multi_ledger_${API.getLocalISODate(0)}.csv`;
-    a.click();
-    showToast('📊 Multi-Ledger Excel (CSV) downloaded with Opening & Closing Balance!', 'success');
-  };
-
-  function isParentControlLedger(l) {
-    if (!l) return false;
-    const pId = String(l.parentLedgerId || '').trim();
-    if (pId && pId !== '-') return false;
-    return true;
-  }
-
-  function buildHierarchicalLedgersList(ledgers) {
-    const list = Array.isArray(ledgers) ? ledgers : [];
-    const parents = list.filter(isParentControlLedger);
-    const children = list.filter(l => !isParentControlLedger(l));
-    const ordered = [];
-    const attachedChildIds = new Set();
-
-    parents.forEach(p => {
-      ordered.push({ ledger: p, isChild: false, parent: null });
-      children
-        .filter(c => String(c.parentLedgerId || '').trim() === String(p.id || '').trim())
-        .forEach(c => {
-          ordered.push({ ledger: c, isChild: true, parent: p });
-          attachedChildIds.add(String(c.id || '').trim());
-        });
-    });
-
-    children.forEach(c => {
-      if (!attachedChildIds.has(String(c.id || '').trim())) {
-        ordered.push({ ledger: c, isChild: true, parent: null });
-      }
-    });
-    return ordered;
-  }
-
-  window.populateLedgerParentDropdown = function () {
-    const accType = document.getElementById('ldg-new-type')?.value || 'Expense';
-    const parSel = document.getElementById('ldg-new-parent');
-    if (!parSel) return;
-    const st = API.getState();
-    const ledgers = Array.isArray(st.ledgers) ? st.ledgers : [];
-    const matching = ledgers.filter(l => String(l.accountType || '').trim() === accType && isParentControlLedger(l));
-    const hasLdg9 = matching.some(l => String(l.id || '').trim() === 'LDG-9');
-    const extraOpt = (accType === 'Expense' && !hasLdg9)
-      ? `<option value="LDG-9" style="font-weight:700;">LDG-9 • Staff Salary Paid (Expense)</option>`
-      : '';
-    const optsHtml = matching.map(l =>
-      `<option value="${API.escapeHTML(String(l.id))}" style="font-weight:700;">${API.escapeHTML(String(l.id))} • ${API.escapeHTML(String(l.name))} (${API.escapeHTML(accType)})</option>`
-    ).join('') + extraOpt;
-
-    parSel.innerHTML = optsHtml || `<option value="-">New ${API.escapeHTML(accType)} Control Head</option>`;
-    if (accType === 'Expense') {
-      const ldg9Opt = Array.from(parSel.options).find(o => o.value === 'LDG-9');
-      if (ldg9Opt) parSel.value = 'LDG-9';
-    }
-  };
-
-  window.toggleNewParentLedgerInput = function () {
-    const inp = document.getElementById('ldg-new-parent-custom');
-    if (!inp) return;
-    inp.classList.toggle('hidden');
-    if (!inp.classList.contains('hidden')) inp.focus();
-  };
-
-  window.openLedgerHeadModal = function () {
-    document.getElementById('ldg-new-name').value = '';
-    document.getElementById('ldg-new-type').value = 'Expense';
-    document.getElementById('ldg-new-opening').value = '0';
-    const custInp = document.getElementById('ldg-new-parent-custom');
-    if (custInp) { custInp.value = ''; custInp.classList.add('hidden'); }
-    populateLedgerParentDropdown();
-    openModal('modal-ledger-head');
-  };
-
-  window.saveLedgerHeadForm = async function () {
-    const name = document.getElementById('ldg-new-name').value.trim();
-    const accountType = document.getElementById('ldg-new-type').value;
-    const openingBalance = Number(document.getElementById('ldg-new-opening').value) || 0;
-    const custParent = document.getElementById('ldg-new-parent-custom')?.value.trim() || '';
-    const selParentId = document.getElementById('ldg-new-parent')?.value.trim() || '-';
-
-    if (!name) { showToast('Enter ledger head name', 'error'); return; }
-
-    let parentLedgerId = selParentId && selParentId !== '-' ? selParentId : '-';
-    if (custParent) {
-      const newParentId = 'LDG-' + Date.now().toString().slice(-5);
-      await API.pushMutation('saveLedger', {
-        ledger: { id: newParentId, name: custParent, accountType, openingBalance: 0, parentLedgerId: '-', isDefault: true }
-      });
-      parentLedgerId = newParentId;
-    }
-
-    const isChild = parentLedgerId !== '-';
-    await API.pushMutation('saveLedger', {
-      ledger: { name, accountType, openingBalance, parentLedgerId, isDefault: !isChild }
-    });
-    closeModal('modal-ledger-head');
-    await API.pullFromServer({ role: 'syncAdmin' });
-    renderAllModules();
-    showToast(`Sub-Ledger "${name}" (${isChild ? parentLedgerId : 'Default Parent'}) saved & synced!`, 'success');
-  };
-
-  window.focusJournalEntryForm = function () {
-    const card = document.getElementById('acc-journal-entry-card');
-    if (card && card.scrollIntoView) {
-      card.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }
-    const amtInp = document.getElementById('acc-entry-amount');
-    if (amtInp) amtInp.focus();
-  };
-
-  window.handleJournalEntryTypeChange = function () {
-    const typeVal = document.getElementById('acc-entry-type')?.value || 'expense_dr';
-    const primaryLbl = document.getElementById('acc-primary-ledger-label');
-    const modeLbl = document.getElementById('acc-account-mode-label');
-    const ldgSel = document.getElementById('acc-entry-ledger');
-    if (!primaryLbl || !modeLbl) return;
-
-    populateDynamicAccountDropdowns();
-    const st = API.getState();
-    const ledgers = st.ledgers || [];
-
-    if (typeVal === 'receipt_cr') {
-      primaryLbl.textContent = 'Income / Ledger Head (Cr.)';
-      modeLbl.textContent = 'Received In (Cash / Bank / UPI / Card)';
-      if (ldgSel) {
-        ldgSel.innerHTML = ledgers.map(l => `<option value="${API.escapeHTML(String(l.id))}">${API.escapeHTML(l.name)} (${API.escapeHTML(l.accountType)})</option>`).join('');
-      }
-    } else if (typeVal === 'contra') {
-      primaryLbl.textContent = 'To Account (Deposit Into)';
-      modeLbl.textContent = 'From Account (Transfer Out)';
-      if (ldgSel) {
-        const cbAccounts = getCashBankAccountsList();
-        ldgSel.innerHTML = cbAccounts.map(a => `<option value="cba:${API.escapeHTML(String(a.id))}">${API.escapeHTML(a.name)} (${API.escapeHTML(a.subType)})</option>`).join('');
-      }
-    } else {
-      primaryLbl.textContent = 'Expense / Ledger Head (Dr.)';
-      modeLbl.textContent = 'Paid From (Cash / Bank / UPI / Card)';
-      if (ldgSel) {
-        ldgSel.innerHTML = ledgers.map(l => `<option value="${API.escapeHTML(String(l.id))}">${API.escapeHTML(l.name)} (${API.escapeHTML(l.accountType)})</option>`).join('');
-      }
-    }
-  };
-
-  window.saveAccountingEntryForm = async function () {
-    const ldgId = document.getElementById('acc-entry-ledger').value;
-    const ledger = (API.getState().ledgers || []).find(l => String(l.id) === String(ldgId));
-    const date = document.getElementById('acc-entry-date').value || API.getLocalISODate(0);
-    const entryType = document.getElementById('acc-entry-type')?.value || 'expense_dr';
-    const amount = Number(document.getElementById('acc-entry-amount').value);
-    const paymentMode = document.getElementById('acc-entry-mode').value;
-    const partyRef = (document.getElementById('acc-entry-party')?.value || '').trim();
-    const noteText = (document.getElementById('acc-entry-narration')?.value || '').trim();
-    const admin = getActiveAdmin();
-
-    const prefix = entryType === 'receipt_cr' ? 'RCP-' : (entryType === 'contra' ? 'CNT-' : 'EXP-');
-    const vchNo = prefix + Date.now().toString().slice(-5);
-    const baseNarration = [partyRef ? `[${partyRef}]` : '', noteText].filter(Boolean).join(' ');
-
-    if (entryType === 'contra') {
-      const cbAccounts = getCashBankAccountsList();
-      const toAcc = String(ldgId).startsWith('cba:')
-        ? cbAccounts.find(a => String(a.id) === String(ldgId).slice(4))
-        : cbAccounts.find(a => String(a.ledgerId) === String(ldgId));
-      if (!toAcc || !amount || amount <= 0) {
-        showToast('Select a valid To Account and positive amount', 'error');
-        return;
-      }
-      if (String(toAcc.name).trim().toLowerCase() === String(paymentMode).trim().toLowerCase()) {
-        showToast('To Account and From Account cannot be the same', 'error');
-        return;
-      }
-      const fromAcc = cbAccounts.find(a => String(a.name).trim().toLowerCase() === String(paymentMode).trim().toLowerCase());
-      await API.pushMutation('addAccountingEntry', {
-        entry: {
-          date,
-          voucherNo: vchNo,
-          ledgerId: 'LDG-5',
-          subAccountId: toAcc.id,
-          ledgerName: toAcc.name,
-          accountType: 'Asset',
-          entrySide: 'Cr',
-          amount,
-          paymentMode: toAcc.name,
-          narration: `Contra Deposit Into ${toAcc.name} from ${paymentMode}${baseNarration ? ' — ' + baseNarration : ''}`,
-          createdBy: admin ? admin.name : 'Owner'
-        }
-      });
-      await API.pushMutation('addAccountingEntry', {
-        entry: {
-          date,
-          voucherNo: vchNo,
-          ledgerId: 'LDG-5',
-          subAccountId: fromAcc ? fromAcc.id : '',
-          ledgerName: paymentMode,
-          accountType: 'Asset',
-          entrySide: 'Dr',
-          amount,
-          paymentMode: paymentMode,
-          narration: `Contra Transfer Out (${paymentMode}) to ${toAcc.name}${baseNarration ? ' — ' + baseNarration : ''}`,
-          createdBy: admin ? admin.name : 'Owner'
-        }
-      });
-    } else {
-      if (!ledger || !amount || amount <= 0) {
-        showToast('Select a valid ledger and positive amount', 'error');
-        return;
-      }
-      const entrySide = entryType === 'receipt_cr' ? 'Cr' : 'Dr';
-      const tagLabel = entryType === 'receipt_cr' ? `Received In ${paymentMode}` : `Paid From ${paymentMode}`;
-      const fullNarration = [tagLabel, baseNarration].filter(Boolean).join(' • ');
-
-      const matchedSub = getCashBankAccountsList().find(a => String(a.name).trim().toLowerCase() === String(paymentMode).trim().toLowerCase());
-      await API.pushMutation('addAccountingEntry', {
-        entry: {
-          date,
-          voucherNo: vchNo,
-          ledgerId: ledger.id,
-          subAccountId: matchedSub ? matchedSub.id : '',
-          ledgerName: ledger.name,
-          accountType: ledger.accountType,
-          entrySide,
-          amount,
-          paymentMode,
-          narration: fullNarration,
-          createdBy: admin ? admin.name : 'Owner'
-        }
-      });
-    }
-
-    document.getElementById('acc-entry-amount').value = '';
-    if (document.getElementById('acc-entry-party')) document.getElementById('acc-entry-party').value = '';
-    document.getElementById('acc-entry-narration').value = '';
-    renderAccountingModule();
-    showToast('Journal Entry saved & synced to Sheet!', 'success');
-  };
-
-  window.deleteAccountingEntryAction = async function (entryId) {
-    await API.pushMutation('deleteAccountingEntry', { entryId });
-    renderAccountingModule();
-    showToast('Accounting entry deleted', 'info');
+  let ledgerModalPage = 1;
+  const LEDGER_MODAL_PAGE_SIZE = 7;
+
+  window.setLedgerModalPage = function (pageNum) {
+    ledgerModalPage = Math.max(1, Number(pageNum) || 1);
+    renderLedgerStatementModalContent();
   };
 
   window.openLedgerPdfReportModal = function () {
-    const rows = getFilteredAccountingEntries();
-    const fromD = document.getElementById('acc-from-date').value || 'Beginning';
-    const toD = document.getElementById('acc-to-date').value || 'Today';
-    const ldgSel = document.getElementById('acc-ledger-filter');
-    const ldgLabel = ldgSel.options[ldgSel.selectedIndex]?.text || 'All Ledgers';
-    const cafeName = API.getState().settings.header_cms?.cafeName || 'DAILY2KART';
+    const st = API.getState();
+    const ledgers = st.ledgers || [];
+    const fEl = document.getElementById('lr-modal-from-date');
+    const tEl = document.getElementById('lr-modal-to-date');
+    const lSel = document.getElementById('lr-modal-ledger');
+    const mainFrom = document.getElementById('acc-from-date')?.value || API.getLocalISODate(-30);
+    const mainTo = document.getElementById('acc-to-date')?.value || API.getLocalISODate(0);
+    const mainLdg = document.getElementById('acc-ledger-filter')?.value || 'all';
+
+    if (fEl) fEl.value = mainFrom;
+    if (tEl) tEl.value = mainTo;
+    if (lSel) {
+      lSel.innerHTML = `<option value="all">All Ledgers</option>` +
+        buildHierarchicalLedgersList(ledgers).map(item => {
+          const l = item.ledger;
+          return `<option value="${API.escapeHTML(String(l.id))}">${item.isChild ? '&nbsp;&nbsp;↳ ' : ''}${API.escapeHTML(l.name)} [${API.escapeHTML(l.id)}]</option>`;
+        }).join('');
+      lSel.value = mainLdg;
+    }
+
+    ledgerModalPage = 1;
+    renderLedgerStatementModalContent();
+    openModal('modal-ledger-pdf');
+  };
+
+  window.renderLedgerStatementModalContent = function () {
+    const fEl = document.getElementById('lr-modal-from-date');
+    const tEl = document.getElementById('lr-modal-to-date');
+    const lSel = document.getElementById('lr-modal-ledger');
+    const fromD = fEl ? fEl.value : '';
+    const toD = tEl ? tEl.value : '';
+    const ldgVal = lSel ? lSel.value : 'all';
+    const ldgLabel = lSel && lSel.options[lSel.selectedIndex] ? lSel.options[lSel.selectedIndex].text.replace(/&nbsp;/g, ' ') : 'All Ledgers';
+
+    const fDmyEl = document.getElementById('lr-modal-from-dmy');
+    const tDmyEl = document.getElementById('lr-modal-to-dmy');
+    if (fDmyEl) fDmyEl.textContent = formatIsoToDmy(fromD);
+    if (tDmyEl) tDmyEl.textContent = formatIsoToDmy(toD);
+
+    const st = API.getState();
+    const cafeName = st.settings?.header_cms?.cafeName || 'DAILY2KART';
+    const allEntries = Array.isArray(st.accountingEntries) ? st.accountingEntries : [];
+    const rows = allEntries.filter(r => {
+      const d = String(r.date || '').trim();
+      if (fromD && d && d < fromD) return false;
+      if (toD && d && d > toD) return false;
+      if (ldgVal && ldgVal !== 'all' && String(r.ledgerId || '').trim() !== String(ldgVal).trim()) return false;
+      return true;
+    });
 
     const drTotal = rows.filter(r => r.entrySide === 'Dr').reduce((s, r) => s + Number(r.amount || 0), 0);
     const crTotal = rows.filter(r => r.entrySide === 'Cr').reduce((s, r) => s + Number(r.amount || 0), 0);
 
+    const totalPages = Math.max(1, Math.ceil(rows.length / LEDGER_MODAL_PAGE_SIZE));
+    if (ledgerModalPage > totalPages) ledgerModalPage = totalPages;
+    const start = (ledgerModalPage - 1) * LEDGER_MODAL_PAGE_SIZE;
+    const pageRows = rows.slice(start, start + LEDGER_MODAL_PAGE_SIZE);
+
     document.getElementById('ledger-report-printable').innerHTML = `
-      <div class="border-b border-stone-300 pb-3 flex items-center justify-between">
+      <div class="border-b border-stone-300 pb-3 flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h3 class="text-base font-extrabold uppercase">${API.escapeHTML(cafeName)} — Ledger Statement</h3>
-          <div class="text-[11px] text-stone-600">Period: <strong>${API.escapeHTML(fromD)}</strong> to <strong>${API.escapeHTML(toD)}</strong> • Ledger: <strong>${API.escapeHTML(ldgLabel)}</strong></div>
+          <h3 class="text-base font-extrabold uppercase">${API.escapeHTML(cafeName)} — LEDGER STATEMENT</h3>
+          <div class="text-[11px] text-stone-600">Period: <strong>${API.escapeHTML(formatIsoToDmy(fromD))}</strong> to <strong>${API.escapeHTML(formatIsoToDmy(toD))}</strong> • Ledger: <strong>${API.escapeHTML(ldgLabel)}</strong></div>
         </div>
-        <div class="text-right font-mono text-[11px] text-stone-500">Generated: ${API.getLocalISODate(0)}</div>
+        <div class="text-right font-mono text-[11px] text-stone-500">Generated: ${API.escapeHTML(formatIsoToDmy(API.getLocalISODate(0)))}</div>
       </div>
 
-      <table class="w-full text-left border-collapse border border-stone-300 text-xs">
-        <thead class="bg-stone-100 text-[10px] uppercase">
-          <tr>
-            <th class="border border-stone-300 py-2 px-2.5">Date</th>
-            <th class="border border-stone-300 py-2 px-2.5">Ledger</th>
-            <th class="border border-stone-300 py-2 px-2.5">Type</th>
-            <th class="border border-stone-300 py-2 px-2.5">Particulars</th>
-            <th class="border border-stone-300 py-2 px-2.5 text-right">Dr. (₹)</th>
-            <th class="border border-stone-300 py-2 px-2.5 text-right">Cr. (₹)</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${rows.length ? rows.map(r => `
+      <div class="max-h-80 overflow-y-auto overflow-x-auto border border-stone-300 rounded-lg">
+        <table class="w-full text-left border-collapse text-xs">
+          <thead class="bg-stone-100 text-[10px] uppercase sticky top-0">
             <tr>
-              <td class="border border-stone-300 py-1.5 px-2.5 font-mono">${API.escapeHTML(r.date)}</td>
-              <td class="border border-stone-300 py-1.5 px-2.5 font-bold">${API.escapeHTML(r.ledgerName)}</td>
-              <td class="border border-stone-300 py-1.5 px-2.5">${API.escapeHTML(r.accountType)}</td>
-              <td class="border border-stone-300 py-1.5 px-2.5">${API.escapeHTML(r.narration || r.paymentMode || '')}</td>
-              <td class="border border-stone-300 py-1.5 px-2.5 text-right font-mono">${r.entrySide === 'Dr' ? Number(r.amount).toFixed(2) : '0.00'}</td>
-              <td class="border border-stone-300 py-1.5 px-2.5 text-right font-mono">${r.entrySide === 'Cr' ? Number(r.amount).toFixed(2) : '0.00'}</td>
+              <th class="border border-stone-300 py-2 px-2.5">Date</th>
+              <th class="border border-stone-300 py-2 px-2.5">Ledger</th>
+              <th class="border border-stone-300 py-2 px-2.5">Type</th>
+              <th class="border border-stone-300 py-2 px-2.5">Particulars</th>
+              <th class="border border-stone-300 py-2 px-2.5 text-right">Dr. (₹)</th>
+              <th class="border border-stone-300 py-2 px-2.5 text-right">Cr. (₹)</th>
             </tr>
-          `).join('') : `<tr><td colspan="6" class="border border-stone-300 py-4 text-center text-stone-500">No entries in selected range.</td></tr>`}
-          <tr class="bg-stone-100 font-extrabold">
-            <td colspan="4" class="border border-stone-300 py-2 px-2.5 text-right">Total Debit / Credit</td>
-            <td class="border border-stone-300 py-2 px-2.5 text-right font-mono text-rose-700">₹${drTotal.toFixed(2)}</td>
-            <td class="border border-stone-300 py-2 px-2.5 text-right font-mono text-emerald-700">₹${crTotal.toFixed(2)}</td>
-          </tr>
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            ${pageRows.length ? pageRows.map(r => `
+              <tr>
+                <td class="border border-stone-300 py-1.5 px-2.5 font-mono whitespace-nowrap">${API.escapeHTML(formatIsoToDmy(r.date))}</td>
+                <td class="border border-stone-300 py-1.5 px-2.5 font-bold">${API.escapeHTML(r.ledgerName || '')}</td>
+                <td class="border border-stone-300 py-1.5 px-2.5">${API.escapeHTML(r.accountType || '')}</td>
+                <td class="border border-stone-300 py-1.5 px-2.5">${API.escapeHTML(r.narration || r.paymentMode || '')}</td>
+                <td class="border border-stone-300 py-1.5 px-2.5 text-right font-mono text-rose-700">${r.entrySide === 'Dr' ? Number(r.amount || 0).toFixed(2) : '0.00'}</td>
+                <td class="border border-stone-300 py-1.5 px-2.5 text-right font-mono text-emerald-700">${r.entrySide === 'Cr' ? Number(r.amount || 0).toFixed(2) : '0.00'}</td>
+              </tr>
+            `).join('') : `<tr><td colspan="6" class="py-6 text-center text-stone-400">No entries for selected period/ledger.</td></tr>`}
+          </tbody>
+          <tfoot class="bg-stone-100 font-extrabold font-mono">
+            <tr>
+              <td colspan="4" class="border border-stone-300 py-2 px-2.5 text-right uppercase">Total Dr. / Cr. (${rows.length} entries)</td>
+              <td class="border border-stone-300 py-2 px-2.5 text-right text-rose-800">₹${drTotal.toFixed(2)}</td>
+              <td class="border border-stone-300 py-2 px-2.5 text-right text-emerald-800">₹${crTotal.toFixed(2)}</td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
     `;
-    openModal('modal-ledger-pdf');
+
+    const pagEl = document.getElementById('ledger-modal-pagination');
+    if (pagEl) {
+      if (rows.length <= LEDGER_MODAL_PAGE_SIZE) {
+        pagEl.innerHTML = `<span class="text-stone-400 font-mono">Showing ${rows.length} entr${rows.length === 1 ? 'y' : 'ies'}</span>`;
+      } else {
+        const btns = [];
+        for (let p = 1; p <= totalPages; p++) {
+          btns.push(`<button type="button" onclick="setLedgerModalPage(${p})" class="px-2 py-0.5 rounded font-mono font-bold ${p === ledgerModalPage ? 'bg-stone-900 text-white' : 'bg-stone-100 hover:bg-stone-200 text-stone-700'}">${p}</button>`);
+        }
+        pagEl.innerHTML = `
+          <div class="flex items-center gap-1">
+            <button type="button" onclick="setLedgerModalPage(${ledgerModalPage - 1})" ${ledgerModalPage <= 1 ? 'disabled' : ''} class="px-2 py-0.5 rounded bg-stone-100 hover:bg-stone-200 disabled:opacity-40 font-mono font-bold">&lt;--</button>
+            ${btns.join('')}
+            <button type="button" onclick="setLedgerModalPage(${ledgerModalPage + 1})" ${ledgerModalPage >= totalPages ? 'disabled' : ''} class="px-2 py-0.5 rounded bg-stone-100 hover:bg-stone-200 disabled:opacity-40 font-mono font-bold">Next</button>
+            <button type="button" onclick="setLedgerModalPage(${totalPages})" ${ledgerModalPage >= totalPages ? 'disabled' : ''} class="px-2 py-0.5 rounded bg-stone-100 hover:bg-stone-200 disabled:opacity-40 font-mono font-bold">Last --&gt;</button>
+          </div>
+          <span class="text-stone-500 font-mono">Page ${ledgerModalPage}/${totalPages}</span>
+        `;
+      }
+    }
   };
 
 

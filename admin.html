@@ -25,7 +25,7 @@
         <div class="w-14 h-14 rounded-2xl bg-gradient-to-br from-amber-400 to-orange-600 text-white flex items-center justify-center text-2xl mx-auto shadow-lg">🔐</div>
         <h1 class="text-xl font-extrabold text-stone-900">Admin ERP Portal</h1>
         <p class="text-xs text-stone-500">Enter 4-digit Admin Passcode to unlock</p>
-        <p class="text-[10px] font-mono text-amber-700 font-bold">Build: V6.20.56 • DAILY2KART ERP</p>
+        <p class="text-[10px] font-mono text-amber-700 font-bold">Build: V6.20.57 • DAILY2KART ERP</p>
       </div>
 
       <div class="space-y-2">
@@ -67,7 +67,7 @@
           <div class="flex items-center gap-2">
             <span id="admin-header-title" class="font-extrabold text-sm sm:text-base tracking-tight truncate">DAILY2KART ERP</span>
             <span id="active-admin-badge" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">Owner</span>
-            <span id="admin-version-badge" class="px-2 py-0.5 rounded-full text-[10px] font-mono font-extrabold bg-amber-400/20 text-amber-200 border border-amber-300/30">V6.20.56</span>
+            <span id="admin-version-badge" class="px-2 py-0.5 rounded-full text-[10px] font-mono font-extrabold bg-amber-400/20 text-amber-200 border border-amber-300/30">V6.20.57</span>
           </div>
           <div class="text-[11px] text-amber-200/80">3s Real-Time Cloud Sync Active</div>
         </div>
@@ -1058,9 +1058,9 @@
             </div>
           </div>
 
-          <div class="overflow-x-auto border border-stone-200 rounded-xl">
+          <div class="max-h-80 overflow-y-auto overflow-x-auto border border-stone-200 rounded-xl">
             <table class="w-full text-left border-collapse text-xs">
-              <thead class="bg-stone-50 text-stone-600 uppercase text-[10px] border-b border-stone-200">
+              <thead class="bg-stone-50 text-stone-600 uppercase text-[10px] border-b border-stone-200 sticky top-0">
                 <tr>
                   <th class="py-2.5 px-3">Date / Vch</th>
                   <th class="py-2.5 px-3">Ledger Head</th>
@@ -1074,22 +1074,43 @@
               <tbody id="acc-entries-tbody" class="divide-y divide-stone-100"></tbody>
             </table>
           </div>
+          <div id="acc-entries-pagination" class="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px]"></div>
         </div>
       </div>
 
       <!-- DAYBOOK SPLIT REPORT (LEFT: RECEIPT / INCOME | RIGHT: PAYMENT / EXPENSES + PDF + PAGINATION) -->
       <div id="acc-daybook-report-card" class="bg-white rounded-2xl border border-stone-200 p-4 sm:p-5 shadow-sm space-y-4">
-        <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-stone-100">
+        <div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-stone-100">
           <div>
             <h3 class="font-extrabold text-base text-stone-900">📖 DayBook Report (Receipt / Income vs Payment / Expenses)</h3>
             <p class="text-[11px] text-stone-500">Left: Receipt / Income • Right: Payment / Expenses • Pagination + Scroll + PDF Export</p>
           </div>
-          <button type="button" onclick="exportDaybookReportPdf()" class="px-3.5 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-extrabold shadow-sm">
-            📄 PDF
-          </button>
+          <div class="flex flex-wrap items-end gap-2">
+            <div>
+              <label class="block text-[10px] font-bold uppercase text-stone-500 mb-0.5">From Date</label>
+              <input id="daybook-from-date" type="date" onchange="renderDaybookSplitReport()" class="px-2.5 py-1.5 rounded-xl border border-stone-300 text-xs font-mono bg-white" />
+              <div id="daybook-from-dmy" class="text-[10px] font-mono text-stone-400">dd/mm/yyyy</div>
+            </div>
+            <div>
+              <label class="block text-[10px] font-bold uppercase text-stone-500 mb-0.5">To Date</label>
+              <input id="daybook-to-date" type="date" onchange="renderDaybookSplitReport()" class="px-2.5 py-1.5 rounded-xl border border-stone-300 text-xs font-mono bg-white" />
+              <div id="daybook-to-dmy" class="text-[10px] font-mono text-stone-400">dd/mm/yyyy</div>
+            </div>
+            <div class="pb-3.5 flex flex-wrap items-center gap-1.5">
+              <button type="button" onclick="setDaybookQuickDate('today')" class="px-3 py-1.5 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-950 text-xs font-extrabold">Today</button>
+              <button type="button" onclick="setDaybookQuickDate('tomorrow')" class="px-3 py-1.5 rounded-xl bg-indigo-100 hover:bg-indigo-200 text-indigo-950 text-xs font-extrabold">Tomorrow</button>
+              <button type="button" onclick="exportDaybookReportPdf()" class="px-3.5 py-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-extrabold shadow-sm">
+                📄 PDF
+              </button>
+            </div>
+          </div>
         </div>
 
         <div id="acc-daybook-printable" class="space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 rounded-xl bg-sky-50/70 border border-sky-200 text-xs font-mono font-extrabold text-sky-950">
+            <div id="daybook-cash-opening-label">Cash Opening : ₹0.00</div>
+            <div id="daybook-cash-closing-label">Cash Closing : ₹0.00</div>
+          </div>
           <div id="daybook-summary-strip" class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs font-mono"></div>
 
           <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
@@ -1506,8 +1527,28 @@
 
   <!-- MODAL: CUSTOM DATE LEDGER REPORT PDF PREVIEW -->
   <div id="modal-ledger-pdf" class="fixed inset-0 z-50 hidden bg-stone-950/70 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-    <div class="bg-white rounded-3xl max-w-3xl w-full p-6 shadow-2xl border border-stone-200 space-y-4 my-auto">
-      <div id="ledger-report-printable" class="space-y-4 text-xs text-stone-900"></div>
+    <div class="bg-white rounded-3xl max-w-4xl w-full p-6 shadow-2xl border border-stone-200 space-y-4 my-auto">
+      <div class="flex flex-wrap items-end justify-between gap-2 pb-3 border-b border-stone-100 no-print">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 flex-1 min-w-[280px]">
+          <div>
+            <label class="block text-[10px] font-bold uppercase text-stone-500 mb-0.5">From Date</label>
+            <input id="lr-modal-from-date" type="date" onchange="renderLedgerStatementModalContent()" class="w-full px-2.5 py-1.5 rounded-xl border border-stone-300 text-xs font-mono" />
+            <div id="lr-modal-from-dmy" class="text-[10px] font-mono text-stone-400">dd/mm/yyyy</div>
+          </div>
+          <div>
+            <label class="block text-[10px] font-bold uppercase text-stone-500 mb-0.5">To Date</label>
+            <input id="lr-modal-to-date" type="date" onchange="renderLedgerStatementModalContent()" class="w-full px-2.5 py-1.5 rounded-xl border border-stone-300 text-xs font-mono" />
+            <div id="lr-modal-to-dmy" class="text-[10px] font-mono text-stone-400">dd/mm/yyyy</div>
+          </div>
+          <div>
+            <label class="block text-[10px] font-bold uppercase text-stone-500 mb-0.5">Ledger Head</label>
+            <select id="lr-modal-ledger" onchange="renderLedgerStatementModalContent()" class="w-full px-2.5 py-1.5 rounded-xl border border-stone-300 text-xs font-bold bg-white"></select>
+          </div>
+        </div>
+        <button type="button" onclick="closeModal('modal-ledger-pdf')" class="w-8 h-8 rounded-full hover:bg-stone-100 text-stone-500 font-bold">✕</button>
+      </div>
+      <div id="ledger-report-printable" class="space-y-3 text-xs text-stone-900"></div>
+      <div id="ledger-modal-pagination" class="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] no-print"></div>
       <div class="flex justify-end gap-2 no-print pt-2 border-t border-stone-100">
         <button type="button" onclick="window.print()" class="px-4 py-2.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-extrabold">🖨️ Print / Save Ledger PDF</button>
         <button type="button" onclick="closeModal('modal-ledger-pdf')" class="px-4 py-2.5 rounded-xl border border-stone-300 text-xs font-bold">Close</button>
@@ -1805,7 +1846,7 @@
       </div>
 
       <input id="cbm-edit-id" type="hidden" value="" />
-      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 bg-stone-50 p-3.5 rounded-2xl border border-stone-200">
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 bg-stone-50 p-3.5 rounded-2xl border border-stone-200">
         <div>
           <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">Account Name *</label>
           <input id="cbm-acc-name" type="text" placeholder="e.g. SBI SB Account 77865" class="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white text-xs font-bold" />
@@ -1817,6 +1858,12 @@
             <option value="Bank">🏦 Bank Account</option>
             <option value="UPI/Wallet">📱 Digital Wallet (UPI/Paytm)</option>
             <option value="Card">💳 Card</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">Parent Ledger (ledgerId)</label>
+          <select id="cbm-parent-ledger" class="w-full px-2.5 py-2 rounded-xl border border-teal-300 bg-teal-50/50 text-xs font-extrabold text-teal-950">
+            <option value="LDG-5" selected>LDG-5 • Cash &amp; Bank Balance (Default)</option>
           </select>
         </div>
         <div>
