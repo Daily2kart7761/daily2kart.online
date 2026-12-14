@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/buyer.js — LUXURY BUYER PORTAL + CASHFREE PG SDK CHECKOUT & REDIRECT (V6.20.60 - LIVE)
+ * js/buyer.js — LUXURY BUYER PORTAL + CASHFREE PG SDK CHECKOUT & REDIRECT (V6.20.61 - LIVE)
  * ============================================================================
  */
 
@@ -706,7 +706,14 @@
   window.setCategoryFilter = function (catId) { selectedCategory = catId; renderCategoryTabs(); renderBuyerMenu(); };
 
   const itemSlideIndexMap = {};
+  const itemVariantIndexMap = {};
   let touchStartX = 0;
+
+  window.selectProductCardVariant = function (itemId, varIdx, e) {
+    if (e) e.stopPropagation();
+    itemVariantIndexMap[String(itemId)] = Number(varIdx) || 0;
+    renderBuyerMenu();
+  };
 
   function getTagBadgeStyle(tag) {
     const t = String(tag || 'Veg').toLowerCase();
@@ -792,9 +799,25 @@
     }
 
     grid.innerHTML = items.map(item => {
-      const isSoldOut = item.stock === 'sold_out';
-      const isLow = item.stock === 'low_stock';
-      const inCart = cart.find(c => String(c.itemId) === String(item.id));
+      const variants = Array.isArray(item.variants) ? item.variants : [];
+      const hasVars = variants.length > 0;
+      let selVarIdx = hasVars ? Math.min(itemVariantIndexMap[String(item.id)] || 0, variants.length - 1) : -1;
+      if (hasVars && variants[selVarIdx]?.stock === 'sold_out') {
+        const firstAvail = variants.findIndex(v => v.stock !== 'sold_out');
+        if (firstAvail !== -1) {
+          selVarIdx = firstAvail;
+          itemVariantIndexMap[String(item.id)] = firstAvail;
+        }
+      }
+      const activeVar = hasVars ? variants[selVarIdx] : null;
+      const effectivePrice = activeVar ? (Number(activeVar.price) || Number(item.price)) : Number(item.price);
+      const effectiveStock = item.stock === 'sold_out'
+        ? 'sold_out'
+        : (activeVar ? (activeVar.stock || 'in_stock') : (item.stock || 'in_stock'));
+      const isSoldOut = effectiveStock === 'sold_out';
+      const isLow = effectiveStock === 'low_stock';
+      const activeCartKey = activeVar ? `${item.id}::v${selVarIdx}` : String(item.id);
+      const inCart = cart.find(c => String(c.itemId) === activeCartKey);
       const isFav = favSet.has(String(item.id));
       const photos = API.parseItemPhotos(item.icon);
       const activeSlide = Math.min(itemSlideIndexMap[item.id] || 0, Math.max(0, photos.length - 1));
@@ -808,7 +831,7 @@
       const tagStyle = getTagBadgeStyle(item.tag);
 
       return `
-        <div class="bg-white rounded-2xl border ${isSoldOut ? 'border-stone-200 opacity-75' : 'border-stone-200/90 hover:border-amber-400'} p-2.5 sm:p-3.5 shadow-sm flex flex-col justify-between gap-2.5">
+        <div class="bg-white rounded-2xl border ${isSoldOut ? 'border-stone-200 opacity-80' : 'border-stone-200/90 hover:border-amber-400'} p-2.5 sm:p-3.5 shadow-sm flex flex-col justify-between gap-2.5">
           <div class="space-y-2">
             <!-- Top 4:3 Media Box with 3-Photo Carousel, Swipe, Floating Tag & Heart -->
             <div onclick="openProductGalleryModal('${item.id}')"
@@ -843,23 +866,37 @@
               ${isSoldOut ? `<div class="absolute inset-0 bg-stone-950/55 flex items-center justify-center"><span class="px-2.5 py-1 rounded-lg bg-rose-600 text-white text-[10px] font-extrabold uppercase tracking-wider">Sold Out</span></div>` : ''}
             </div>
 
-            <!-- Title & Non-Duplicate Description -->
-            <div class="space-y-0.5 min-w-0">
+            <!-- Title, Variant Selector Pills & Crisp 2-Line Description -->
+            <div class="space-y-1 min-w-0">
               <h3 class="font-bold text-xs sm:text-sm text-stone-900 leading-snug line-clamp-2">${API.escapeHTML(cleanName)}</h3>
+              ${hasVars ? `
+                <div class="flex flex-wrap gap-1 pt-0.5">
+                  ${variants.map((v, vIdx) => {
+                    const vOut = item.stock === 'sold_out' || v.stock === 'sold_out';
+                    const isSelected = vIdx === selVarIdx;
+                    return `
+                      <button type="button" onclick="selectProductCardVariant('${API.escapeHTML(String(item.id))}', ${vIdx}, event)"
+                        class="px-2 py-0.5 rounded-lg border text-[10px] font-extrabold transition ${isSelected ? 'bg-stone-900 text-amber-300 border-stone-900 shadow-sm' : (vOut ? 'bg-stone-100 text-stone-400 border-stone-200 line-through' : 'bg-amber-50/90 hover:bg-amber-100 text-stone-800 border-amber-200')}">
+                        ${API.escapeHTML(v.name)}
+                      </button>
+                    `;
+                  }).join('')}
+                </div>
+              ` : ''}
               ${isLow && !isSoldOut ? `<div class="text-[10px] font-bold text-amber-700">⚠️ Only a few left</div>` : ''}
-              ${showDesc ? `<p class="text-[11px] text-stone-500 line-clamp-2 leading-tight">${API.escapeHTML(cleanDesc)}</p>` : ''}
+              ${showDesc ? `<p class="buyer-card-desc text-[11px] sm:text-xs text-stone-600 line-clamp-2 leading-snug">${API.escapeHTML(cleanDesc)}</p>` : ''}
             </div>
           </div>
 
           <!-- Bottom Price + Thumb-Friendly + Add / Stepper -->
           <div class="flex items-center justify-between gap-1.5 pt-2 border-t border-stone-100">
-            <span class="font-mono font-extrabold text-sm sm:text-base text-stone-900">₹${item.price}</span>
+            <span class="font-mono font-extrabold text-sm sm:text-base text-stone-900">₹${effectivePrice}</span>
             ${isSoldOut ? `<span class="px-2.5 py-1 rounded-lg bg-stone-100 text-stone-400 text-[10px] font-bold">Sold Out</span>` :
               inCart ? `
                 <div class="inline-flex items-center gap-1.5 bg-amber-50 border border-amber-400 rounded-xl px-1.5 py-1">
-                  <button type="button" onclick="updateCartQty('${item.id}', -1)" class="w-6 h-6 rounded-lg bg-white border border-amber-200 font-extrabold text-xs shadow-sm active:scale-90">−</button>
+                  <button type="button" onclick="updateCartQty('${API.escapeHTML(activeCartKey)}', -1)" class="w-6 h-6 rounded-lg bg-white border border-amber-200 font-extrabold text-xs shadow-sm active:scale-90">−</button>
                   <span class="font-mono font-extrabold text-xs min-w-[14px] text-center">${inCart.qty}</span>
-                  <button type="button" onclick="updateCartQty('${item.id}', 1)" class="w-6 h-6 rounded-lg bg-amber-600 text-white font-extrabold text-xs shadow-sm active:scale-90">+</button>
+                  <button type="button" onclick="updateCartQty('${API.escapeHTML(activeCartKey)}', 1)" class="w-6 h-6 rounded-lg bg-amber-600 text-white font-extrabold text-xs shadow-sm active:scale-90">+</button>
                 </div>
               ` : `
                 <button type="button" onclick="addToCart('${item.id}')" class="px-3 sm:px-3.5 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 active:scale-95 text-white text-xs font-extrabold shadow-sm transition">+ Add</button>
@@ -873,14 +910,26 @@
   window.addToCart = function (itemId, silent = false) {
     const item = API.getState().items.find(i => String(i.id) === String(itemId));
     if (!item || item.stock === 'sold_out') return;
-    const ex = cart.find(c => String(c.itemId) === String(itemId));
+    const variants = Array.isArray(item.variants) ? item.variants : [];
+    const hasVars = variants.length > 0;
+    const vIdx = hasVars ? Math.min(itemVariantIndexMap[String(item.id)] || 0, variants.length - 1) : -1;
+    const chosenVar = hasVars ? variants[vIdx] : null;
+    if (chosenVar && chosenVar.stock === 'sold_out') {
+      showToast(`${chosenVar.name} is currently sold out`, 'error');
+      return;
+    }
+    const lineKey = chosenVar ? `${item.id}::v${vIdx}` : String(item.id);
+    const lineName = chosenVar ? `${item.name} (${chosenVar.name})` : item.name;
+    const linePrice = chosenVar ? (Number(chosenVar.price) || Number(item.price)) : Number(item.price);
+
+    const ex = cart.find(c => String(c.itemId) === lineKey);
     if (ex) ex.qty += 1;
-    else cart.push({ itemId: item.id, name: item.name, price: Number(item.price), qty: 1 });
+    else cart.push({ itemId: lineKey, baseItemId: String(item.id), name: lineName, price: linePrice, qty: 1 });
     if (!silent) { renderBuyerMenu(); renderCart(); }
   };
 
-  window.updateCartQty = function (itemId, delta) {
-    const idx = cart.findIndex(c => String(c.itemId) === String(itemId));
+  window.updateCartQty = function (lineKey, delta) {
+    const idx = cart.findIndex(c => String(c.itemId) === String(lineKey));
     if (idx === -1) return;
     cart[idx].qty += delta;
     if (cart[idx].qty <= 0) cart.splice(idx, 1);
@@ -1085,10 +1134,19 @@
 
     const liveItems = API.getState().items;
     cart = cart.filter(c => {
-      const live = liveItems.find(i => String(i.id) === String(c.itemId));
+      const baseId = String(c.baseItemId || String(c.itemId).split('::v')[0]);
+      const live = liveItems.find(i => String(i.id) === baseId);
       if (!live || live.stock === 'sold_out') return false;
-      c.price = Number(live.price);
-      c.name = live.name;
+      const vMatch = String(c.itemId).match(/::v(\d+)$/);
+      if (vMatch && Array.isArray(live.variants) && live.variants[Number(vMatch[1])]) {
+        const lv = live.variants[Number(vMatch[1])];
+        if (lv.stock === 'sold_out') return false;
+        c.price = Number(lv.price) || Number(live.price);
+        c.name = `${live.name} (${lv.name})`;
+      } else {
+        c.price = Number(live.price);
+        c.name = live.name;
+      }
       return true;
     });
 
@@ -1972,8 +2030,11 @@
     if (!order) return;
     let added = 0;
     (order.items || []).forEach(oldItem => {
+      const targetBaseId = oldItem.baseItemId || String(oldItem.itemId || '').split('::v')[0];
+      const vMatch = String(oldItem.itemId || '').match(/::v(\d+)$/);
+      if (vMatch) itemVariantIndexMap[String(targetBaseId)] = Number(vMatch[1]);
       for (let q = 0; q < Number(oldItem.qty || 1); q++) {
-        addToCart(oldItem.itemId, true);
+        addToCart(targetBaseId, true);
         added++;
       }
     });

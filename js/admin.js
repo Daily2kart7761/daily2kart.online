@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.60 - LIVE)
+ * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.61 - LIVE)
  * ============================================================================
  */
 
@@ -173,7 +173,7 @@
   };
 
   window.backupDatabaseJson = function () {
-    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.60', state: API.getState() };
+    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.61', state: API.getState() };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -2632,14 +2632,42 @@
     });
 
     document.getElementById('pos-items-grid').innerHTML = items.map(item => {
-      const soldOut = item.stock === 'sold_out';
-      const inCart = posCart.find(c => String(c.itemId) === String(item.id));
+      const variants = Array.isArray(item.variants) ? item.variants : [];
+      const hasVars = variants.length > 0;
+      const soldOut = item.stock === 'sold_out' || (hasVars && variants.every(v => v.stock === 'sold_out'));
+      const totalInCart = posCart.filter(c => String(c.baseItemId || c.itemId) === String(item.id)).reduce((s, c) => s + Number(c.qty || 0), 0);
+
+      if (hasVars) {
+        return `
+          <div class="bg-white rounded-2xl border ${totalInCart > 0 ? 'border-amber-500 ring-2 ring-amber-200' : 'border-stone-200'} p-3 shadow-sm flex flex-col justify-between gap-2 ${soldOut ? 'opacity-55' : ''}">
+            <div class="flex items-start justify-between gap-2">
+              <div class="w-9 h-9 rounded-xl bg-amber-50 border border-amber-100 flex items-center justify-center text-base overflow-hidden shrink-0">${renderMediaThumb(item.icon)}</div>
+              ${totalInCart > 0 ? `<span class="px-2 py-0.5 rounded-full bg-amber-600 text-white font-mono text-[10px] font-extrabold">×${totalInCart}</span>` : `<span class="px-1.5 py-0.5 rounded bg-sky-50 text-sky-900 text-[9px] font-extrabold">${variants.length} Options</span>`}
+            </div>
+            <div class="font-bold text-xs text-stone-900 line-clamp-1">${API.escapeHTML(item.name)}</div>
+            <div class="flex flex-wrap gap-1 pt-0.5">
+              ${variants.map((v, vIdx) => {
+                const vOut = item.stock === 'sold_out' || v.stock === 'sold_out';
+                const vKey = `${item.id}::v${vIdx}`;
+                const vInCart = posCart.find(c => String(c.itemId) === vKey);
+                return `
+                  <button type="button" ${vOut ? 'disabled' : ''} onclick="addToPosCart('${API.escapeHTML(String(item.id))}', ${vIdx})"
+                    class="px-2 py-1 rounded-lg border text-[10px] font-bold transition ${vOut ? 'bg-stone-100 text-stone-400 border-stone-200 cursor-not-allowed line-through' : (vInCart ? 'bg-amber-600 text-white border-amber-700' : 'bg-amber-50 hover:bg-amber-100 text-amber-950 border-amber-300')}">
+                    ${API.escapeHTML(v.name)} ₹${Number(v.price || item.price)}${vInCart ? ` (×${vInCart.qty})` : ''}
+                  </button>
+                `;
+              }).join('')}
+            </div>
+          </div>
+        `;
+      }
+
       return `
         <button type="button" onclick="addToPosCart('${item.id}')" ${soldOut ? 'disabled' : ''}
-          class="text-left bg-white rounded-2xl border ${inCart ? 'border-amber-500 ring-2 ring-amber-200' : 'border-stone-200 hover:border-amber-400'} p-3 shadow-sm transition flex flex-col justify-between gap-2 ${soldOut ? 'opacity-50 cursor-not-allowed' : 'active:scale-95'}">
+          class="text-left bg-white rounded-2xl border ${totalInCart > 0 ? 'border-amber-500 ring-2 ring-amber-200' : 'border-stone-200 hover:border-amber-400'} p-3 shadow-sm transition flex flex-col justify-between gap-2 ${soldOut ? 'opacity-50 cursor-not-allowed' : 'active:scale-95'}">
           <div class="flex items-start justify-between gap-2">
             <div class="w-10 h-10 rounded-xl bg-amber-50 border border-amber-100 flex items-center justify-center text-lg overflow-hidden shrink-0">${renderMediaThumb(item.icon)}</div>
-            ${inCart ? `<span class="px-2 py-0.5 rounded-full bg-amber-600 text-white font-mono text-[10px] font-extrabold">×${inCart.qty}</span>` : ''}
+            ${totalInCart > 0 ? `<span class="px-2 py-0.5 rounded-full bg-amber-600 text-white font-mono text-[10px] font-extrabold">×${totalInCart}</span>` : ''}
           </div>
           <div>
             <div class="font-bold text-xs text-stone-900 line-clamp-2">${API.escapeHTML(item.name)}</div>
@@ -2651,17 +2679,25 @@
   }
 
   window.setPosCategory = function (catId) { posSelectedCat = catId; renderInhouseCatalog(); };
-  window.addToPosCart = function (itemId) {
+  window.addToPosCart = function (itemId, variantIdx = null) {
     const item = API.getState().items.find(i => String(i.id) === String(itemId));
     if (!item || item.stock === 'sold_out') return;
-    const existing = posCart.find(c => String(c.itemId) === String(itemId));
+    const variants = Array.isArray(item.variants) ? item.variants : [];
+    const chosenVar = (variantIdx !== null && variantIdx !== undefined && variants[variantIdx]) ? variants[variantIdx] : null;
+    if (chosenVar && chosenVar.stock === 'sold_out') return;
+
+    const lineKey = chosenVar ? `${item.id}::v${variantIdx}` : String(item.id);
+    const lineName = chosenVar ? `${item.name} (${chosenVar.name})` : item.name;
+    const linePrice = chosenVar ? (Number(chosenVar.price) || Number(item.price)) : Number(item.price);
+
+    const existing = posCart.find(c => String(c.itemId) === lineKey);
     if (existing) existing.qty += 1;
-    else posCart.push({ itemId: item.id, name: item.name, price: Number(item.price), qty: 1 });
+    else posCart.push({ itemId: lineKey, baseItemId: String(item.id), name: lineName, price: linePrice, qty: 1 });
     renderInhouseCatalog();
     renderInhouseCart();
   };
-  window.updatePosCartQty = function (itemId, delta) {
-    const idx = posCart.findIndex(c => String(c.itemId) === String(itemId));
+  window.updatePosCartQty = function (lineKey, delta) {
+    const idx = posCart.findIndex(c => String(c.itemId) === String(lineKey));
     if (idx === -1) return;
     posCart[idx].qty += delta;
     if (posCart[idx].qty <= 0) posCart.splice(idx, 1);
@@ -3041,6 +3077,11 @@
             </div>
             <div class="text-[11px] text-stone-500">${catMap[String(item.categoryId)] ? API.escapeHTML(catMap[String(item.categoryId)].name) : 'Uncategorized'} • <strong>${API.escapeHTML(item.tag)}</strong></div>
             <p class="text-xs text-stone-500 line-clamp-1 mt-0.5">${API.escapeHTML(item.desc || '')}</p>
+            ${Array.isArray(item.variants) && item.variants.length ? `
+              <div class="flex flex-wrap gap-1 mt-1">
+                ${item.variants.map(v => `<span class="px-1.5 py-0.5 rounded bg-sky-50 border border-sky-200 text-[10px] font-bold text-sky-950">${API.escapeHTML(v.name)} ₹${Number(v.price || 0)}${v.stock === 'sold_out' ? ' (Out)' : ''}</span>`).join('')}
+              </div>
+            ` : ''}
             ${item.updatedBy ? `<div class="text-[10px] text-stone-400 mt-1">Updated by ${API.escapeHTML(item.updatedBy)}</div>` : ''}
           </div>
         </div>
@@ -3068,6 +3109,47 @@
     renderCatalogItems();
   };
 
+  let draftItemVariants = [];
+
+  window.renderItemVariantDraftRows = function () {
+    const listEl = document.getElementById('item-variants-editor-list');
+    if (!listEl) return;
+    if (!draftItemVariants.length) {
+      listEl.innerHTML = `<div class="text-[11px] text-stone-400 italic">No variants added (uses main item price ₹${Number(document.getElementById('item-edit-price')?.value || 0)}).</div>`;
+      return;
+    }
+    listEl.innerHTML = draftItemVariants.map((v, idx) => `
+      <div class="grid grid-cols-12 gap-1.5 items-center bg-white p-1.5 rounded-xl border border-sky-200">
+        <input type="text" value="${API.escapeHTML(v.name || '')}" oninput="updateItemVariantDraft(${idx}, 'name', this.value)"
+          placeholder="e.g. Veg Momo" class="col-span-5 px-2 py-1.5 rounded-lg border border-stone-300 text-xs font-bold" />
+        <input type="number" min="1" value="${Number(v.price || 0) || ''}" oninput="updateItemVariantDraft(${idx}, 'price', this.value)"
+          placeholder="Price ₹" class="col-span-3 px-2 py-1.5 rounded-lg border border-stone-300 font-mono text-xs font-bold" />
+        <select onchange="updateItemVariantDraft(${idx}, 'stock', this.value)" class="col-span-3 px-1.5 py-1.5 rounded-lg border border-stone-300 text-[11px] font-bold bg-stone-50">
+          <option value="in_stock" ${v.stock === 'in_stock' ? 'selected' : ''}>In Stock</option>
+          <option value="low_stock" ${v.stock === 'low_stock' ? 'selected' : ''}>Low</option>
+          <option value="sold_out" ${v.stock === 'sold_out' ? 'selected' : ''}>Sold Out</option>
+        </select>
+        <button type="button" onclick="removeItemVariantDraftRow(${idx})" class="col-span-1 h-7 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-xs">✕</button>
+      </div>
+    `).join('');
+  };
+
+  window.addItemVariantDraftRow = function () {
+    const basePrice = Number(document.getElementById('item-edit-price')?.value || 0);
+    draftItemVariants.push({ name: '', price: basePrice || '', stock: 'in_stock' });
+    renderItemVariantDraftRows();
+  };
+
+  window.updateItemVariantDraft = function (idx, field, val) {
+    if (!draftItemVariants[idx]) return;
+    draftItemVariants[idx][field] = field === 'price' ? (Number(val) || 0) : val;
+  };
+
+  window.removeItemVariantDraftRow = function (idx) {
+    draftItemVariants.splice(idx, 1);
+    renderItemVariantDraftRows();
+  };
+
   window.openItemEditorModal = function (itemId = null) {
     const st = API.getState();
     const catSelect = document.getElementById('item-edit-cat');
@@ -3088,6 +3170,7 @@
       document.getElementById('item-edit-icon-2').value = photos[1] || '';
       document.getElementById('item-edit-icon-3').value = photos[2] || '';
       document.getElementById('item-edit-desc').value = item.desc || '';
+      draftItemVariants = Array.isArray(item.variants) ? item.variants.map(v => ({ ...v })) : [];
     } else {
       document.getElementById('item-modal-heading').textContent = 'Add Menu Item';
       document.getElementById('item-edit-id').value = '';
@@ -3099,7 +3182,9 @@
       document.getElementById('item-edit-icon-2').value = '';
       document.getElementById('item-edit-icon-3').value = '';
       document.getElementById('item-edit-desc').value = '';
+      draftItemVariants = [];
     }
+    renderItemVariantDraftRows();
     updateItemPhotoPreview();
     openModal('modal-item-editor');
   };
@@ -3133,9 +3218,17 @@
       return;
     }
 
+    const cleanVariants = draftItemVariants
+      .filter(v => v && String(v.name || '').trim() !== '')
+      .map(v => ({
+        name: String(v.name || '').trim(),
+        price: Number(v.price) > 0 ? Number(v.price) : price,
+        stock: v.stock || 'in_stock'
+      }));
+
     const admin = getActiveAdmin();
     await API.pushMutation('saveItem', {
-      item: { id, name, categoryId, price, tag, stock, icon, desc },
+      item: { id, name, categoryId, price, tag, stock, icon, desc, variants: cleanVariants },
       adminName: admin ? admin.name : 'Admin'
     });
     closeModal('modal-item-editor');

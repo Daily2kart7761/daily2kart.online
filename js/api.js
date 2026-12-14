@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.60 - LIVE)
+ * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.61 - LIVE)
  * ============================================================================
  */
 
@@ -427,9 +427,20 @@
       }))));
     }
     if (Array.isArray(partial.items)) {
-      localStorage.setItem(K.ITEMS, JSON.stringify(partial.items.map(i => ({
-        ...i, id: String(i.id).trim(), categoryId: String(i.categoryId).trim(), price: Number(i.price) || 0
-      }))));
+      localStorage.setItem(K.ITEMS, JSON.stringify(partial.items.map(i => {
+        let vars = [];
+        if (Array.isArray(i.variants)) vars = i.variants;
+        else if (typeof i.variants_json === 'string' && i.variants_json.trim()) {
+          try { vars = JSON.parse(i.variants_json); } catch (_) { vars = []; }
+        }
+        return {
+          ...i,
+          id: String(i.id).trim(),
+          categoryId: String(i.categoryId).trim(),
+          price: Number(i.price) || 0,
+          variants: Array.isArray(vars) ? vars : []
+        };
+      })));
     }
     if (Array.isArray(partial.orders)) {
       localStorage.setItem(K.ORDERS, JSON.stringify(expireStaleAwaitingOrdersLocal(partial.orders)));
@@ -884,11 +895,19 @@
     }
 
     if (action === 'saveItem') {
+      const cleanVars = Array.isArray(payload.item.variants)
+        ? payload.item.variants.filter(v => v && String(v.name || '').trim() !== '').map(v => ({
+            name: String(v.name || '').trim(),
+            price: Number(v.price) || 0,
+            stock: v.stock || 'in_stock'
+          }))
+        : [];
       const item = {
         ...payload.item,
         id: String(payload.item.id || ('itm-' + Date.now())).trim(),
         categoryId: String(payload.item.categoryId).trim(),
         price: Number(payload.item.price) || 0,
+        variants: cleanVars,
         updatedAt: now,
         updatedBy: payload.adminName || 'Admin'
       };
