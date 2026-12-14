@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.67 - LIVE)
+ * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.68 - LIVE)
  * ============================================================================
  */
 
@@ -173,7 +173,7 @@
   };
 
   window.backupDatabaseJson = function () {
-    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.67', state: API.getState() };
+    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.68', state: API.getState() };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -1409,7 +1409,7 @@
           subAccountId: 'CBA-CASH-DEFAULT',
           ledgerName: 'Cash & Bank Balance',
           accountType: 'Asset',
-          entrySide: 'Cr',
+          entrySide: 'Dr',
           amount: Number(receiveAmt.toFixed(2)),
           paymentMode: 'Cash in Hand',
           narration: expectedNarration,
@@ -1604,12 +1604,15 @@
       matchingAll.forEach(e => {
         if (String(e.date || '') < fromD) {
           const amt = Number(e.amount || 0);
+          const vCode = String(e.voucherNo || '').trim().toUpperCase();
+          const isL5 = String(e.ledgerId || '').trim() === 'LDG-5' || String(ldgVal || '').startsWith('cba:');
+          const isCodRec = vCode.startsWith('COD-') && String(e.narration || '').toLowerCase().includes('received');
+          const effSide = (isL5 && isCodRec) ? 'Dr' : String(e.entrySide || '').trim();
           if (isAssetDrPlusCrMinus || isExpenseDrPlus) {
-            if (e.entrySide === 'Dr') priorNet += amt;
+            if (effSide === 'Dr') priorNet += amt;
             else priorNet -= amt;
           } else {
-            // Liability / Income (LDG-7 Vendor payable, LDG-4): CR increases (+), DR reduces (-)
-            if (e.entrySide === 'Dr') priorNet -= amt;
+            if (effSide === 'Dr') priorNet -= amt;
             else priorNet += amt;
           }
         }
@@ -1629,8 +1632,14 @@
 
     const enrichedRows = periodRows.map(r => {
       const amt = Number(r.amount || 0);
-      const isDr = r.entrySide === 'Dr';
-      if (isDr) {
+      const vchCode = String(r.voucherNo || '').trim().toUpperCase();
+      const isLdg5CashFlow = String(r.ledgerId || '').trim() === 'LDG-5' || String(ldgVal || '').startsWith('cba:');
+      const isCodReceiptRow = vchCode.startsWith('COD-') && String(r.narration || '').toLowerCase().includes('received');
+      const dispIsDr = isLdg5CashFlow
+        ? (isCodReceiptRow ? true : (String(r.entrySide || '').trim() === 'Dr'))
+        : (String(r.entrySide || '').trim() === 'Dr');
+
+      if (dispIsDr) {
         drSum += amt;
         runBal = (isAssetDrPlusCrMinus || isExpenseDrPlus)
           ? Number((runBal + amt).toFixed(2))
@@ -1642,8 +1651,8 @@
           : Number((runBal + amt).toFixed(2));
       }
       return Object.assign({}, r, {
-        drAmount: isDr ? amt : 0,
-        crAmount: !isDr ? amt : 0,
+        drAmount: dispIsDr ? amt : 0,
+        crAmount: !dispIsDr ? amt : 0,
         netBalance: runBal
       });
     });
@@ -2101,10 +2110,13 @@
     let runBal = openingBal;
     const enriched = rows.map(r => {
       const amt = Number(r.amount || 0);
-      const isDr = r.entrySide === 'Dr';
+      const vC = String(r.voucherNo || '').trim().toUpperCase();
+      const isL5Row = String(r.ledgerId || '').trim() === 'LDG-5';
+      const isCodRow = vC.startsWith('COD-') && String(r.narration || '').toLowerCase().includes('received');
+      const isDr = (isL5Row && isCodRow) ? true : (r.entrySide === 'Dr');
       if (isDrPlusPdf) runBal = Number((runBal + (isDr ? amt : -amt)).toFixed(2));
       else runBal = Number((runBal + (isDr ? -amt : amt)).toFixed(2));
-      return Object.assign({}, r, { runBal });
+      return Object.assign({}, r, { dispIsDr: isDr, runBal });
     });
 
     const drTotal = rows.filter(r => r.entrySide === 'Dr').reduce((s, r) => s + Number(r.amount || 0), 0);
@@ -2148,8 +2160,8 @@
                 <td class="border border-stone-300 py-1.5 px-2.5 font-bold">${API.escapeHTML(r.ledgerName || '')}</td>
                 <td class="border border-stone-300 py-1.5 px-2.5">${API.escapeHTML(r.accountType || '')}</td>
                 <td class="border border-stone-300 py-1.5 px-2.5">${API.escapeHTML(r.narration || r.paymentMode || '')}</td>
-                <td class="border border-stone-300 py-1.5 px-2.5 text-right font-mono text-rose-700">${r.entrySide === 'Dr' ? Number(r.amount || 0).toFixed(2) : '0.00'}</td>
-                <td class="border border-stone-300 py-1.5 px-2.5 text-right font-mono text-emerald-700">${r.entrySide === 'Cr' ? Number(r.amount || 0).toFixed(2) : '0.00'}</td>
+                <td class="border border-stone-300 py-1.5 px-2.5 text-right font-mono text-rose-700">${r.dispIsDr ? Number(r.amount || 0).toFixed(2) : '0.00'}</td>
+                <td class="border border-stone-300 py-1.5 px-2.5 text-right font-mono text-emerald-700">${!r.dispIsDr ? Number(r.amount || 0).toFixed(2) : '0.00'}</td>
                 <td class="border border-stone-300 py-1.5 px-2.5 text-right font-mono font-bold">₹${Number(r.runBal || 0).toFixed(2)}</td>
               </tr>
             `).join('') : `<tr><td colspan="7" class="py-6 text-center text-stone-400">No entries for selected period/ledger.</td></tr>`}
@@ -5069,7 +5081,7 @@
       .filter(o => o.date === dateStr && o.paymentMethod === 'Cash' && o.mode !== 'Delivery' && o.status !== 'Cancelled' && o.status !== 'Returned')
       .reduce((s, o) => s + Number(o.totalAmount || 0), 0);
     const verifiedRiderCod = (st.accountingEntries || [])
-      .filter(e => e.date === dateStr && String(e.ledgerId || '') === 'LDG-5' && e.entrySide === 'Cr' && String(e.voucherNo || '').startsWith('COD-'))
+      .filter(e => e.date === dateStr && String(e.ledgerId || '') === 'LDG-5' && String(e.voucherNo || '').toUpperCase().startsWith('COD-'))
       .reduce((s, e) => s + Number(e.amount || 0), 0);
     const cashExpenses = (st.accountingEntries || [])
       .filter(e => e.date === dateStr && e.accountType === 'Expense' && e.entrySide === 'Dr' && e.paymentMode === 'Cash')
