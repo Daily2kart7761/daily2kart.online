@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * modules/delivery/delivery.js — DEDICATED DELIVERY BOY PORTAL (/delivery) (V6.20.64)
+ * modules/delivery/delivery.js — DEDICATED DELIVERY BOY PORTAL (/delivery) (V6.20.65)
  * ============================================================================
  */
 (function () {
@@ -221,9 +221,10 @@
   function isOrderDeliveredState(o) {
     if (!o) return false;
     const stg = String(o.deliveryStage || '').trim();
+    const sts = String(o.status || '').trim();
     return (
-      o.status === 'Delivered' ||
-      o.status === 'Completed' ||
+      sts === 'Delivered' ||
+      sts === 'Completed' ||
       ['Delivered', 'Handover Pending', 'Cash Verified'].includes(stg)
     );
   }
@@ -885,12 +886,12 @@ Delivery Stage = Delivered & ETA = Done auto-update hoga.`,
                 </button>
               `;
             }).join('')}
-            ${!isDelivered ? `
+            ${isDelivered ? '' : `
               <button type="button" onclick="markBuyerNotReceivedFromPortal('${API.escapeHTML(String(o.id))}')"
                 class="w-full py-1.5 px-2 rounded-lg border text-[10px] font-extrabold transition ${String(o.deliveryStage || '') === 'Buyer Not Received' ? 'bg-rose-600 text-white border-rose-700' : 'bg-rose-50 hover:bg-rose-100 text-rose-800 border-rose-200'}">
                 ⚠️ Buyer Not Received
               </button>
-            ` : ''}
+            `}
           </div>
         </div>
       `;
