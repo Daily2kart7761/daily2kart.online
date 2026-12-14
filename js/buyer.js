@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/buyer.js — LUXURY BUYER PORTAL + CASHFREE PG SDK CHECKOUT & REDIRECT (V6.20.61 - LIVE)
+ * js/buyer.js — LUXURY BUYER PORTAL + CASHFREE PG SDK CHECKOUT & REDIRECT (V6.20.62 - LIVE)
  * ============================================================================
  */
 
@@ -711,9 +711,22 @@
 
   window.selectProductCardVariant = function (itemId, varIdx, e) {
     if (e) e.stopPropagation();
-    itemVariantIndexMap[String(itemId)] = Number(varIdx) || 0;
+    itemVariantIndexMap[String(itemId)] = Number(varIdx);
     renderBuyerMenu();
   };
+
+  function formatCleanVariantCartName(item, chosenVar) {
+    const baseName = String(item.name || '').trim();
+    const vName = String((chosenVar && chosenVar.name) || '').trim();
+    if (!vName) return baseName;
+    if (vName.toLowerCase().includes(baseName.toLowerCase())) return vName;
+    const baseFirstWord = (baseName.split(/\s+/)[0] || '').toLowerCase();
+    const vLow = vName.toLowerCase();
+    if (baseFirstWord && baseFirstWord.length >= 3 && vLow.includes(baseFirstWord)) return vName;
+    if (baseName.toLowerCase().includes('momo') && !vLow.includes('momo')) return `${vName} Momo`;
+    if (baseName.toLowerCase().includes('water') && !vLow.includes('water')) return `${vName} Water`;
+    return vName;
+  }
 
   function getTagBadgeStyle(tag) {
     const t = String(tag || 'Veg').toLowerCase();
@@ -801,15 +814,15 @@
     grid.innerHTML = items.map(item => {
       const variants = Array.isArray(item.variants) ? item.variants : [];
       const hasVars = variants.length > 0;
-      let selVarIdx = hasVars ? Math.min(itemVariantIndexMap[String(item.id)] || 0, variants.length - 1) : -1;
-      if (hasVars && variants[selVarIdx]?.stock === 'sold_out') {
-        const firstAvail = variants.findIndex(v => v.stock !== 'sold_out');
-        if (firstAvail !== -1) {
-          selVarIdx = firstAvail;
-          itemVariantIndexMap[String(item.id)] = firstAvail;
-        }
+      const rawSelIdx = itemVariantIndexMap[String(item.id)];
+      let selVarIdx = (hasVars && rawSelIdx !== undefined && rawSelIdx !== null)
+        ? Math.max(-1, Math.min(Number(rawSelIdx), variants.length - 1))
+        : -1;
+      if (hasVars && selVarIdx >= 0 && variants[selVarIdx]?.stock === 'sold_out') {
+        selVarIdx = -1;
+        itemVariantIndexMap[String(item.id)] = -1;
       }
-      const activeVar = hasVars ? variants[selVarIdx] : null;
+      const activeVar = (hasVars && selVarIdx >= 0) ? variants[selVarIdx] : null;
       const effectivePrice = activeVar ? (Number(activeVar.price) || Number(item.price)) : Number(item.price);
       const effectiveStock = item.stock === 'sold_out'
         ? 'sold_out'
@@ -871,13 +884,18 @@
               <h3 class="font-bold text-xs sm:text-sm text-stone-900 leading-snug line-clamp-2">${API.escapeHTML(cleanName)}</h3>
               ${hasVars ? `
                 <div class="flex flex-wrap gap-1 pt-0.5">
+                  <button type="button" onclick="selectProductCardVariant('${API.escapeHTML(String(item.id))}', -1, event)"
+                    class="px-2 py-0.5 rounded-lg border text-[10px] font-extrabold transition ${selVarIdx === -1 ? 'bg-stone-900 text-amber-300 border-stone-900 shadow-sm' : 'bg-amber-50/90 hover:bg-amber-100 text-stone-800 border-amber-200'}">
+                    ${API.escapeHTML(cleanName)} ₹${Number(item.price)}
+                  </button>
                   ${variants.map((v, vIdx) => {
                     const vOut = item.stock === 'sold_out' || v.stock === 'sold_out';
                     const isSelected = vIdx === selVarIdx;
+                    const vPrice = Number(v.price || item.price);
                     return `
                       <button type="button" onclick="selectProductCardVariant('${API.escapeHTML(String(item.id))}', ${vIdx}, event)"
                         class="px-2 py-0.5 rounded-lg border text-[10px] font-extrabold transition ${isSelected ? 'bg-stone-900 text-amber-300 border-stone-900 shadow-sm' : (vOut ? 'bg-stone-100 text-stone-400 border-stone-200 line-through' : 'bg-amber-50/90 hover:bg-amber-100 text-stone-800 border-amber-200')}">
-                        ${API.escapeHTML(v.name)}
+                        ${API.escapeHTML(v.name)} ₹${vPrice}
                       </button>
                     `;
                   }).join('')}
@@ -912,14 +930,17 @@
     if (!item || item.stock === 'sold_out') return;
     const variants = Array.isArray(item.variants) ? item.variants : [];
     const hasVars = variants.length > 0;
-    const vIdx = hasVars ? Math.min(itemVariantIndexMap[String(item.id)] || 0, variants.length - 1) : -1;
-    const chosenVar = hasVars ? variants[vIdx] : null;
+    const rawIdx = itemVariantIndexMap[String(item.id)];
+    const vIdx = (hasVars && rawIdx !== undefined && rawIdx !== null && Number(rawIdx) >= 0)
+      ? Math.min(Number(rawIdx), variants.length - 1)
+      : -1;
+    const chosenVar = (hasVars && vIdx >= 0) ? variants[vIdx] : null;
     if (chosenVar && chosenVar.stock === 'sold_out') {
       showToast(`${chosenVar.name} is currently sold out`, 'error');
       return;
     }
     const lineKey = chosenVar ? `${item.id}::v${vIdx}` : String(item.id);
-    const lineName = chosenVar ? `${item.name} (${chosenVar.name})` : item.name;
+    const lineName = chosenVar ? formatCleanVariantCartName(item, chosenVar) : item.name;
     const linePrice = chosenVar ? (Number(chosenVar.price) || Number(item.price)) : Number(item.price);
 
     const ex = cart.find(c => String(c.itemId) === lineKey);
@@ -1142,7 +1163,7 @@
         const lv = live.variants[Number(vMatch[1])];
         if (lv.stock === 'sold_out') return false;
         c.price = Number(lv.price) || Number(live.price);
-        c.name = `${live.name} (${lv.name})`;
+        c.name = formatCleanVariantCartName(live, lv);
       } else {
         c.price = Number(live.price);
         c.name = live.name;
