@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.65 - LIVE)
+ * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.66 - LIVE)
  * ============================================================================
  */
 
@@ -173,7 +173,7 @@
   };
 
   window.backupDatabaseJson = function () {
-    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.65', state: API.getState() };
+    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.66', state: API.getState() };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -1589,17 +1589,25 @@
       .filter(e => entryMatchesMultiLedgerFilter(e, ldgVal, st))
       .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
 
-    // 2. Brought-Forward (B/F) Opening Balance: carry forward all entries strictly before fromD
-    let priorNet = 0;
-    const isAssetPrior =
+    // Passbook style (+ CR - DR) applies to Cash/Bank sub-ledgers (cba:*), Cash in Hand mode, and LDG-5
+    const isPassbookCrMinusDr =
       (ldgVal && String(ldgVal).startsWith('cba:')) ||
       (ldgVal && String(ldgVal).startsWith('mode:') && String(ldgVal).slice(5).trim().toLowerCase() === 'cash in hand') ||
-      ['LDG-5', 'LDG-6', 'LDG-8'].includes(String(ldgVal || '').trim());
+      String(ldgVal || '').trim() === 'LDG-5';
+
+    // Standard Asset Dr-minus-Cr applies to non-cash/non-bank asset ledgers (LDG-6, LDG-8)
+    const isStandardAssetDrMinusCr = ['LDG-6', 'LDG-8'].includes(String(ldgVal || '').trim());
+
+    // 2. Brought-Forward (B/F) Opening Balance: carry forward all entries strictly before fromD
+    let priorNet = 0;
     if (fromD) {
       matchingAll.forEach(e => {
         if (String(e.date || '') < fromD) {
           const amt = Number(e.amount || 0);
-          if (isAssetPrior) {
+          if (isPassbookCrMinusDr) {
+            if (e.entrySide === 'Cr') priorNet += amt;
+            else priorNet -= amt;
+          } else if (isStandardAssetDrMinusCr) {
             if (e.entrySide === 'Dr') priorNet += amt;
             else priorNet -= amt;
           } else {
@@ -1617,11 +1625,6 @@
       return true;
     });
 
-    const isAssetOrCashLedger =
-      (ldgVal && String(ldgVal).startsWith('cba:')) ||
-      (ldgVal && String(ldgVal).startsWith('mode:') && String(ldgVal).slice(5).trim().toLowerCase() === 'cash in hand') ||
-      ['LDG-5', 'LDG-6', 'LDG-8'].includes(String(ldgVal || '').trim());
-
     let drSum = 0;
     let crSum = 0;
     let runBal = effectiveOpening;
@@ -1631,14 +1634,18 @@
       const isDr = r.entrySide === 'Dr';
       if (isDr) {
         drSum += amt;
-        runBal = isAssetOrCashLedger
-          ? Number((runBal + amt).toFixed(2))
-          : Number((runBal - amt).toFixed(2));
+        runBal = isPassbookCrMinusDr
+          ? Number((runBal - amt).toFixed(2))
+          : (isStandardAssetDrMinusCr
+              ? Number((runBal + amt).toFixed(2))
+              : Number((runBal - amt).toFixed(2)));
       } else {
         crSum += amt;
-        runBal = isAssetOrCashLedger
-          ? Number((runBal - amt).toFixed(2))
-          : Number((runBal + amt).toFixed(2));
+        runBal = isPassbookCrMinusDr
+          ? Number((runBal + amt).toFixed(2))
+          : (isStandardAssetDrMinusCr
+              ? Number((runBal - amt).toFixed(2))
+              : Number((runBal + amt).toFixed(2)));
       }
       return Object.assign({}, r, {
         drAmount: isDr ? amt : 0,
@@ -1647,9 +1654,11 @@
       });
     });
 
-    const closingBal = isAssetOrCashLedger
-      ? Number((effectiveOpening + drSum - crSum).toFixed(2))
-      : Number((effectiveOpening + crSum - drSum).toFixed(2));
+    const closingBal = isPassbookCrMinusDr
+      ? Number((effectiveOpening + crSum - drSum).toFixed(2))
+      : (isStandardAssetDrMinusCr
+          ? Number((effectiveOpening + drSum - crSum).toFixed(2))
+          : Number((effectiveOpening + crSum - drSum).toFixed(2)));
 
     return {
       ldgVal,
@@ -2065,22 +2074,54 @@
 
     const st = API.getState();
     const cafeName = st.settings?.header_cms?.cafeName || 'DAILY2KART';
-    const allEntries = Array.isArray(st.accountingEntries) ? st.accountingEntries : [];
-    const rows = allEntries.filter(r => {
+    const allEntries = Array.isArray(st.accountingEntries) ? [...st.accountingEntries] : [];
+    const ldgObj = (ldgVal && ldgVal !== 'all') ? (st.ledgers || []).find(l => String(l.id) === String(ldgVal)) : null;
+    const baseOpen = ldgObj ? Number(ldgObj.openingBalance || 0) : 0;
+    const isPassbookCr = String(ldgVal || '').trim() === 'LDG-5';
+    const isAssetDr = ['LDG-6', 'LDG-8'].includes(String(ldgVal || '').trim());
+
+    const matchingAll = allEntries
+      .filter(r => ldgVal === 'all' || String(r.ledgerId || '').trim() === String(ldgVal).trim())
+      .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+
+    let bfNet = 0;
+    if (fromD) {
+      matchingAll.forEach(r => {
+        if (String(r.date || '') < fromD) {
+          const amt = Number(r.amount || 0);
+          if (isPassbookCr) bfNet += (r.entrySide === 'Cr' ? amt : -amt);
+          else if (isAssetDr) bfNet += (r.entrySide === 'Dr' ? amt : -amt);
+          else bfNet += (r.entrySide === 'Cr' ? amt : -amt);
+        }
+      });
+    }
+    const openingBal = Number((baseOpen + bfNet).toFixed(2));
+
+    const rows = matchingAll.filter(r => {
       const d = String(r.date || '').trim();
       if (fromD && d && d < fromD) return false;
       if (toD && d && d > toD) return false;
-      if (ldgVal && ldgVal !== 'all' && String(r.ledgerId || '').trim() !== String(ldgVal).trim()) return false;
       return true;
+    });
+
+    let runBal = openingBal;
+    const enriched = rows.map(r => {
+      const amt = Number(r.amount || 0);
+      const isDr = r.entrySide === 'Dr';
+      if (isPassbookCr) runBal = Number((runBal + (isDr ? -amt : amt)).toFixed(2));
+      else if (isAssetDr) runBal = Number((runBal + (isDr ? amt : -amt)).toFixed(2));
+      else runBal = Number((runBal + (isDr ? -amt : amt)).toFixed(2));
+      return Object.assign({}, r, { runBal });
     });
 
     const drTotal = rows.filter(r => r.entrySide === 'Dr').reduce((s, r) => s + Number(r.amount || 0), 0);
     const crTotal = rows.filter(r => r.entrySide === 'Cr').reduce((s, r) => s + Number(r.amount || 0), 0);
+    const closingBal = enriched.length ? enriched[enriched.length - 1].runBal : openingBal;
 
-    const totalPages = Math.max(1, Math.ceil(rows.length / LEDGER_MODAL_PAGE_SIZE));
+    const totalPages = Math.max(1, Math.ceil(enriched.length / LEDGER_MODAL_PAGE_SIZE));
     if (ledgerModalPage > totalPages) ledgerModalPage = totalPages;
     const start = (ledgerModalPage - 1) * LEDGER_MODAL_PAGE_SIZE;
-    const pageRows = rows.slice(start, start + LEDGER_MODAL_PAGE_SIZE);
+    const pageRows = enriched.slice(start, start + LEDGER_MODAL_PAGE_SIZE);
 
     document.getElementById('ledger-report-printable').innerHTML = `
       <div class="border-b border-stone-300 pb-3 flex flex-wrap items-center justify-between gap-2">
@@ -2088,7 +2129,10 @@
           <h3 class="text-base font-extrabold uppercase">${API.escapeHTML(cafeName)} — LEDGER STATEMENT</h3>
           <div class="text-[11px] text-stone-600">Period: <strong>${API.escapeHTML(formatIsoToDmy(fromD))}</strong> to <strong>${API.escapeHTML(formatIsoToDmy(toD))}</strong> • Ledger: <strong>${API.escapeHTML(ldgLabel)}</strong></div>
         </div>
-        <div class="text-right font-mono text-[11px] text-stone-500">Generated: ${API.escapeHTML(formatIsoToDmy(API.getLocalISODate(0)))}</div>
+        <div class="text-right font-mono text-[11px] text-stone-600">
+          <div>Opening Bal (B/F): <strong class="text-sky-800">₹${openingBal.toFixed(2)}</strong></div>
+          <div>Generated: ${API.escapeHTML(formatIsoToDmy(API.getLocalISODate(0)))}</div>
+        </div>
       </div>
 
       <div class="max-h-80 overflow-y-auto overflow-x-auto border border-stone-300 rounded-lg">
@@ -2101,6 +2145,7 @@
               <th class="border border-stone-300 py-2 px-2.5">Particulars</th>
               <th class="border border-stone-300 py-2 px-2.5 text-right">Dr. (₹)</th>
               <th class="border border-stone-300 py-2 px-2.5 text-right">Cr. (₹)</th>
+              <th class="border border-stone-300 py-2 px-2.5 text-right">Balance (₹)</th>
             </tr>
           </thead>
           <tbody>
@@ -2112,14 +2157,16 @@
                 <td class="border border-stone-300 py-1.5 px-2.5">${API.escapeHTML(r.narration || r.paymentMode || '')}</td>
                 <td class="border border-stone-300 py-1.5 px-2.5 text-right font-mono text-rose-700">${r.entrySide === 'Dr' ? Number(r.amount || 0).toFixed(2) : '0.00'}</td>
                 <td class="border border-stone-300 py-1.5 px-2.5 text-right font-mono text-emerald-700">${r.entrySide === 'Cr' ? Number(r.amount || 0).toFixed(2) : '0.00'}</td>
+                <td class="border border-stone-300 py-1.5 px-2.5 text-right font-mono font-bold">₹${Number(r.runBal || 0).toFixed(2)}</td>
               </tr>
-            `).join('') : `<tr><td colspan="6" class="py-6 text-center text-stone-400">No entries for selected period/ledger.</td></tr>`}
+            `).join('') : `<tr><td colspan="7" class="py-6 text-center text-stone-400">No entries for selected period/ledger.</td></tr>`}
           </tbody>
           <tfoot class="bg-stone-100 font-extrabold font-mono">
             <tr>
-              <td colspan="4" class="border border-stone-300 py-2 px-2.5 text-right uppercase">Total Dr. / Cr. (${rows.length} entries)</td>
+              <td colspan="4" class="border border-stone-300 py-2 px-2.5 text-right uppercase">Total Dr. / Cr. (${rows.length} entries) • Closing: ₹${closingBal.toFixed(2)}</td>
               <td class="border border-stone-300 py-2 px-2.5 text-right text-rose-800">₹${drTotal.toFixed(2)}</td>
               <td class="border border-stone-300 py-2 px-2.5 text-right text-emerald-800">₹${crTotal.toFixed(2)}</td>
+              <td class="border border-stone-300 py-2 px-2.5 text-right text-stone-900">₹${closingBal.toFixed(2)}</td>
             </tr>
           </tfoot>
         </table>
