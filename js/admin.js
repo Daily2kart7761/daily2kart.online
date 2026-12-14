@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.66 - LIVE)
+ * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.67 - LIVE)
  * ============================================================================
  */
 
@@ -173,7 +173,7 @@
   };
 
   window.backupDatabaseJson = function () {
-    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.66', state: API.getState() };
+    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.67', state: API.getState() };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -1589,14 +1589,14 @@
       .filter(e => entryMatchesMultiLedgerFilter(e, ldgVal, st))
       .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
 
-    // Passbook style (+ CR - DR) applies to Cash/Bank sub-ledgers (cba:*), Cash in Hand mode, and LDG-5
-    const isPassbookCrMinusDr =
+    // Asset / Cash / Bank (cba:*, LDG-5 Cash & Bank, LDG-6, LDG-8): DR increases (+), CR decreases (-)
+    const isAssetDrPlusCrMinus =
       (ldgVal && String(ldgVal).startsWith('cba:')) ||
       (ldgVal && String(ldgVal).startsWith('mode:') && String(ldgVal).slice(5).trim().toLowerCase() === 'cash in hand') ||
-      String(ldgVal || '').trim() === 'LDG-5';
+      ['LDG-5', 'LDG-6', 'LDG-8'].includes(String(ldgVal || '').trim());
 
-    // Standard Asset Dr-minus-Cr applies to non-cash/non-bank asset ledgers (LDG-6, LDG-8)
-    const isStandardAssetDrMinusCr = ['LDG-6', 'LDG-8'].includes(String(ldgVal || '').trim());
+    const isExpenseDrPlus = String(ldgVal || '').trim() === 'LDG-1' ||
+      ((matchingAll[0] && String(matchingAll[0].accountType || '').trim()) === 'Expense' && !isAssetDrPlusCrMinus);
 
     // 2. Brought-Forward (B/F) Opening Balance: carry forward all entries strictly before fromD
     let priorNet = 0;
@@ -1604,13 +1604,11 @@
       matchingAll.forEach(e => {
         if (String(e.date || '') < fromD) {
           const amt = Number(e.amount || 0);
-          if (isPassbookCrMinusDr) {
-            if (e.entrySide === 'Cr') priorNet += amt;
-            else priorNet -= amt;
-          } else if (isStandardAssetDrMinusCr) {
+          if (isAssetDrPlusCrMinus || isExpenseDrPlus) {
             if (e.entrySide === 'Dr') priorNet += amt;
             else priorNet -= amt;
           } else {
+            // Liability / Income (LDG-7 Vendor payable, LDG-4): CR increases (+), DR reduces (-)
             if (e.entrySide === 'Dr') priorNet -= amt;
             else priorNet += amt;
           }
@@ -1634,18 +1632,14 @@
       const isDr = r.entrySide === 'Dr';
       if (isDr) {
         drSum += amt;
-        runBal = isPassbookCrMinusDr
-          ? Number((runBal - amt).toFixed(2))
-          : (isStandardAssetDrMinusCr
-              ? Number((runBal + amt).toFixed(2))
-              : Number((runBal - amt).toFixed(2)));
+        runBal = (isAssetDrPlusCrMinus || isExpenseDrPlus)
+          ? Number((runBal + amt).toFixed(2))
+          : Number((runBal - amt).toFixed(2));
       } else {
         crSum += amt;
-        runBal = isPassbookCrMinusDr
-          ? Number((runBal + amt).toFixed(2))
-          : (isStandardAssetDrMinusCr
-              ? Number((runBal - amt).toFixed(2))
-              : Number((runBal + amt).toFixed(2)));
+        runBal = (isAssetDrPlusCrMinus || isExpenseDrPlus)
+          ? Number((runBal - amt).toFixed(2))
+          : Number((runBal + amt).toFixed(2));
       }
       return Object.assign({}, r, {
         drAmount: isDr ? amt : 0,
@@ -1654,11 +1648,9 @@
       });
     });
 
-    const closingBal = isPassbookCrMinusDr
-      ? Number((effectiveOpening + crSum - drSum).toFixed(2))
-      : (isStandardAssetDrMinusCr
-          ? Number((effectiveOpening + drSum - crSum).toFixed(2))
-          : Number((effectiveOpening + crSum - drSum).toFixed(2)));
+    const closingBal = (isAssetDrPlusCrMinus || isExpenseDrPlus)
+      ? Number((effectiveOpening + drSum - crSum).toFixed(2))
+      : Number((effectiveOpening + crSum - drSum).toFixed(2));
 
     return {
       ldgVal,
@@ -1721,7 +1713,7 @@
           <div class="text-[11px] text-stone-500">Period: <strong>${API.escapeHTML(rep.fromD)}</strong> to <strong>${API.escapeHTML(rep.toD)}</strong> • Entries: <strong>${rep.rows.length}</strong></div>
         </div>
         <div class="font-mono text-xs font-extrabold text-stone-900">
-          Opening Cash Amount: <span class="text-sky-800">${rep.effectiveOpening.toFixed(2)}</span>${bfHint}
+          Opening Balance: <span class="text-sky-800">${rep.effectiveOpening.toFixed(2)}</span>${bfHint}
         </div>
       </div>
       ${supSummaryBar}
@@ -2084,13 +2076,15 @@
       .filter(r => ldgVal === 'all' || String(r.ledgerId || '').trim() === String(ldgVal).trim())
       .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
 
+    const isDrPlusPdf = isPassbookCr || isAssetDr || String(ldgVal || '').trim() === 'LDG-1' ||
+      ((ldgObj && String(ldgObj.accountType || '').trim()) === 'Expense');
+
     let bfNet = 0;
     if (fromD) {
       matchingAll.forEach(r => {
         if (String(r.date || '') < fromD) {
           const amt = Number(r.amount || 0);
-          if (isPassbookCr) bfNet += (r.entrySide === 'Cr' ? amt : -amt);
-          else if (isAssetDr) bfNet += (r.entrySide === 'Dr' ? amt : -amt);
+          if (isDrPlusPdf) bfNet += (r.entrySide === 'Dr' ? amt : -amt);
           else bfNet += (r.entrySide === 'Cr' ? amt : -amt);
         }
       });
@@ -2108,8 +2102,7 @@
     const enriched = rows.map(r => {
       const amt = Number(r.amount || 0);
       const isDr = r.entrySide === 'Dr';
-      if (isPassbookCr) runBal = Number((runBal + (isDr ? -amt : amt)).toFixed(2));
-      else if (isAssetDr) runBal = Number((runBal + (isDr ? amt : -amt)).toFixed(2));
+      if (isDrPlusPdf) runBal = Number((runBal + (isDr ? amt : -amt)).toFixed(2));
       else runBal = Number((runBal + (isDr ? -amt : amt)).toFixed(2));
       return Object.assign({}, r, { runBal });
     });
