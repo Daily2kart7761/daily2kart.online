@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * modules/delivery/delivery.js — DEDICATED DELIVERY BOY PORTAL (/delivery) (V6.20.62)
+ * modules/delivery/delivery.js — DEDICATED DELIVERY BOY PORTAL (/delivery) (V6.20.63)
  * Displays:
  * - Delivery Boy-wise & routeName (Orders AI) wise orders
  * - Customer Address (Orders W) & clickable gpsLink (Orders AG)
@@ -14,6 +14,99 @@
 
   let activeRiderPhone = sessionStorage.getItem(K.ACTIVE_DELIVERY_RIDER) || '';
   let supervisorMode = sessionStorage.getItem('cc_del_supervisor_mode') === '1';
+  let riderDutyMode = localStorage.getItem('cc_del_rider_duty_mode') || 'active'; // 'active' | 'silent'
+  const inFlightOrderIds = new Set();
+  let isHandoverInFlight = false;
+  let lastKnownAssignedIds = null;
+
+  function playRiderBellIfActive() {
+    if (riderDutyMode !== 'active') return;
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(880, ctx.currentTime);
+      gain.gain.setValueAtTime(0.08, ctx.currentTime);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.18);
+    } catch (_) {}
+  }
+
+  window.setDeliveryRiderMode = function (mode) {
+    riderDutyMode = mode === 'silent' ? 'silent' : 'active';
+    localStorage.setItem('cc_del_rider_duty_mode', riderDutyMode);
+    updateRiderDutyModeUI();
+    showToast(
+      riderDutyMode === 'active'
+        ? '🛵 Rider Mode: ACTIVE (Live alerts ON)'
+        : '🔕 Rider Mode: SILENT (Alert sound muted, 3s sync active)',
+      'info'
+    );
+  };
+
+  function updateRiderDutyModeUI() {
+    const actBtn = document.getElementById('btn-rider-mode-active');
+    const silBtn = document.getElementById('btn-rider-mode-silent');
+    if (!actBtn || !silBtn) return;
+    if (riderDutyMode === 'active') {
+      actBtn.className = 'px-2.5 py-1 rounded-lg bg-emerald-500 text-white text-[11px] font-extrabold shadow-sm transition';
+      silBtn.className = 'px-2.5 py-1 rounded-lg text-sky-200 hover:text-white text-[11px] font-bold transition';
+    } else {
+      actBtn.className = 'px-2.5 py-1 rounded-lg text-sky-200 hover:text-white text-[11px] font-bold transition';
+      silBtn.className = 'px-2.5 py-1 rounded-lg bg-amber-400 text-stone-950 text-[11px] font-extrabold shadow-sm transition';
+    }
+  }
+
+  window.showDeliveryPopup = function ({ type = 'success', title = '✔️ OK Successfully', message = '' }) {
+    const modal = document.getElementById('modal-delivery-ok-popup');
+    const card = document.getElementById('del-popup-card');
+    const icon = document.getElementById('del-popup-icon');
+    const titleEl = document.getElementById('del-popup-title');
+    const descEl = document.getElementById('del-popup-desc');
+    const btn = document.getElementById('btn-del-popup-ok');
+    if (!modal || !card || !icon || !titleEl || !descEl || !btn) {
+      showToast(message || title, type === 'error' ? 'error' : 'success');
+      return;
+    }
+    const isErr = type === 'error';
+    card.className = `bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border-2 ${isErr ? 'border-rose-300' : 'border-emerald-300'} text-center space-y-4`;
+    icon.className = `w-14 h-14 rounded-2xl ${isErr ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-700'} flex items-center justify-center text-3xl font-extrabold mx-auto shadow-sm`;
+    icon.textContent = isErr ? '⚠️' : '✔️';
+    titleEl.textContent = title;
+    descEl.textContent = message;
+    btn.className = `w-full py-2.5 px-5 rounded-xl ${isErr ? 'bg-rose-600 hover:bg-rose-700' : 'bg-emerald-600 hover:bg-emerald-700'} active:scale-[0.99] text-white text-sm font-extrabold shadow-sm transition`;
+    btn.textContent = isErr ? 'OK, Got It' : '✔️ OK';
+    modal.classList.remove('hidden');
+    setTimeout(() => btn.focus(), 40);
+  };
+
+  window.closeDeliveryOkPopup = function () {
+    const modal = document.getElementById('modal-delivery-ok-popup');
+    if (modal) modal.classList.add('hidden');
+  };
+
+  window.setDeliveryOrderTypePill = function (typeVal) {
+    const sel = document.getElementById('del-portal-pay-filter');
+    if (sel) sel.value = typeVal;
+    syncOrderTypePillsFromSelect();
+    renderDeliveryPortal();
+  };
+
+  window.syncOrderTypePillsFromSelect = function () {
+    const cur = document.getElementById('del-portal-pay-filter')?.value || 'all';
+    ['all', 'CASH', 'UPI'].forEach(k => {
+      const btn = document.getElementById(`btn-order-type-${k}`);
+      if (!btn) return;
+      btn.className = cur === k
+        ? 'px-2.5 py-1 rounded-lg bg-stone-900 text-white text-[11px] font-extrabold transition shadow-sm'
+        : 'px-2.5 py-1 rounded-lg text-stone-700 hover:bg-white text-[11px] font-extrabold transition';
+    });
+  };
 
   function norm10(p) {
     const d = String(p || '').replace(/\D/g, '');
@@ -95,12 +188,30 @@
   window.updateDeliveryEtaFromPortal = async function (orderId, etaVal) {
     const cleanEta = String(etaVal || '').trim();
     if (!cleanEta) return;
+    const o = (API.getState().orders || []).find(x => String(x.id) === String(orderId));
+    const isAlreadyDelivered = o && (
+      o.status === 'Delivered' ||
+      o.status === 'Completed' ||
+      ['Delivered', 'Handover Pending', 'Cash Verified'].includes(String(o.deliveryStage || '').trim())
+    );
+    if (isAlreadyDelivered && cleanEta !== 'Done') {
+      showDeliveryPopup({
+        type: 'error',
+        title: 'Order Already Delivered',
+        message: `Token #${o.token} pehle hi Delivered ho chuka hai aur ETA: Done locked hai.`
+      });
+      return;
+    }
     await API.pushMutation('syncDeliveryDispatch', {
       orderId: orderId,
       deliveryEta: cleanEta
     });
     renderDeliveryPortal();
-    showToast(`ETA set to "${cleanEta}" & synced!`, 'success');
+    showDeliveryPopup({
+      type: 'success',
+      title: '✔️ OK Successfully',
+      message: `Token #${o ? o.token : ''} ETA "${cleanEta}" par update & Sheet mein sync ho gaya.`
+    });
   };
 
   window.copyDeliveryAddressFromPortal = async function (orderId) {
@@ -154,15 +265,16 @@
   };
 
   window.requestCodCashHandoverAtCounter = async function () {
+    if (isHandoverInFlight) return;
     const st = API.getState();
     const allDel = (st.orders || []).filter(o => String(o.mode || '').trim() === 'Delivery');
     const riderSelVal = document.getElementById('del-portal-rider-filter')?.value || 'all';
     const eligibleCod = allDel.filter(o => {
       if (String(o.paymentMethod || '').toUpperCase() !== 'CASH') return false;
+      if (o.status === 'Cancelled' || o.status === 'Returned') return false;
       const stg = String(o.deliveryStage || '').trim();
-      const doneStage = (o.status === 'Delivered' || o.status === 'Completed' || stg === 'Delivered')
-        && stg !== 'Handover Pending'
-        && stg !== 'Cash Verified';
+      if (stg === 'Buyer Not Received' || stg === 'Handover Pending' || stg === 'Cash Verified') return false;
+      const doneStage = (o.status === 'Delivered' || o.status === 'Completed' || stg === 'Delivered');
       if (!doneStage) return false;
       if (activeRiderPhone && !supervisorMode) {
         const matchP = norm10(o.deliveryBoyPhone) === activeRiderPhone;
@@ -179,56 +291,210 @@
 
     const totalCash = eligibleCod.reduce((s, o) => s + Number(o.totalAmount || 0), 0);
     if (!eligibleCod.length || totalCash <= 0) {
-      showToast('No delivered COD cash pending handover', 'info');
-      return;
-    }
-
-    if (!confirm(`Confirm "Cash Deposited at Counter" for ₹${totalCash.toFixed(2)} across ${eligibleCod.length} COD order(s)?`)) {
-      return;
-    }
-
-    for (let i = 0; i < eligibleCod.length; i++) {
-      await API.pushMutation('syncDeliveryDispatch', {
-        orderId: eligibleCod[i].id,
-        deliveryStage: 'Handover Pending'
+      showDeliveryPopup({
+        type: 'error',
+        title: '⚠️ Payable: ₹0.00 (No Cash Pending)',
+        message: 'Cash pehle hi Counter par deposit ho chuka hai ya abhi Payable ₹0.00 hai. Dobara deposit allowed nahi hai.'
       });
+      return;
     }
-    renderDeliveryPortal();
-    showToast(`💵 Cash handover request (₹${totalCash.toFixed(2)}) sent for Admin verification!`, 'success');
+
+    if (!confirm(`Confirm "Cash Deposited at Counter" for Payable: ₹${totalCash.toFixed(2)} across ${eligibleCod.length} COD order(s)?`)) {
+      return;
+    }
+
+    isHandoverInFlight = true;
+    try {
+      for (let i = 0; i < eligibleCod.length; i++) {
+        await API.pushMutation('syncDeliveryDispatch', {
+          orderId: eligibleCod[i].id,
+          deliveryStage: 'Handover Pending'
+        });
+      }
+      renderDeliveryPortal();
+      showDeliveryPopup({
+        type: 'success',
+        title: '✔️ OK Successfully',
+        message: `₹${totalCash.toFixed(2)} Cash Deposited at Counter (${eligibleCod.length} COD order) record ho gaya & Admin verification ke liye sync ho gaya!`
+      });
+    } finally {
+      isHandoverInFlight = false;
+    }
   };
 
   window.updateDeliveryOrderStageFromPortal = async function (orderId, nextStage) {
-    const o = (API.getState().orders || []).find(x => String(x.id) === String(orderId));
-    const isCod = o && String(o.paymentMethod || '').toUpperCase() === 'CASH';
-    const amtLabel = o ? Number(o.totalAmount || 0).toFixed(2) : '0.00';
+    const key = String(orderId);
+    if (inFlightOrderIds.has(key)) return;
+    const o = (API.getState().orders || []).find(x => String(x.id) === key);
+    if (!o) return;
+    const isCod = String(o.paymentMethod || '').toUpperCase() === 'CASH';
+    const amtLabel = Number(o.totalAmount || 0).toFixed(2);
+    const curStage = String(o.deliveryStage || '').trim();
+    const alreadyDelivered = (
+      o.status === 'Delivered' ||
+      o.status === 'Completed' ||
+      ['Delivered', 'Handover Pending', 'Cash Verified'].includes(curStage)
+    );
 
     if (nextStage === 'Delivered') {
+      if (alreadyDelivered) {
+        showDeliveryPopup({
+          type: 'error',
+          title: '⚠️ Already Delivered & Locked',
+          message: isCod
+            ? `Token #${o.token} ka ₹${amtLabel} COD Cash buyer se pehle hi collect & Delivered mark ho chuka hai (ETA: Done). Dobara entry allowed nahi hai.`
+            : `Token #${o.token} pehle hi Delivered mark ho chuka hai (ETA: Done).`
+        });
+        return;
+      }
+
       const confirmMsg = isCod
-        ? `Confirm Delivered? Verify ₹${amtLabel} COD Cash buyer se collect ho gaya.`
-        : `Confirm order #${o ? o.token : ''} is Delivered to customer?`;
+        ? `Confirm Delivered?
+Verify ₹${amtLabel} COD Cash buyer se collect ho gaya.
+
+✔️ OK Successfully`
+        : `Confirm Delivered?
+Order #${o.token} buyer ko deliver ho gaya & ETA: Done auto-update hoga.`;
       if (!confirm(confirmMsg)) {
         return;
       }
-      await API.pushMutation('syncDeliveryDispatch', {
-        orderId: orderId,
-        deliveryStage: 'Delivered',
-        deliveryEta: 'Done'
-      });
-      renderDeliveryPortal();
-      showToast(isCod ? `✅ Delivered & ₹${amtLabel} COD added to Payable!` : 'Order marked "Delivered" & synced!', 'success');
+
+      inFlightOrderIds.add(key);
+      try {
+        await API.pushMutation('syncDeliveryDispatch', {
+          orderId: orderId,
+          deliveryStage: 'Delivered',
+          deliveryEta: 'Done'
+        });
+        renderDeliveryPortal();
+        showDeliveryPopup({
+          type: 'success',
+          title: '✔️ OK Successfully',
+          message: isCod
+            ? `Token #${o.token} Delivered • ₹${amtLabel} COD Cash buyer se collect ho gaya & Payable mein add ho gaya (ETA: Done synced).`
+            : `Token #${o.token} Delivered & ETA: Done Buyer, Admin aur Sheet mein auto-update ho gaya!`
+        });
+      } finally {
+        inFlightOrderIds.delete(key);
+      }
       return;
     }
 
-    await API.pushMutation('syncDeliveryDispatch', {
-      orderId: orderId,
-      deliveryStage: nextStage
-    });
-    renderDeliveryPortal();
-    showToast(`Order marked "${nextStage}" & synced!`, 'success');
+    if (alreadyDelivered) {
+      showDeliveryPopup({
+        type: 'error',
+        title: '⚠️ Order Already Delivered',
+        message: `Token #${o.token} pehle hi Delivered ho chuka hai. Stage wapas "${nextStage}" par change nahi ho sakta.`
+      });
+      return;
+    }
+
+    inFlightOrderIds.add(key);
+    try {
+      await API.pushMutation('syncDeliveryDispatch', {
+        orderId: orderId,
+        deliveryStage: nextStage
+      });
+      renderDeliveryPortal();
+      showDeliveryPopup({
+        type: 'success',
+        title: '✔️ OK Successfully',
+        message: `Token #${o.token} stage "${nextStage}" par update & Sheet mein sync ho gaya.`
+      });
+    } finally {
+      inFlightOrderIds.delete(key);
+    }
   };
 
 
+  window.printAssignedDeliveryRoute = function () {
+    renderDeliveryPortal();
+    setTimeout(() => window.print(), 80);
+  };
+
+  function buildAssignedDateWisePrintSheet(assignedOrders, meta) {
+    const printEl = document.getElementById('delivery-route-printable');
+    if (!printEl) return;
+
+    const dateSorted = [...assignedOrders].sort((a, b) => {
+      const da = `${a.date || ''} ${a.time || ''}`;
+      const db = `${b.date || ''} ${b.time || ''}`;
+      if (da !== db) return da.localeCompare(db);
+      return Number(a.token || 0) - Number(b.token || 0);
+    });
+
+    const validRows = dateSorted.filter(o => o.status !== 'Cancelled' && o.status !== 'Returned');
+    const codSum = validRows.filter(o => String(o.paymentMethod || '').toUpperCase() === 'CASH').reduce((s, o) => s + Number(o.totalAmount || 0), 0);
+    const upiSum = validRows.filter(o => String(o.paymentMethod || '').toUpperCase() !== 'CASH').reduce((s, o) => s + Number(o.totalAmount || 0), 0);
+    const grandSum = codSum + upiSum;
+
+    printEl.innerHTML = `
+      <div style="border-bottom: 2px solid #0f172a; padding-bottom: 10px; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: flex-start; gap: 12px;">
+        <div>
+          <div style="font-size: 16px; font-weight: 800; letter-spacing: 0.02em;">${API.escapeHTML(meta.brandName)} — ASSIGNED DELIVERY ROUTE SHEET</div>
+          <div style="font-size: 12px; margin-top: 3px;">
+            Rider: <strong>${API.escapeHTML(meta.riderLabel)}</strong>
+            ${meta.riderPhone ? ` (${API.escapeHTML(meta.riderPhone)})` : ''}
+            &nbsp;•&nbsp; Date Range: <strong>${API.escapeHTML(meta.dateLabel)}</strong>
+          </div>
+          <div style="font-size: 11px; color: #475569; margin-top: 2px;">
+            Route Filter: <strong>${API.escapeHTML(meta.routeLabel)}</strong> &nbsp;•&nbsp; Order Type: <strong>${API.escapeHTML(meta.payLabel)}</strong>
+          </div>
+        </div>
+        <div style="text-align: right; font-family: monospace; font-size: 11px;">
+          <div>Printed: ${API.escapeHTML(new Date().toLocaleString())}</div>
+          <div>Assigned Orders: <strong>${validRows.length}</strong></div>
+          <div>COD Cash: <strong>₹${codSum.toFixed(2)}</strong> | UPI Paid: <strong>₹${upiSum.toFixed(2)}</strong></div>
+          <div style="font-size: 12px; font-weight: 800;">Total Value: ₹${grandSum.toFixed(2)}</div>
+        </div>
+      </div>
+
+      ${dateSorted.length ? `
+        <table>
+          <thead>
+            <tr>
+              <th style="width: 34px;">#</th>
+              <th style="width: 92px;">Date &amp; Time</th>
+              <th style="width: 64px;">Token</th>
+              <th style="width: 145px;">Customer &amp; Phone</th>
+              <th>Route &amp; Delivery Address</th>
+              <th style="width: 150px;">Items</th>
+              <th style="width: 95px;">Mode &amp; Amt</th>
+              <th style="width: 95px;">Status / Sign</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${dateSorted.map((o, idx) => {
+              const isCod = String(o.paymentMethod || '').toUpperCase() === 'CASH';
+              const isDone = o.status === 'Delivered' || o.status === 'Completed' || ['Delivered', 'Handover Pending', 'Cash Verified'].includes(String(o.deliveryStage || '').trim());
+              return `
+                <tr>
+                  <td style="font-family: monospace; font-weight: 700;">${idx + 1}</td>
+                  <td style="font-family: monospace;">${API.escapeHTML(o.date || '')}<br/><span style="color:#475569;">${API.escapeHTML(o.time || '')}</span></td>
+                  <td style="font-family: monospace; font-weight: 800; font-size: 12px;">#${o.token}</td>
+                  <td><strong>${API.escapeHTML(o.buyerName || 'Customer')}</strong><br/><span style="font-family: monospace;">${API.escapeHTML(o.buyerPhone || '')}</span></td>
+                  <td>
+                    ${o.routeName ? `<strong>[${API.escapeHTML(o.routeName)}]</strong> ` : ''}
+                    ${API.escapeHTML(o.address || '—')}
+                  </td>
+                  <td>${(o.items || []).map(i => `${i.qty}× ${API.escapeHTML(i.name)}`).join(', ')}</td>
+                  <td style="font-family: monospace;">
+                    <strong>${isCod ? 'CASH (COD)' : 'UPI PAID'}</strong><br/>
+                    ₹${Number(o.totalAmount || 0).toFixed(2)}
+                  </td>
+                  <td>${isDone ? '✅ Delivered' : API.escapeHTML(o.deliveryStage || o.status || 'Pending')}<br/><span style="color:#94a3b8;">Sign: ________</span></td>
+                </tr>
+              `;
+            }).join('')}
+          </tbody>
+        </table>
+      ` : `<div style="padding: 24px; text-align: center; border: 1px dashed #cbd5e1; font-size: 12px;">No assigned delivery orders found for the selected rider/date filter.</div>`}
+    `;
+  }
+
   window.renderDeliveryPortal = function () {
+    updateRiderDutyModeUI();
+    syncOrderTypePillsFromSelect();
     const st = API.getState();
     const brandName = st.settings?.header_cms?.cafeName || 'DAILY2KART';
     const brandEl = document.getElementById('del-header-brand');
@@ -293,7 +559,7 @@
       if (selRoute !== 'all' && String(o.routeName || '').trim() !== selRoute) return false;
       const isCodRow = String(o.paymentMethod || '').toUpperCase() === 'CASH';
       if (selPay === 'COD' && !isCodRow) return false;
-      if (selPay === 'PREPAID' && isCodRow) return false;
+      if ((selPay === 'UPI' || selPay === 'PREPAID') && isCodRow) return false;
       const oDate = String(o.date || '').trim();
       if (fromDate && oDate < fromDate) return false;
       if (toDate && oDate > toDate) return false;
@@ -337,6 +603,35 @@
     const totalCodFromBuyer = codCollected + codPendingDelivery;
     const onlinePrepaidTotal = onlineOrders.reduce((s, o) => s + Number(o.totalAmount || 0), 0);
     const deliveryBoyPayable = codPayableNow;
+
+    // Check for newly assigned active orders to play alert bell only in Active mode
+    const activeIdsNow = validOrders.filter(o => {
+      const stg = String(o.deliveryStage || '').trim();
+      return !(o.status === 'Delivered' || o.status === 'Completed' || ['Delivered', 'Handover Pending', 'Cash Verified'].includes(stg));
+    }).map(o => String(o.id));
+    if (lastKnownAssignedIds !== null) {
+      const hasNewOrder = activeIdsNow.some(id => !lastKnownAssignedIds.has(id));
+      if (hasNewOrder) playRiderBellIfActive();
+    }
+    lastKnownAssignedIds = new Set(activeIdsNow);
+
+    // Build dedicated Assigned-Only Date-Wise Print Route Sheet (excludes Unassigned orders)
+    const assignedOnlyForPrint = filtered.filter(o => {
+      const rName = String(o.deliveryBoyName || '').trim();
+      const rPhone = norm10(o.deliveryBoyPhone);
+      return Boolean((rName && rName.toLowerCase() !== 'unassigned') || rPhone.length === 10);
+    });
+    const dateLabelText = (fromDate && toDate)
+      ? (fromDate === toDate ? fromDate : `${fromDate} to ${toDate}`)
+      : (fromDate ? `From ${fromDate}` : (toDate ? `Up to ${toDate}` : 'All Dates'));
+    buildAssignedDateWisePrintSheet(assignedOnlyForPrint, {
+      brandName,
+      riderLabel: loggedRider ? loggedRider.name : (selRider !== 'all' ? selRider : 'All Assigned Riders'),
+      riderPhone: loggedRider ? loggedRider.phone : '',
+      dateLabel: dateLabelText,
+      routeLabel: selRoute !== 'all' ? selRoute : 'All Routes',
+      payLabel: selPay === 'COD' ? 'CASH (COD)' : (selPay === 'UPI' ? 'UPI (Prepaid)' : 'All (CASH + UPI)')
+    });
 
     const kpiEl = document.getElementById('del-portal-kpi-cards');
     if (kpiEl) {
@@ -424,7 +719,8 @@
 
     gridEl.innerHTML = filtered.map(o => {
       const isCod = String(o.paymentMethod || '').toUpperCase() === 'CASH';
-      const isDelivered = o.status === 'Delivered' || o.status === 'Completed' || o.deliveryStage === 'Delivered';
+      const curStgStr = String(o.deliveryStage || '').trim();
+      const isDelivered = o.status === 'Delivered' || o.status === 'Completed' || ['Delivered', 'Handover Pending', 'Cash Verified'].includes(curStgStr);
       const cleanBuyerPhone = String(o.buyerPhone || '').replace(/[^\d+]/g, '');
       const hasGps = /^https?:\/\//i.test(String(o.gpsLink || '').trim());
 
@@ -487,18 +783,20 @@
             </div>
           </div>
 
-          <!-- Quick 1-Tap ETA Chips -->
+          <!-- Quick 1-Tap ETA Chips (Auto-locked to Done on Delivered) -->
           <div class="pt-2 border-t border-stone-100 space-y-1.5 no-print">
             <div class="flex items-center justify-between">
               <span class="text-[10px] font-extrabold uppercase tracking-wider text-amber-900">⏱️ ETA Update</span>
-              <span class="font-mono text-[10px] font-bold text-stone-500">${API.escapeHTML(o.deliveryEta || 'Not Set')}</span>
+              <span class="font-mono text-[10px] font-bold ${isDelivered ? 'text-emerald-700' : 'text-stone-500'}">${isDelivered ? 'Done (Locked)' : API.escapeHTML(o.deliveryEta || 'Not Set')}</span>
             </div>
             <div class="flex flex-wrap gap-1">
               ${RIDER_ETA_OPTIONS.map(etaOpt => {
-                const isEtaActive = String(o.deliveryEta || '').trim().toLowerCase() === etaOpt.toLowerCase();
+                const isDonePill = etaOpt === 'Done';
+                const isEtaActive = isDelivered ? isDonePill : (String(o.deliveryEta || '').trim().toLowerCase() === etaOpt.toLowerCase());
+                const isLockedEtaBtn = isDelivered && !isDonePill;
                 return `
-                  <button type="button" onclick="updateDeliveryEtaFromPortal('${API.escapeHTML(String(o.id))}', '${API.escapeHTML(etaOpt)}')"
-                    class="px-2 py-1 rounded-md border text-[10px] font-mono font-extrabold transition ${isEtaActive ? 'bg-amber-600 text-white border-amber-700 shadow-sm' : 'bg-amber-50/70 hover:bg-amber-100 text-amber-950 border-amber-200'}">
+                  <button type="button" ${isLockedEtaBtn ? 'disabled' : ''} onclick="updateDeliveryEtaFromPortal('${API.escapeHTML(String(o.id))}', '${API.escapeHTML(etaOpt)}')"
+                    class="px-2 py-1 rounded-md border text-[10px] font-mono font-extrabold transition ${isEtaActive ? 'bg-amber-600 text-white border-amber-700 shadow-sm' : (isLockedEtaBtn ? 'bg-stone-100 text-stone-400 border-stone-200 cursor-not-allowed opacity-60' : 'bg-amber-50/70 hover:bg-amber-100 text-amber-950 border-amber-200')}">
                     ${API.escapeHTML(etaOpt)}
                   </button>
                 `;
@@ -510,17 +808,23 @@
           <div class="pt-1.5 flex flex-wrap gap-1.5 no-print">
             ${stages.map(stg => {
               const isCur = String(o.deliveryStage || '') === stg || (stg === 'Delivered' && isDelivered);
+              const isStageLocked = isDelivered && stg !== 'Delivered';
+              const delLabel = isDelivered && stg === 'Delivered'
+                ? (isCod ? '✔️ COD Collected & Delivered' : '✔️ Delivered (Done)')
+                : (stg === 'Delivered' ? '✅ Delivered' : stg);
               return `
-                <button type="button" onclick="updateDeliveryOrderStageFromPortal('${API.escapeHTML(String(o.id))}', '${API.escapeHTML(stg)}')"
-                  class="flex-1 min-w-[90px] py-1.5 px-2 rounded-lg border text-[10px] font-extrabold transition ${isCur ? 'bg-emerald-600 text-white border-emerald-700' : 'bg-stone-50 hover:bg-sky-50 text-stone-800 border-stone-200'}">
-                  ${stg === 'Delivered' ? '✅ Delivered' : stg}
+                <button type="button" ${isStageLocked ? 'disabled' : ''} onclick="updateDeliveryOrderStageFromPortal('${API.escapeHTML(String(o.id))}', '${API.escapeHTML(stg)}')"
+                  class="flex-1 min-w-[90px] py-1.5 px-2 rounded-lg border text-[10px] font-extrabold transition ${isCur ? 'bg-emerald-600 text-white border-emerald-700' : (isStageLocked ? 'bg-stone-100 text-stone-400 border-stone-200 cursor-not-allowed opacity-60' : 'bg-stone-50 hover:bg-sky-50 text-stone-800 border-stone-200')}">
+                  ${delLabel}
                 </button>
               `;
             }).join('')}
-            <button type="button" onclick="markBuyerNotReceivedFromPortal('${API.escapeHTML(String(o.id))}')"
-              class="w-full py-1.5 px-2 rounded-lg border text-[10px] font-extrabold transition ${String(o.deliveryStage || '') === 'Buyer Not Received' ? 'bg-rose-600 text-white border-rose-700' : 'bg-rose-50 hover:bg-rose-100 text-rose-800 border-rose-200'}">
-              ⚠️ Buyer Not Received
-            </button>
+            ${!isDelivered ? `
+              <button type="button" onclick="markBuyerNotReceivedFromPortal('${API.escapeHTML(String(o.id))}')"
+                class="w-full py-1.5 px-2 rounded-lg border text-[10px] font-extrabold transition ${String(o.deliveryStage || '') === 'Buyer Not Received' ? 'bg-rose-600 text-white border-rose-700' : 'bg-rose-50 hover:bg-rose-100 text-rose-800 border-rose-200'}">
+                ⚠️ Buyer Not Received
+              </button>
+            ` : ''}
           </div>
         </div>
       `;
