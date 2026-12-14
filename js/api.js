@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.63 - LIVE)
+ * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.64 - LIVE)
  * ============================================================================
  */
 
@@ -1353,6 +1353,7 @@
           st.orders[idx].deliveryStage = payload.deliveryStage;
           if (payload.deliveryStage === 'Delivered' || payload.deliveryStage === 'Cash Verified' || payload.deliveryStage === 'Handover Pending') {
             st.orders[idx].status = 'Delivered';
+            if (payload.deliveryStage === 'Delivered') st.orders[idx].deliveryEta = 'Done';
           } else if (payload.deliveryStage === 'Buyer Not Received') {
             st.orders[idx].status = 'Returned';
             st.orders[idx].cancelReason = payload.cancelReason || 'Buyer Not Received';

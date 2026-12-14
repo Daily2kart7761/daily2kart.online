@@ -1,10 +1,6 @@
 /**
  * ============================================================================
- * modules/delivery/delivery.js — DEDICATED DELIVERY BOY PORTAL (/delivery) (V6.20.63)
- * Displays:
- * - Delivery Boy-wise & routeName (Orders AI) wise orders
- * - Customer Address (Orders W) & clickable gpsLink (Orders AG)
- * - COD Cash Collection from Buyer & Delivery Boy Payable Amount
+ * modules/delivery/delivery.js — DEDICATED DELIVERY BOY PORTAL (/delivery) (V6.20.64)
  * ============================================================================
  */
 (function () {
@@ -18,6 +14,13 @@
   const inFlightOrderIds = new Set();
   let isHandoverInFlight = false;
   let lastKnownAssignedIds = null;
+  let lastRenderSignature = '';
+  let pendingConfirmResolver = null;
+
+  function norm10(p) {
+    const d = String(p || '').replace(/\D/g, '');
+    return d.length >= 10 ? d.slice(-10) : d;
+  }
 
   function playRiderBellIfActive() {
     if (riderDutyMode !== 'active') return;
@@ -25,6 +28,9 @@
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       if (!AudioCtx) return;
       const ctx = new AudioCtx();
+      if (ctx.state === 'suspended' && typeof ctx.resume === 'function') {
+        ctx.resume().catch(() => {});
+      }
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = 'sine';
@@ -35,6 +41,19 @@
       osc.start();
       osc.stop(ctx.currentTime + 0.18);
     } catch (_) {}
+  }
+
+  function showToast(msg, type = 'info') {
+    const container = document.getElementById('toast-container');
+    if (!container) return;
+    const el = document.createElement('div');
+    const cls = type === 'success' ? 'bg-stone-900 text-white border-emerald-500/50' :
+                type === 'error' ? 'bg-rose-700 text-white border-rose-400' :
+                'bg-stone-800 text-white border-stone-600';
+    el.className = `pointer-events-auto rounded-2xl border px-4 py-3 shadow-xl text-xs font-bold ${cls}`;
+    el.textContent = msg;
+    container.appendChild(el);
+    setTimeout(() => { if (el.parentNode) el.remove(); }, 3000);
   }
 
   window.setDeliveryRiderMode = function (mode) {
@@ -82,7 +101,7 @@
     btn.className = `w-full py-2.5 px-5 rounded-xl ${isErr ? 'bg-rose-600 hover:bg-rose-700' : 'bg-emerald-600 hover:bg-emerald-700'} active:scale-[0.99] text-white text-sm font-extrabold shadow-sm transition`;
     btn.textContent = isErr ? 'OK, Got It' : '✔️ OK';
     modal.classList.remove('hidden');
-    setTimeout(() => btn.focus(), 40);
+    setTimeout(() => { try { btn.focus(); } catch (_) {} }, 30);
   };
 
   window.closeDeliveryOkPopup = function () {
@@ -90,11 +109,43 @@
     if (modal) modal.classList.add('hidden');
   };
 
+  function askDeliveryConfirm({ icon = '💵', title = 'Confirm Action', message = '', confirmText = '✔️ Confirm' }) {
+    const modal = document.getElementById('modal-delivery-confirm');
+    const iconEl = document.getElementById('del-confirm-icon');
+    const titleEl = document.getElementById('del-confirm-title');
+    const descEl = document.getElementById('del-confirm-desc');
+    const yesBtn = document.getElementById('btn-del-confirm-yes');
+    if (!modal || !titleEl || !descEl || !yesBtn) {
+      return Promise.resolve(window.confirm(`${title}\n${message}`));
+    }
+    if (pendingConfirmResolver) {
+      try { pendingConfirmResolver(false); } catch (_) {}
+      pendingConfirmResolver = null;
+    }
+    if (iconEl) iconEl.textContent = icon;
+    titleEl.textContent = title;
+    descEl.textContent = message;
+    yesBtn.textContent = confirmText;
+    modal.classList.remove('hidden');
+    setTimeout(() => { try { yesBtn.focus(); } catch (_) {} }, 30);
+    return new Promise(resolve => {
+      pendingConfirmResolver = resolve;
+    });
+  }
+
+  window.resolveDeliveryConfirmModal = function (accepted) {
+    const modal = document.getElementById('modal-delivery-confirm');
+    if (modal) modal.classList.add('hidden');
+    const fn = pendingConfirmResolver;
+    pendingConfirmResolver = null;
+    if (typeof fn === 'function') fn(Boolean(accepted));
+  };
+
   window.setDeliveryOrderTypePill = function (typeVal) {
     const sel = document.getElementById('del-portal-pay-filter');
     if (sel) sel.value = typeVal;
     syncOrderTypePillsFromSelect();
-    renderDeliveryPortal();
+    renderDeliveryPortal(true);
   };
 
   window.syncOrderTypePillsFromSelect = function () {
@@ -107,24 +158,6 @@
         : 'px-2.5 py-1 rounded-lg text-stone-700 hover:bg-white text-[11px] font-extrabold transition';
     });
   };
-
-  function norm10(p) {
-    const d = String(p || '').replace(/\D/g, '');
-    return d.length >= 10 ? d.slice(-10) : d;
-  }
-
-  function showToast(msg, type = 'info') {
-    const container = document.getElementById('toast-container');
-    if (!container) return;
-    const el = document.createElement('div');
-    const cls = type === 'success' ? 'bg-stone-900 text-white border-emerald-500/50' :
-                type === 'error' ? 'bg-rose-700 text-white border-rose-400' :
-                'bg-stone-800 text-white border-stone-600';
-    el.className = `pointer-events-auto rounded-2xl border px-4 py-3 shadow-xl text-xs font-bold ${cls}`;
-    el.textContent = msg;
-    container.appendChild(el);
-    setTimeout(() => { if (el.parentNode) el.remove(); }, 3000);
-  }
 
   window.submitDeliveryRiderLogin = function () {
     const raw = document.getElementById('del-login-phone')?.value || '';
@@ -145,7 +178,7 @@
     sessionStorage.setItem(K.ACTIVE_DELIVERY_RIDER, p10);
     sessionStorage.removeItem('cc_del_supervisor_mode');
     document.getElementById('delivery-login-screen').classList.add('hidden');
-    renderDeliveryPortal();
+    renderDeliveryPortal(true);
     showToast(`Welcome, ${matched ? matched.name : 'Delivery Partner'}!`, 'success');
   };
 
@@ -155,7 +188,7 @@
     sessionStorage.removeItem(K.ACTIVE_DELIVERY_RIDER);
     sessionStorage.setItem('cc_del_supervisor_mode', '1');
     document.getElementById('delivery-login-screen').classList.add('hidden');
-    renderDeliveryPortal();
+    renderDeliveryPortal(true);
   };
 
   window.logoutDeliveryPortal = function () {
@@ -170,7 +203,7 @@
 
   window.forceDeliveryPortalSync = async function () {
     await API.pullFromCloud('syncDelivery');
-    renderDeliveryPortal();
+    renderDeliveryPortal(true);
     showToast('✅ Delivery route synced with Google Sheet!', 'success');
   };
 
@@ -180,24 +213,29 @@
     const val = mode === 'today' ? API.getLocalISODate(0) : '';
     if (fromEl) fromEl.value = val;
     if (toEl) toEl.value = val;
-    renderDeliveryPortal();
+    renderDeliveryPortal(true);
   };
 
   const RIDER_ETA_OPTIONS = ['5 min', '10 min', '15 min', 'Arriving Now', 'Done'];
+
+  function isOrderDeliveredState(o) {
+    if (!o) return false;
+    const stg = String(o.deliveryStage || '').trim();
+    return (
+      o.status === 'Delivered' ||
+      o.status === 'Completed' ||
+      ['Delivered', 'Handover Pending', 'Cash Verified'].includes(stg)
+    );
+  }
 
   window.updateDeliveryEtaFromPortal = async function (orderId, etaVal) {
     const cleanEta = String(etaVal || '').trim();
     if (!cleanEta) return;
     const o = (API.getState().orders || []).find(x => String(x.id) === String(orderId));
-    const isAlreadyDelivered = o && (
-      o.status === 'Delivered' ||
-      o.status === 'Completed' ||
-      ['Delivered', 'Handover Pending', 'Cash Verified'].includes(String(o.deliveryStage || '').trim())
-    );
-    if (isAlreadyDelivered && cleanEta !== 'Done') {
+    if (isOrderDeliveredState(o) && cleanEta !== 'Done') {
       showDeliveryPopup({
         type: 'error',
-        title: 'Order Already Delivered',
+        title: '⚠️ Order Already Delivered',
         message: `Token #${o.token} pehle hi Delivered ho chuka hai aur ETA: Done locked hai.`
       });
       return;
@@ -206,7 +244,7 @@
       orderId: orderId,
       deliveryEta: cleanEta
     });
-    renderDeliveryPortal();
+    renderDeliveryPortal(true);
     showDeliveryPopup({
       type: 'success',
       title: '✔️ OK Successfully',
@@ -247,10 +285,25 @@
 
   window.markBuyerNotReceivedFromPortal = async function (orderId) {
     const o = (API.getState().orders || []).find(x => String(x.id) === String(orderId));
-    if (!confirm(`Mark Token #${o ? o.token : ''} as "Buyer Not Received"? (COD will not be added to Payable)`)) {
+    if (!o) return;
+    if (isOrderDeliveredState(o)) {
+      showDeliveryPopup({
+        type: 'error',
+        title: '⚠️ Order Already Delivered',
+        message: `Token #${o.token} pehle hi Delivered ho chuka hai.`
+      });
       return;
     }
-    const prevNote = String(o?.note || '').trim();
+    const ok = await askDeliveryConfirm({
+      icon: '⚠️',
+      title: `Buyer Not Received (#${o.token})?`,
+      message: `Token #${o.token} ko "Buyer Not Received" mark karein?
+(COD amount Payable mein add nahi hoga)`,
+      confirmText: 'Mark Not Received'
+    });
+    if (!ok) return;
+
+    const prevNote = String(o.note || '').trim();
     const nextNote = prevNote.toLowerCase().includes('buyer not received')
       ? prevNote
       : [prevNote, 'Buyer Not Received'].filter(Boolean).join(' • ');
@@ -260,8 +313,12 @@
       cancelReason: 'Buyer Not Received',
       note: nextNote
     });
-    renderDeliveryPortal();
-    showToast('Marked "Buyer Not Received" & synced!', 'info');
+    renderDeliveryPortal(true);
+    showDeliveryPopup({
+      type: 'success',
+      title: '✔️ OK Successfully',
+      message: `Token #${o.token} "Buyer Not Received" mark & sync ho gaya.`
+    });
   };
 
   window.requestCodCashHandoverAtCounter = async function () {
@@ -299,9 +356,14 @@
       return;
     }
 
-    if (!confirm(`Confirm "Cash Deposited at Counter" for Payable: ₹${totalCash.toFixed(2)} across ${eligibleCod.length} COD order(s)?`)) {
-      return;
-    }
+    const ok = await askDeliveryConfirm({
+      icon: '💵',
+      title: 'Cash Deposited at Counter?',
+      message: `Payable: ₹${totalCash.toFixed(2)} (${eligibleCod.length} COD order)
+Counter par cash deposit confirm karein?`,
+      confirmText: '✔️ Confirm Deposit'
+    });
+    if (!ok) return;
 
     isHandoverInFlight = true;
     try {
@@ -311,7 +373,7 @@
           deliveryStage: 'Handover Pending'
         });
       }
-      renderDeliveryPortal();
+      renderDeliveryPortal(true);
       showDeliveryPopup({
         type: 'success',
         title: '✔️ OK Successfully',
@@ -329,12 +391,7 @@
     if (!o) return;
     const isCod = String(o.paymentMethod || '').toUpperCase() === 'CASH';
     const amtLabel = Number(o.totalAmount || 0).toFixed(2);
-    const curStage = String(o.deliveryStage || '').trim();
-    const alreadyDelivered = (
-      o.status === 'Delivered' ||
-      o.status === 'Completed' ||
-      ['Delivered', 'Handover Pending', 'Cash Verified'].includes(curStage)
-    );
+    const alreadyDelivered = isOrderDeliveredState(o);
 
     if (nextStage === 'Delivered') {
       if (alreadyDelivered) {
@@ -348,16 +405,19 @@
         return;
       }
 
-      const confirmMsg = isCod
-        ? `Confirm Delivered?
-Verify ₹${amtLabel} COD Cash buyer se collect ho gaya.
+      const ok = await askDeliveryConfirm({
+        icon: isCod ? '💵' : '✅',
+        title: `Confirm Delivered? (#${o.token})`,
+        message: isCod
+          ? `Verify ₹${amtLabel} COD Cash buyer se collect ho gaya.
 
-✔️ OK Successfully`
-        : `Confirm Delivered?
-Order #${o.token} buyer ko deliver ho gaya & ETA: Done auto-update hoga.`;
-      if (!confirm(confirmMsg)) {
-        return;
-      }
+Delivery Stage = Delivered & ETA = Done auto-update hoga.`
+          : `Order #${o.token} buyer ko deliver ho gaya?
+
+Delivery Stage = Delivered & ETA = Done auto-update hoga.`,
+        confirmText: '✔️ Confirm Delivered'
+      });
+      if (!ok) return;
 
       inFlightOrderIds.add(key);
       try {
@@ -366,7 +426,7 @@ Order #${o.token} buyer ko deliver ho gaya & ETA: Done auto-update hoga.`;
           deliveryStage: 'Delivered',
           deliveryEta: 'Done'
         });
-        renderDeliveryPortal();
+        renderDeliveryPortal(true);
         showDeliveryPopup({
           type: 'success',
           title: '✔️ OK Successfully',
@@ -395,7 +455,7 @@ Order #${o.token} buyer ko deliver ho gaya & ETA: Done auto-update hoga.`;
         orderId: orderId,
         deliveryStage: nextStage
       });
-      renderDeliveryPortal();
+      renderDeliveryPortal(true);
       showDeliveryPopup({
         type: 'success',
         title: '✔️ OK Successfully',
@@ -406,9 +466,8 @@ Order #${o.token} buyer ko deliver ho gaya & ETA: Done auto-update hoga.`;
     }
   };
 
-
   window.printAssignedDeliveryRoute = function () {
-    renderDeliveryPortal();
+    renderDeliveryPortal(true);
     setTimeout(() => window.print(), 80);
   };
 
@@ -453,20 +512,20 @@ Order #${o.token} buyer ko deliver ho gaya & ETA: Done auto-update hoga.`;
         <table>
           <thead>
             <tr>
-              <th style="width: 34px;">#</th>
-              <th style="width: 92px;">Date &amp; Time</th>
-              <th style="width: 64px;">Token</th>
-              <th style="width: 145px;">Customer &amp; Phone</th>
+              <th style="width: 30px;">#</th>
+              <th style="width: 88px;">Date &amp; Time</th>
+              <th style="width: 58px;">Token</th>
+              <th style="width: 140px;">Customer &amp; Phone</th>
               <th>Route &amp; Delivery Address</th>
-              <th style="width: 150px;">Items</th>
-              <th style="width: 95px;">Mode &amp; Amt</th>
+              <th style="width: 145px;">Items</th>
+              <th style="width: 90px;">Mode &amp; Amt</th>
               <th style="width: 95px;">Status / Sign</th>
             </tr>
           </thead>
           <tbody>
             ${dateSorted.map((o, idx) => {
               const isCod = String(o.paymentMethod || '').toUpperCase() === 'CASH';
-              const isDone = o.status === 'Delivered' || o.status === 'Completed' || ['Delivered', 'Handover Pending', 'Cash Verified'].includes(String(o.deliveryStage || '').trim());
+              const isDone = isOrderDeliveredState(o);
               return `
                 <tr>
                   <td style="font-family: monospace; font-weight: 700;">${idx + 1}</td>
@@ -492,7 +551,7 @@ Order #${o.token} buyer ko deliver ho gaya & ETA: Done auto-update hoga.`;
     `;
   }
 
-  window.renderDeliveryPortal = function () {
+  window.renderDeliveryPortal = function (forceRebuild = false) {
     updateRiderDutyModeUI();
     syncOrderTypePillsFromSelect();
     const st = API.getState();
@@ -511,31 +570,40 @@ Order #${o.token} buyer ko deliver ho gaya & ETA: Done auto-update hoga.`;
         : (activeRiderPhone ? `🛵 Rider (${activeRiderPhone})` : 'All Delivery Boys');
     }
 
-    // Populate Delivery Boy filter
+    // Populate Delivery Boy filter without clobbering user's open select dropdown
     const riderSel = document.getElementById('del-portal-rider-filter');
-    if (riderSel) {
+    if (riderSel && document.activeElement !== riderSel) {
       const prevR = riderSel.value || 'all';
       const riderNames = Array.from(new Set([
         ...riders.map(r => String(r.name || '').trim()).filter(Boolean),
         ...allDelOrders.map(o => String(o.deliveryBoyName || '').trim() || 'Unassigned')
       ]));
-      riderSel.innerHTML = `<option value="all">All Delivery Boys (${riderNames.length})</option>` +
+      const nextRiderOptsHtml = `<option value="all">All Delivery Boys (${riderNames.length})</option>` +
         riderNames.map(rn => `<option value="${API.escapeHTML(rn)}">${API.escapeHTML(rn)}</option>`).join('');
-      if (loggedRider) {
+      if (riderSel.innerHTML !== nextRiderOptsHtml) {
+        riderSel.innerHTML = nextRiderOptsHtml;
+      }
+      if (loggedRider && !supervisorMode) {
         riderSel.value = loggedRider.name;
       } else if (prevR && riderNames.includes(prevR)) {
         riderSel.value = prevR;
+      } else {
+        riderSel.value = 'all';
       }
     }
 
-    // Populate Route Name (Orders AI) filter
+    // Populate Route Name (Orders AI) filter without clobbering open select
     const routeSel = document.getElementById('del-portal-route-filter');
-    if (routeSel) {
+    if (routeSel && document.activeElement !== routeSel) {
       const prevRoute = routeSel.value || 'all';
       const routes = Array.from(new Set(allDelOrders.map(o => String(o.routeName || '').trim()).filter(Boolean)));
-      routeSel.innerHTML = `<option value="all">All Routes (${routes.length})</option>` +
+      const nextRouteOptsHtml = `<option value="all">All Routes (${routes.length})</option>` +
         routes.map(rt => `<option value="${API.escapeHTML(rt)}">${API.escapeHTML(rt)}</option>`).join('');
+      if (routeSel.innerHTML !== nextRouteOptsHtml) {
+        routeSel.innerHTML = nextRouteOptsHtml;
+      }
       if (prevRoute && routes.includes(prevRoute)) routeSel.value = prevRoute;
+      else routeSel.value = 'all';
     }
 
     const selRider = riderSel ? riderSel.value : 'all';
@@ -563,18 +631,17 @@ Order #${o.token} buyer ko deliver ho gaya & ETA: Done auto-update hoga.`;
       const oDate = String(o.date || '').trim();
       if (fromDate && oDate < fromDate) return false;
       if (toDate && oDate > toDate) return false;
-      if (selStage === 'Delivered' && o.status !== 'Delivered' && o.deliveryStage !== 'Delivered' && o.deliveryStage !== 'Handover Pending' && o.deliveryStage !== 'Cash Verified') return false;
+      if (selStage === 'Delivered' && !isOrderDeliveredState(o)) return false;
       if (selStage === 'Buyer Not Received' && String(o.deliveryStage || '').trim() !== 'Buyer Not Received') return false;
-      if (selStage === 'active' && (o.status === 'Delivered' || o.deliveryStage === 'Delivered' || o.deliveryStage === 'Handover Pending' || o.deliveryStage === 'Cash Verified' || o.status === 'Cancelled' || o.status === 'Returned')) return false;
+      if (selStage === 'active' && (isOrderDeliveredState(o) || o.status === 'Cancelled' || o.status === 'Returned')) return false;
       return true;
     }).sort((a, b) => {
-      const aDone = (a.status === 'Delivered' || a.status === 'Completed' || a.deliveryStage === 'Delivered') ? 1 : 0;
-      const bDone = (b.status === 'Delivered' || b.status === 'Completed' || b.deliveryStage === 'Delivered') ? 1 : 0;
+      const aDone = isOrderDeliveredState(a) ? 1 : 0;
+      const bDone = isOrderDeliveredState(b) ? 1 : 0;
       if (aDone !== bDone) return aDone - bDone;
       return Number(b.token || 0) - Number(a.token || 0);
     });
 
-    // Calculate COD Cash Collection from Buyer & Delivery Boy Payable Amount
     const validOrders = filtered.filter(o => o.status !== 'Cancelled' && o.status !== 'Returned');
     const codOrders = validOrders.filter(o => String(o.paymentMethod || '').toUpperCase() === 'CASH');
     const onlineOrders = validOrders.filter(o => String(o.paymentMethod || '').toUpperCase() !== 'CASH');
@@ -593,22 +660,15 @@ Order #${o.token} buyer ko deliver ho gaya & ETA: Done auto-update hoga.`;
       })
       .reduce((s, o) => s + Number(o.totalAmount || 0), 0);
     const codPendingDelivery = codOrders
-      .filter(o => {
-        const stg = String(o.deliveryStage || '').trim();
-        const isDone = (o.status === 'Delivered' || o.status === 'Completed' || stg === 'Delivered' || stg === 'Handover Pending' || stg === 'Cash Verified');
-        return !isDone;
-      })
+      .filter(o => !isOrderDeliveredState(o))
       .reduce((s, o) => s + Number(o.totalAmount || 0), 0);
     const codCollected = codPayableNow + codHandoverPending + codVerified;
     const totalCodFromBuyer = codCollected + codPendingDelivery;
     const onlinePrepaidTotal = onlineOrders.reduce((s, o) => s + Number(o.totalAmount || 0), 0);
     const deliveryBoyPayable = codPayableNow;
 
-    // Check for newly assigned active orders to play alert bell only in Active mode
-    const activeIdsNow = validOrders.filter(o => {
-      const stg = String(o.deliveryStage || '').trim();
-      return !(o.status === 'Delivered' || o.status === 'Completed' || ['Delivered', 'Handover Pending', 'Cash Verified'].includes(stg));
-    }).map(o => String(o.id));
+    // Play alert bell on newly assigned active orders ONLY in Active mode
+    const activeIdsNow = validOrders.filter(o => !isOrderDeliveredState(o)).map(o => String(o.id));
     if (lastKnownAssignedIds !== null) {
       const hasNewOrder = activeIdsNow.some(id => !lastKnownAssignedIds.has(id));
       if (hasNewOrder) playRiderBellIfActive();
@@ -633,6 +693,16 @@ Order #${o.token} buyer ko deliver ho gaya & ETA: Done auto-update hoga.`;
       payLabel: selPay === 'COD' ? 'CASH (COD)' : (selPay === 'UPI' ? 'UPI (Prepaid)' : 'All (CASH + UPI)')
     });
 
+    // Skip redundant DOM rewrite during 3s poll if state & filters are identical (prevents tap/click loss!)
+    const sig = JSON.stringify({
+      selRider, selRoute, selPay, fromDate, toDate, selStage, activeRiderPhone, supervisorMode,
+      orders: filtered.map(o => [o.id, o.status, o.deliveryStage, o.deliveryEta, o.deliveryBoyName, o.routeName, o.totalAmount, o.paymentMethod])
+    });
+    if (!forceRebuild && sig === lastRenderSignature) {
+      return;
+    }
+    lastRenderSignature = sig;
+
     const kpiEl = document.getElementById('del-portal-kpi-cards');
     if (kpiEl) {
       kpiEl.innerHTML = `
@@ -643,7 +713,7 @@ Order #${o.token} buyer ko deliver ho gaya & ETA: Done auto-update hoga.`;
             <div class="text-[11px] text-stone-600 mt-1">Collected Cash Due Now • In-Transit COD: <strong>₹${codPendingDelivery.toFixed(0)}</strong></div>
           </div>
           <button type="button" id="btn-del-cash-handover" onclick="requestCodCashHandoverAtCounter()"
-            class="w-full py-2.5 px-3 rounded-xl bg-amber-500 hover:bg-amber-600 active:scale-[0.99] text-stone-950 text-xs font-extrabold shadow-md ring-2 ring-amber-300 transition no-print">
+            class="w-full py-2.5 px-3 rounded-xl bg-amber-500 hover:bg-amber-600 active:scale-[0.99] text-stone-950 text-xs font-extrabold shadow-md ring-2 ring-amber-300 transition">
             💵 Cash Deposited at Counter
           </button>
         </div>
@@ -670,7 +740,6 @@ Order #${o.token} buyer ko deliver ho gaya & ETA: Done auto-update hoga.`;
       `;
     }
 
-    // Rider-wise COD & Payable Breakdown
     const riderMap = {};
     validOrders.forEach(o => {
       const rKey = String(o.deliveryBoyName || '').trim() || 'Unassigned';
@@ -678,7 +747,7 @@ Order #${o.token} buyer ko deliver ho gaya & ETA: Done auto-update hoga.`;
       riderMap[rKey].totalOrders += 1;
       const amt = Number(o.totalAmount || 0);
       const isCod = String(o.paymentMethod || '').toUpperCase() === 'CASH';
-      const isDelDone = o.status === 'Delivered' || o.status === 'Completed' || o.deliveryStage === 'Delivered';
+      const isDelDone = isOrderDeliveredState(o);
       const dStg = String(o.deliveryStage || '').trim();
       if (isCod) {
         if (isDelDone && dStg !== 'Handover Pending' && dStg !== 'Cash Verified') riderMap[rKey].codCollected += amt;
@@ -702,12 +771,10 @@ Order #${o.token} buyer ko deliver ho gaya & ETA: Done auto-update hoga.`;
             <span class="text-amber-900">COD Total: <strong>₹${(rm.codCollected + rm.codPending).toFixed(0)}</strong></span>
             <span class="text-rose-700">Payable: <strong>₹${rm.codCollected.toFixed(0)}</strong></span>
           </div>
-
         </div>
       `).join('');
     }
 
-    // Render Delivery Order Cards
     const gridEl = document.getElementById('del-portal-orders-grid');
     if (!gridEl) return;
     if (!filtered.length) {
@@ -719,8 +786,7 @@ Order #${o.token} buyer ko deliver ho gaya & ETA: Done auto-update hoga.`;
 
     gridEl.innerHTML = filtered.map(o => {
       const isCod = String(o.paymentMethod || '').toUpperCase() === 'CASH';
-      const curStgStr = String(o.deliveryStage || '').trim();
-      const isDelivered = o.status === 'Delivered' || o.status === 'Completed' || ['Delivered', 'Handover Pending', 'Cash Verified'].includes(curStgStr);
+      const isDelivered = isOrderDeliveredState(o);
       const cleanBuyerPhone = String(o.buyerPhone || '').replace(/[^\d+]/g, '');
       const hasGps = /^https?:\/\//i.test(String(o.gpsLink || '').trim());
 
@@ -748,12 +814,12 @@ Order #${o.token} buyer ko deliver ho gaya & ETA: Done auto-update hoga.`;
             <div class="p-3 rounded-xl bg-sky-50/70 border border-sky-200/80 text-xs space-y-1.5">
               <div class="flex items-center justify-between gap-2 flex-wrap">
                 <span class="font-extrabold text-sky-950">🗺️ Route (AI): <span class="px-2 py-0.5 rounded bg-amber-100 text-amber-950">${API.escapeHTML(o.routeName || 'General Area')}</span></span>
-                ${o.deliveryEta ? `<span class="font-mono text-[10px] font-bold text-sky-800">⏱️ ETA: ${API.escapeHTML(o.deliveryEta)}</span>` : ''}
+                <span class="font-mono text-[10px] font-bold ${isDelivered ? 'text-emerald-700' : 'text-sky-800'}">⏱️ ETA: ${isDelivered ? 'Done' : API.escapeHTML(o.deliveryEta || 'Not Set')}</span>
               </div>
               <div class="flex items-start justify-between gap-2">
                 <div class="text-stone-800 min-w-0"><strong>📍 Address (W):</strong> ${API.escapeHTML(o.address || 'Address not provided')}</div>
                 <button type="button" onclick="copyDeliveryAddressFromPortal('${API.escapeHTML(String(o.id))}')"
-                  class="px-2 py-0.5 rounded-md bg-white hover:bg-amber-50 border border-stone-300 text-[10px] font-bold text-stone-800 shrink-0 no-print">📋 Copy</button>
+                  class="px-2 py-0.5 rounded-md bg-white hover:bg-amber-50 border border-stone-300 text-[10px] font-bold text-stone-800 shrink-0">📋 Copy</button>
               </div>
               <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
                 ${hasGps
@@ -770,7 +836,7 @@ Order #${o.token} buyer ko deliver ho gaya & ETA: Done auto-update hoga.`;
                 <div class="font-mono text-[11px] text-stone-500">${API.escapeHTML(o.buyerPhone || '')}</div>
               </div>
               ${cleanBuyerPhone ? `
-                <div class="flex items-center gap-1.5 no-print">
+                <div class="flex items-center gap-1.5">
                   <a href="tel:${API.escapeHTML(cleanBuyerPhone)}" class="px-2.5 py-1 rounded-lg bg-white border border-stone-300 text-[11px] font-bold text-sky-800">📞 Call</a>
                   <a href="https://wa.me/${API.escapeHTML(cleanBuyerPhone.replace(/^\+/, ''))}" target="_blank" rel="noopener noreferrer" class="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-bold">💬 WhatsApp</a>
                 </div>
@@ -784,7 +850,7 @@ Order #${o.token} buyer ko deliver ho gaya & ETA: Done auto-update hoga.`;
           </div>
 
           <!-- Quick 1-Tap ETA Chips (Auto-locked to Done on Delivered) -->
-          <div class="pt-2 border-t border-stone-100 space-y-1.5 no-print">
+          <div class="pt-2 border-t border-stone-100 space-y-1.5">
             <div class="flex items-center justify-between">
               <span class="text-[10px] font-extrabold uppercase tracking-wider text-amber-900">⏱️ ETA Update</span>
               <span class="font-mono text-[10px] font-bold ${isDelivered ? 'text-emerald-700' : 'text-stone-500'}">${isDelivered ? 'Done (Locked)' : API.escapeHTML(o.deliveryEta || 'Not Set')}</span>
@@ -805,7 +871,7 @@ Order #${o.token} buyer ko deliver ho gaya & ETA: Done auto-update hoga.`;
           </div>
 
           <!-- Quick Delivery Stage Controls -->
-          <div class="pt-1.5 flex flex-wrap gap-1.5 no-print">
+          <div class="pt-1.5 flex flex-wrap gap-1.5">
             ${stages.map(stg => {
               const isCur = String(o.deliveryStage || '') === stg || (stg === 'Delivered' && isDelivered);
               const isStageLocked = isDelivered && stg !== 'Delivered';
@@ -838,7 +904,7 @@ Order #${o.token} buyer ko deliver ho gaya & ETA: Done auto-update hoga.`;
     API.startAutoSync({
       role: 'syncDelivery',
       intervalMs: CFG.ADMIN_SYNC_INTERVAL_MS || 3000,
-      onUpdate: () => renderDeliveryPortal(),
+      onUpdate: () => renderDeliveryPortal(false),
       onStatusChange: (status, detail) => {
         const icon = document.getElementById('del-sync-icon');
         const label = document.getElementById('del-sync-label');

@@ -13,16 +13,16 @@
 </head>
 <body class="text-stone-900 min-h-screen flex flex-col selection:bg-sky-300 selection:text-sky-950">
 
-  <div id="toast-container" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-[calc(100%-2rem)] pointer-events-none"></div>
+  <div id="toast-container" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-[calc(100%-2rem)] pointer-events-none no-print"></div>
 
   <!-- DELIVERY RIDER SIGN-IN / SELECT OVERLAY -->
-  <div id="delivery-login-screen" class="fixed inset-0 z-40 bg-gradient-to-br from-[#0c1e2e] via-[#132f46] to-[#0a1724] flex items-center justify-center p-4">
+  <div id="delivery-login-screen" class="fixed inset-0 z-40 bg-gradient-to-br from-[#0c1e2e] via-[#132f46] to-[#0a1724] flex items-center justify-center p-4 no-print">
     <div class="bg-white rounded-3xl max-w-sm w-full p-6 sm:p-7 shadow-2xl border border-sky-200/50 space-y-5">
       <div class="text-center space-y-1.5">
         <div class="w-14 h-14 rounded-2xl bg-gradient-to-br from-sky-500 to-blue-700 text-white flex items-center justify-center text-2xl mx-auto shadow-lg">🛵</div>
         <h1 class="text-xl font-extrabold text-stone-900">DAILY2KART Delivery Portal</h1>
         <p class="text-xs text-stone-500">Enter your registered Delivery Boy Mobile Number</p>
-        <p class="text-[10px] font-mono text-sky-700 font-bold">Build: V6.20.63 • Live Route &amp; COD Tracker</p>
+        <p class="text-[10px] font-mono text-sky-700 font-bold">Build: V6.20.64 • Live Route &amp; COD Tracker</p>
       </div>
 
       <div class="space-y-3">
@@ -46,7 +46,7 @@
   </div>
 
   <!-- TOP DELIVERY PORTAL HEADER -->
-  <header class="sticky top-0 z-30 bg-gradient-to-r from-[#0f2940] via-[#163a59] to-[#0c2135] text-white border-b border-sky-400/20 shadow-lg">
+  <header class="sticky top-0 z-30 bg-gradient-to-r from-[#0f2940] via-[#163a59] to-[#0c2135] text-white border-b border-sky-400/20 shadow-lg no-print">
     <div class="max-w-7xl mx-auto px-3 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-2">
       <div class="flex items-center gap-2.5 min-w-0">
         <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-sky-400 to-blue-600 text-white font-extrabold flex items-center justify-center text-lg shadow shrink-0">🛵</div>
@@ -54,19 +54,34 @@
           <div class="flex items-center gap-2 flex-wrap">
             <span id="del-header-brand" class="font-extrabold text-sm sm:text-base tracking-tight truncate">DAILY2KART Delivery</span>
             <span id="del-active-rider-badge" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-400/20 text-sky-200 border border-sky-300/30">All Riders</span>
-            <span class="px-2 py-0.5 rounded-full text-[10px] font-mono font-extrabold bg-amber-400/20 text-amber-200 border border-amber-300/30">V6.20.63</span>
+            <span class="px-2 py-0.5 rounded-full text-[10px] font-mono font-extrabold bg-amber-400/20 text-amber-200 border border-amber-300/30">V6.20.64</span>
           </div>
           <div class="text-[11px] text-sky-200/80">3s Auto-Sync • Route, GPS Pin &amp; COD Settlement</div>
         </div>
       </div>
 
       <div class="flex items-center gap-2 flex-wrap">
+        <div class="inline-flex items-center gap-1 p-1 rounded-xl bg-white/10 border border-white/15" title="Toggle Rider Duty Alert Mode (3s Sync stays active)">
+          <span class="text-[10px] font-extrabold text-sky-200 px-1.5">Rider:</span>
+          <button type="button" id="btn-rider-mode-active" onclick="setDeliveryRiderMode('active')"
+            class="px-2.5 py-1 rounded-lg bg-emerald-500 text-white text-[11px] font-extrabold shadow-sm transition">
+            🛵 Active
+          </button>
+          <button type="button" id="btn-rider-mode-silent" onclick="setDeliveryRiderMode('silent')"
+            class="px-2.5 py-1 rounded-lg text-sky-200 hover:text-white text-[11px] font-bold transition">
+            🔕 Silent
+          </button>
+        </div>
         <button type="button" id="del-sync-pill" onclick="forceDeliveryPortalSync()"
           class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-100 text-emerald-900 border border-emerald-300 text-xs font-extrabold shadow-sm">
           <span id="del-sync-icon">✅</span>
           <span id="del-sync-label">Sheet Synced</span>
         </button>
-        <button type="button" onclick="window.print()"
+        <button type="button" id="btn-del-cash-handover-hdr" onclick="requestCodCashHandoverAtCounter()"
+          class="px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 text-xs font-extrabold shadow-sm">
+          💵 Cash Deposited at Counter
+        </button>
+        <button type="button" onclick="printAssignedDeliveryRoute()"
           class="px-3 py-1.5 rounded-xl bg-white hover:bg-stone-100 text-stone-800 text-xs font-bold shadow-sm">
           🖨️ Print Route
         </button>
@@ -78,51 +93,117 @@
     </div>
   </header>
 
-  <main id="delivery-route-printable" class="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 py-5 space-y-5">
+  <main id="delivery-screen-workspace" class="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 py-5 space-y-5 no-print">
+    <!-- FILTER BAR: DELIVERY BOY WISE + ROUTE NAME (AI CELL) WISE + ORDER CASH/UPI + DATE + STAGE -->
     <section class="bg-white rounded-2xl border border-sky-200 p-4 shadow-sm space-y-3">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 class="font-extrabold text-base text-stone-900">📍 Delivery Route Sheet &amp; COD Collection</h2>
-          <p class="text-xs text-stone-500">Filter by Delivery Boy, Route Name (AI), Date, or Stage • Tap GPS Pin for Google Maps navigation</p>
+          <p class="text-xs text-stone-500">Filter by Delivery Boy, Route Name (AI), Order Type (CASH / UPI), Date, or Stage</p>
         </div>
-        <div class="flex gap-1.5 no-print">
-          <button type="button" onclick="setDeliveryDateFilter('today')" class="px-2.5 py-1 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-900 border border-sky-200 text-xs font-bold">Today</button>
-          <button type="button" onclick="setDeliveryDateFilter('all')" class="px-2.5 py-1 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-800 text-xs font-bold">All Dates</button>
+        <div class="flex flex-wrap items-center gap-1.5">
+          <div class="inline-flex items-center gap-1 p-1 rounded-xl bg-stone-100 border border-stone-200">
+            <span class="text-[10px] font-extrabold text-stone-600 px-1.5">Order:</span>
+            <button type="button" id="btn-order-type-all" onclick="setDeliveryOrderTypePill('all')"
+              class="px-2.5 py-1 rounded-lg bg-stone-900 text-white text-[11px] font-extrabold transition">All</button>
+            <button type="button" id="btn-order-type-CASH" onclick="setDeliveryOrderTypePill('CASH')"
+              class="px-2.5 py-1 rounded-lg text-stone-700 hover:bg-white text-[11px] font-extrabold transition">💵 CASH</button>
+            <button type="button" id="btn-order-type-UPI" onclick="setDeliveryOrderTypePill('UPI')"
+              class="px-2.5 py-1 rounded-lg text-stone-700 hover:bg-white text-[11px] font-extrabold transition">📱 UPI</button>
+          </div>
+          <button type="button" onclick="setDeliveryDateFilter('today')" class="px-2.5 py-1.5 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-900 border border-sky-200 text-xs font-bold">Today</button>
+          <button type="button" onclick="setDeliveryDateFilter('all')" class="px-2.5 py-1.5 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-800 text-xs font-bold">All Dates</button>
         </div>
       </div>
 
-      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
         <div>
           <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">🛵 Delivery Boy Wise</label>
-          <select id="del-portal-rider-filter" onchange="renderDeliveryPortal()" class="w-full px-3 py-2 rounded-xl border border-sky-300 bg-sky-50/40 text-xs font-bold text-stone-900">
+          <select id="del-portal-rider-filter" onchange="renderDeliveryPortal(true)" class="w-full px-3 py-2 rounded-xl border border-sky-300 bg-sky-50/40 text-xs font-bold text-stone-900">
             <option value="all">All Delivery Boys</option>
           </select>
         </div>
         <div>
           <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">🗺️ Route Name (Orders AI)</label>
-          <select id="del-portal-route-filter" onchange="renderDeliveryPortal()" class="w-full px-3 py-2 rounded-xl border border-amber-300 bg-amber-50/40 text-xs font-bold text-stone-900">
+          <select id="del-portal-route-filter" onchange="renderDeliveryPortal(true)" class="w-full px-3 py-2 rounded-xl border border-amber-300 bg-amber-50/40 text-xs font-bold text-stone-900">
             <option value="all">All Routes</option>
           </select>
         </div>
         <div>
-          <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">📅 Order Date</label>
-          <input id="del-portal-date-filter" type="date" onchange="renderDeliveryPortal()" class="w-full px-3 py-2 rounded-xl border border-stone-300 font-mono text-xs" />
+          <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">💳 Order: CASH / UPI</label>
+          <select id="del-portal-pay-filter" onchange="syncOrderTypePillsFromSelect(); renderDeliveryPortal(true)" class="w-full px-3 py-2 rounded-xl border border-emerald-300 bg-emerald-50/40 text-xs font-bold text-stone-900">
+            <option value="all">All (CASH + UPI)</option>
+            <option value="CASH">💵 CASH (COD)</option>
+            <option value="UPI">📱 UPI (Prepaid)</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">📅 From / To Custom Date</label>
+          <div class="grid grid-cols-2 gap-1">
+            <input id="del-portal-from-date" type="date" title="From Date" onchange="renderDeliveryPortal(true)" class="w-full px-1.5 py-2 rounded-xl border border-stone-300 font-mono text-[11px]" />
+            <input id="del-portal-to-date" type="date" title="To Date" onchange="renderDeliveryPortal(true)" class="w-full px-1.5 py-2 rounded-xl border border-stone-300 font-mono text-[11px]" />
+          </div>
         </div>
         <div>
           <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">📦 Delivery Stage</label>
-          <select id="del-portal-stage-filter" onchange="renderDeliveryPortal()" class="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white text-xs font-bold">
+          <select id="del-portal-stage-filter" onchange="renderDeliveryPortal(true)" class="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white text-xs font-bold">
             <option value="all">All Active &amp; Delivered</option>
             <option value="active">⏳ Pending / Out for Delivery</option>
             <option value="Delivered">✅ Delivered Only</option>
+            <option value="Buyer Not Received">⚠️ Buyer Not Received</option>
           </select>
         </div>
       </div>
     </section>
 
+    <!-- COD CASH COLLECTION & DELIVERY BOY PAYABLE AMOUNT SUMMARY STRIP -->
     <section id="del-portal-kpi-cards" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5"></section>
+
+    <!-- RIDER-WISE SETTLEMENT BREAKDOWN -->
     <section id="del-portal-rider-breakdown" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3"></section>
+
+    <!-- DELIVERY ORDER CARDS (ADDRESS W, GPS LINK AG, ROUTE NAME AI, COD / ONLINE) -->
     <section id="del-portal-orders-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"></section>
   </main>
+
+  <!-- DEDICATED A4 ASSIGNED-ONLY DATE-WISE ROUTE PRINT SHEET (Strictly hidden on screen, shown ONLY in @media print) -->
+  <section id="delivery-route-printable" aria-hidden="true"></section>
+
+  <!-- REUSABLE ✔️ OK SUCCESSFULLY / ERROR POPUP MODAL -->
+  <div id="modal-delivery-ok-popup" class="fixed inset-0 z-[70] hidden bg-stone-950/75 backdrop-blur-sm flex items-center justify-center p-4 no-print" onclick="if(event.target===this) closeDeliveryOkPopup()">
+    <div id="del-popup-card" class="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border-2 border-emerald-300 text-center space-y-4">
+      <div id="del-popup-icon" class="w-14 h-14 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center text-3xl font-extrabold mx-auto shadow-sm">✔️</div>
+      <div class="space-y-1.5">
+        <h3 id="del-popup-title" class="text-lg font-extrabold text-stone-900">✔️ OK Successfully</h3>
+        <p id="del-popup-desc" class="text-xs text-stone-600 leading-relaxed whitespace-pre-line">Updated &amp; synced with Google Sheet.</p>
+      </div>
+      <button type="button" id="btn-del-popup-ok" onclick="closeDeliveryOkPopup()"
+        class="w-full py-2.5 px-5 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white text-sm font-extrabold shadow-sm transition">
+        ✔️ OK
+      </button>
+    </div>
+  </div>
+
+  <!-- REUSABLE CONFIRMATION MODAL (Non-blocking replacement for browser confirm()) -->
+  <div id="modal-delivery-confirm" class="fixed inset-0 z-[65] hidden bg-stone-950/75 backdrop-blur-sm flex items-center justify-center p-4 no-print" onclick="if(event.target===this) resolveDeliveryConfirmModal(false)">
+    <div class="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border-2 border-amber-300 text-center space-y-4">
+      <div id="del-confirm-icon" class="w-14 h-14 rounded-2xl bg-amber-100 text-amber-800 flex items-center justify-center text-3xl font-extrabold mx-auto shadow-sm">💵</div>
+      <div class="space-y-1.5">
+        <h3 id="del-confirm-title" class="text-lg font-extrabold text-stone-900">Confirm Action</h3>
+        <p id="del-confirm-desc" class="text-xs text-stone-600 leading-relaxed whitespace-pre-line"></p>
+      </div>
+      <div class="grid grid-cols-2 gap-2.5 pt-1">
+        <button type="button" onclick="resolveDeliveryConfirmModal(false)"
+          class="py-2.5 px-4 rounded-xl border border-stone-300 hover:bg-stone-100 text-stone-800 text-xs font-extrabold transition">
+          Cancel
+        </button>
+        <button type="button" id="btn-del-confirm-yes" onclick="resolveDeliveryConfirmModal(true)"
+          class="py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-sm transition">
+          ✔️ Confirm
+        </button>
+      </div>
+    </div>
+  </div>
 
   <script src="../js/config.js"></script>
   <script src="../js/api.js"></script>
