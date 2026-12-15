@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.73 - LIVE)
+ * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.75 - LIVE)
  * ============================================================================
  */
 
@@ -173,7 +173,7 @@
   };
 
   window.backupDatabaseJson = function () {
-    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.73', state: API.getState() };
+    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.75', state: API.getState() };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -1118,6 +1118,10 @@
       const side = String(e.entrySide || '').trim();
 
       if (vid.startsWith('VCH-CODREC-')) return;
+      if (vid.startsWith('VCH-UPIREV-')) {
+        payments.push(e);
+        return;
+      }
 
       if (side === 'Cr' && accType === 'Income') {
         receipts.push(e);
@@ -1604,6 +1608,7 @@
       const narLow = String(r.narration || '').toLowerCase();
       if (vCode.startsWith('COD-') && narLow.includes('received')) return 'Cr'; // Cash added from delivery boy -> CR (+)
       if (vCode.startsWith('SUP-') || narLow.includes('vendor payment')) return 'Dr'; // Vendor payment from cash -> DR (-)
+      if (vCode.startsWith('SAL-') || narLow.includes('salary payout')) return 'Dr'; // Salary payout from cash -> DR (-)
       return String(r.entrySide || 'Dr').trim() === 'Cr' ? 'Cr' : 'Dr';
     }
 
@@ -2117,7 +2122,7 @@
         if (vC.startsWith('COD-') && narLow.includes('received')) {
           return { drAmt: 0, crAmt: amt, delta: amt };
         }
-        if (vC.startsWith('SUP-') || narLow.includes('vendor payment')) {
+        if (vC.startsWith('SUP-') || narLow.includes('vendor payment') || vC.startsWith('SAL-') || narLow.includes('salary payout')) {
           return { drAmt: amt, crAmt: 0, delta: -amt };
         }
       }
@@ -5449,12 +5454,15 @@
       const payId = `PAY-${monthStr.replace('-', '')}-${s.id}`;
       const existingPay = savedPayroll.find(p => String(p.id) === payId);
 
+      const resolvedSubLdg = String(s.subLedgerId || '').trim() ||
+        ((String(s.id || '').trim() === 'STF-101' || String(s.name || '').toLowerCase().includes('nirmal')) ? 'LDG-26244' : 'LDG-26244');
       return {
         id: payId,
         month: monthStr,
         staffId: s.id,
         staffName: s.name,
         role: s.role,
+        subLedgerId: resolvedSubLdg,
         monthDays,
         presentDays: pDays,
         absentDays: aDays,
@@ -5556,7 +5564,7 @@
       payTbody.innerHTML = payrollRows.length
         ? payrollRows.map(r => `
             <tr>
-              <td class="py-2.5 px-3 font-bold text-stone-900">${API.escapeHTML(r.staffName)}<div class="text-[10px] font-normal text-stone-500">${API.escapeHTML(r.role)} • ${r.payableDays}/${r.monthDays} payable days</div></td>
+              <td class="py-2.5 px-3 font-bold text-stone-900">${API.escapeHTML(r.staffName)}<div class="text-[10px] font-normal text-stone-500">${API.escapeHTML(r.role)} • <span class="font-mono font-bold text-indigo-800">${API.escapeHTML(r.subLedgerId || 'LDG-26244')}</span> (LDG-9) • ${r.payableDays}/${r.monthDays} days</div></td>
               <td class="py-2.5 px-3 text-center font-mono">
                 <span class="text-emerald-700 font-bold">${r.presentDays}P</span> /
                 <span class="text-rose-700 font-bold">${r.absentDays}A</span> /

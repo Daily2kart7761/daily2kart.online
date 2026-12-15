@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.73 - LIVE)
+ * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.75 - LIVE)
  * ============================================================================
  */
 
@@ -723,7 +723,24 @@
 
     if (saleVch && !alreadyRev && amt > 0) {
       const isDeliveryCod = String(orderObj.mode || '').trim() === 'Delivery' && String(orderObj.paymentMethod || '').toUpperCase() === 'CASH';
+      const isUpiOrder = !isDeliveryCod && String(orderObj.paymentMethod || '').toUpperCase() === 'UPI';
       const riderTag = String(orderObj.deliveryBoyName || '').trim() || 'Unassigned';
+      let upiAcc = null;
+      if (isUpiOrder) {
+        try {
+          const rawCb = st.settings && st.settings.cash_bank_accounts;
+          const parsedCb = typeof rawCb === 'string' ? JSON.parse(rawCb) : rawCb;
+          if (Array.isArray(parsedCb)) {
+            upiAcc = parsedCb.find(a => {
+              const t = String(a.subType || a.accountType || '').trim().toLowerCase();
+              return t.includes('upi') || t.includes('wallet');
+            }) || null;
+          }
+        } catch (_) {}
+      }
+      const upiLedgerLabel = upiAcc ? String(upiAcc.name || upiAcc.accountName || 'Online ~Inhouse Sales UPI Gateway').trim() : 'Online ~Inhouse Sales UPI Gateway';
+      const upiSubId = upiAcc ? String(upiAcc.id || '').trim() : '';
+
       st.accountingEntries.unshift({
         id: revId,
         date: now.slice(0, 10),
@@ -733,11 +750,33 @@
         accountType: 'Income',
         entrySide: 'Dr',
         amount: amt,
-        paymentMode: isDeliveryCod ? 'COD Receivable' : (orderObj.paymentMethod || 'Cash'),
+        paymentMode: isDeliveryCod ? 'COD Receivable' : (isUpiOrder ? upiLedgerLabel : (orderObj.paymentMethod || 'Cash')),
         narration: `Auto-reversal for ${status} Order #${orderObj.token} (${orderObj.buyerName || 'Guest'})`,
         createdBy: orderObj.processedBy || 'Auto-POS',
-        updatedAt: now
+        updatedAt: now,
+        subAccountId: isUpiOrder ? upiSubId : ''
       });
+
+      if (isUpiOrder) {
+        const upiRevId = 'VCH-UPIREV-' + String(orderObj.id).trim();
+        if (!st.accountingEntries.some(e => String(e.id).trim() === upiRevId)) {
+          st.accountingEntries.unshift({
+            id: upiRevId,
+            date: now.slice(0, 10),
+            voucherNo: 'REV-#' + (orderObj.token || ''),
+            ledgerId: 'LDG-5',
+            ledgerName: upiLedgerLabel,
+            accountType: 'Asset',
+            entrySide: 'Dr',
+            amount: amt,
+            paymentMode: upiLedgerLabel,
+            narration: `UPI / Cashfree Refund Reversal (${status}) Order #${orderObj.token} (${orderObj.buyerName || 'Guest'})`,
+            createdBy: orderObj.processedBy || 'Auto-POS',
+            updatedAt: now,
+            subAccountId: upiSubId
+          });
+        }
+      }
       if (isDeliveryCod) {
         const codRevId = 'VCH-CODREV-' + String(orderObj.id).trim();
         if (!st.accountingEntries.some(e => String(e.id).trim() === codRevId)) {
