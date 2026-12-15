@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/buyer.js — LUXURY BUYER PORTAL + CASHFREE PG SDK CHECKOUT & REDIRECT (V6.20.69 - LIVE)
+ * js/buyer.js — LUXURY BUYER PORTAL + CASHFREE PG SDK CHECKOUT & REDIRECT (V6.20.70 - LIVE)
  * ============================================================================
  */
 
@@ -8,6 +8,59 @@
   const CFG = window.POS_CONFIG || {};
   const K = CFG.STORAGE_KEYS;
   const API = window.POS_API;
+
+
+  const CART_TTL_MS = 24 * 60 * 60 * 1000;
+  function getBuyerCartStorageKey(buyerObj) {
+    const active = buyerObj || getActiveBuyer();
+    const p10 = active ? normalizePhone10(active.phone) : '';
+    return p10 ? `cc_buyer_cart_v6_user_${p10}` : 'cc_buyer_cart_v6_guest';
+  }
+
+  function persistCartStateToStorage() {
+    try {
+      const key = getBuyerCartStorageKey();
+      const payload = {
+        savedAt: Date.now(),
+        cart: Array.isArray(cart) ? cart : [],
+        appliedCoupon: appliedCoupon || null,
+        activeComboOffer: activeComboOffer || null
+      };
+      localStorage.setItem(key, JSON.stringify(payload));
+      localStorage.setItem('cc_buyer_cart_v6_last', JSON.stringify(payload));
+    } catch (_) {}
+  }
+
+  function restoreCartStateFromStorage(buyerObj) {
+    try {
+      const key = getBuyerCartStorageKey(buyerObj);
+      let raw = localStorage.getItem(key);
+      if (!raw && !buyerObj) {
+        raw = localStorage.getItem('cc_buyer_cart_v6_last');
+      }
+      if (!raw) {
+        cart = [];
+        appliedCoupon = null;
+        activeComboOffer = null;
+        return;
+      }
+      const parsed = JSON.parse(raw);
+      if (!parsed || !parsed.savedAt || (Date.now() - Number(parsed.savedAt)) > CART_TTL_MS) {
+        localStorage.removeItem(key);
+        cart = [];
+        appliedCoupon = null;
+        activeComboOffer = null;
+        return;
+      }
+      cart = Array.isArray(parsed.cart) ? parsed.cart : [];
+      appliedCoupon = parsed.appliedCoupon || null;
+      activeComboOffer = parsed.activeComboOffer || null;
+    } catch (_) {
+      cart = [];
+      appliedCoupon = null;
+      activeComboOffer = null;
+    }
+  }
 
   let selectedCategory = 'all';
   let selectedDietary = 'All';
@@ -946,6 +999,7 @@
     const ex = cart.find(c => String(c.itemId) === lineKey);
     if (ex) ex.qty += 1;
     else cart.push({ itemId: lineKey, baseItemId: String(item.id), name: lineName, price: linePrice, qty: 1 });
+    persistCartStateToStorage();
     if (!silent) { renderBuyerMenu(); renderCart(); }
   };
 
@@ -954,11 +1008,12 @@
     if (idx === -1) return;
     cart[idx].qty += delta;
     if (cart[idx].qty <= 0) cart.splice(idx, 1);
+    persistCartStateToStorage();
     renderBuyerMenu();
     renderCart();
   };
 
-  window.clearCart = function () { cart = []; appliedCoupon = null; activeComboOffer = null; document.getElementById('cart-coupon-status').classList.add('hidden'); renderBuyerMenu(); renderCart(); };
+  window.clearCart = function () { cart = []; appliedCoupon = null; activeComboOffer = null; persistCartStateToStorage(); document.getElementById('cart-coupon-status').classList.add('hidden'); renderBuyerMenu(); renderCart(); };
 
   window.setCartMode = function (mode) {
     cartMode = mode;
@@ -1307,6 +1362,46 @@
     }
   }
 
+  function refineBuyerHighAccuracyPos(timeoutMs = 5500) {
+    return new Promise((resolve) => {
+      if (!navigator.geolocation || typeof navigator.geolocation.watchPosition !== 'function') {
+        resolve(null);
+        return;
+      }
+      let best = null;
+      let done = false;
+      let wId = null;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        if (wId !== null) {
+          try { navigator.geolocation.clearWatch(wId); } catch (_) {}
+        }
+        resolve(best);
+      };
+      const tmr = setTimeout(finish, timeoutMs);
+      try {
+        wId = navigator.geolocation.watchPosition(
+          p => {
+            if (!p || !p.coords) return;
+            const acc = Number(p.coords.accuracy || 999999);
+            const bestAcc = best && best.coords ? Number(best.coords.accuracy || 999999) : 999999;
+            if (!best || acc <= bestAcc) best = p;
+            if (acc > 0 && acc <= 20) {
+              clearTimeout(tmr);
+              finish();
+            }
+          },
+          () => { clearTimeout(tmr); finish(); },
+          { enableHighAccuracy: true, maximumAge: 0, timeout: timeoutMs }
+        );
+      } catch (_) {
+        clearTimeout(tmr);
+        finish();
+      }
+    });
+  }
+
   window.captureGpsLocation = async function () {
     const btn = document.getElementById('btn-capture-gps');
     const bar = document.getElementById('cart-gps-status-bar');
@@ -1322,26 +1417,33 @@
 
     if (btn) {
       btn.disabled = true;
-      btn.innerHTML = '<span>⏳ Detecting GPS Location...</span>';
+      btn.innerHTML = '<span>⏳ Locking Accurate GPS Pin...</span>';
     }
 
     try {
       let pos = null;
-      let modeUsed = 'High-Accuracy GPS';
       try {
-        // Stage 1: Fast 6-second high-accuracy satellite lock
-        pos = await getPositionPromise({ enableHighAccuracy: true, timeout: 6000, maximumAge: 15000 });
+        pos = await getPositionPromise({ enableHighAccuracy: true, timeout: 6000, maximumAge: 0 });
       } catch (stage1Err) {
         if (stage1Err && stage1Err.code === 1) {
-          throw stage1Err; // Permission denied — do not retry
+          throw stage1Err;
         }
-        // Stage 2: Indoor Wi-Fi / Mobile Network fallback without showing timeout error
-        modeUsed = 'Network Location';
-        pos = await getPositionPromise({ enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 });
+      }
+
+      const refinedPos = await refineBuyerHighAccuracyPos(5500);
+      if (refinedPos && refinedPos.coords) {
+        const curAcc = pos && pos.coords ? Number(pos.coords.accuracy || 999999) : 999999;
+        const refAcc = Number(refinedPos.coords.accuracy || 999999);
+        if (!pos || refAcc <= curAcc) pos = refinedPos;
+      }
+
+      if (!pos || !pos.coords) {
+        pos = await getPositionPromise({ enableHighAccuracy: false, timeout: 10000, maximumAge: 30000 });
       }
 
       const lat = Number(pos.coords.latitude).toFixed(6);
       const lng = Number(pos.coords.longitude).toFixed(6);
+      const accMeters = Math.max(1, Math.round(Number(pos.coords.accuracy || 0)));
       const mapUrl = `https://www.google.com/maps?q=${lat},${lng}`;
 
       capturedGpsState.lat = lat;
@@ -1350,7 +1452,7 @@
 
       if (bar) bar.classList.remove('hidden');
       if (mapLinkEl) mapLinkEl.href = mapUrl;
-      if (statusTxt) statusTxt.textContent = `⏳ Fetching readable address (${lat}, ${lng})...`;
+      if (statusTxt) statusTxt.textContent = `⏳ Pin (${lat}, ${lng} ±${accMeters}m) — fetching address...`;
 
       let finalAddress = '';
       let finalRoute = '';
@@ -1358,10 +1460,10 @@
         const geo = await reverseGeocodeNominatim(lat, lng);
         finalAddress = geo.readable || `GPS Pin: ${lat}, ${lng}`;
         finalRoute = geo.routeLabel || '';
-        if (statusTxt) statusTxt.textContent = `✅ ${modeUsed} Address Captured`;
+        if (statusTxt) statusTxt.textContent = `✅ Accurate GPS Pin (±${accMeters}m) Ready`;
       } catch (_) {
         finalAddress = `GPS Pin: ${lat}, ${lng}`;
-        if (statusTxt) statusTxt.textContent = `✅ GPS Pin Captured (${lat}, ${lng})`;
+        if (statusTxt) statusTxt.textContent = `✅ GPS Pin (±${accMeters}m): ${lat}, ${lng}`;
       }
 
       if (addrBox) {
@@ -1378,7 +1480,7 @@
       }
       capturedGpsState.routeName = (routeBox && routeBox.value.trim()) || finalRoute;
 
-      showToast('📍 Delivery address auto-filled! You can add House/Landmark.', 'success');
+      showToast(`📍 Accurate GPS Pin (±${accMeters}m) & address ready!`, 'success');
     } catch (err) {
       const msg = (err && err.code === 1)
         ? 'Location permission denied. Please allow location or type address manually.'
@@ -1492,6 +1594,7 @@
     cart = [];
     appliedCoupon = null;
     activeComboOffer = null;
+    persistCartStateToStorage();
     capturedGpsState = { lat: '', lng: '', gpsLink: '', routeName: '', autoFilledAddress: '' };
     const routeInpEl = document.getElementById('cart-route-name');
     if (routeInpEl) routeInpEl.value = '';
@@ -1864,6 +1967,7 @@
     localStorage.setItem(K.ACTIVE_BUYER, phone);
     sessionStorage.setItem(K.ACTIVE_BUYER, phone);
 
+    restoreCartStateFromStorage(buyer);
     applyBuyerPrefsToTray(buyer);
     closeModal('modal-buyer-login');
     syncBuyerUI();
@@ -2107,6 +2211,7 @@
     sessionStorage.removeItem(K.ACTIVE_BUYER);
     localStorage.removeItem(K.PERSONAL_PIN);
     if (selectedDietary === 'Favorites') selectedDietary = 'All';
+    restoreCartStateFromStorage(null);
     closeModal('modal-buyer-profile');
     syncBuyerUI();
     showToast('Signed out', 'info');
@@ -2717,6 +2822,7 @@
       else if (vParam === 'support') setTimeout(() => { if (typeof openBuyerSupportModal === 'function') openBuyerSupportModal(); }, 250);
     } catch (_) {}
     const buyer = getActiveBuyer();
+    restoreCartStateFromStorage(buyer);
     if (buyer) applyBuyerPrefsToTray(buyer);
 
     API.startAutoSync({

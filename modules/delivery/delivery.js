@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * modules/delivery/delivery.js — DEDICATED DELIVERY BOY PORTAL (/delivery) (V6.20.69)
+ * modules/delivery/delivery.js — DEDICATED DELIVERY BOY PORTAL (/delivery) (V6.20.70)
  * ============================================================================
  */
 (function () {
