@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * modules/support/buyer-support.js — BUYER SUPPORT & HELP TICKET MODULE (V6.20.75 - LIVE)
+ * modules/support/buyer-support.js — BUYER SUPPORT & HELP TICKET MODULE (V6.20.76 - LIVE)
  * ============================================================================
  */
 

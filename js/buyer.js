@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/buyer.js — LUXURY BUYER PORTAL + CASHFREE PG SDK CHECKOUT & REDIRECT (V6.20.75 - LIVE)
+ * js/buyer.js — LUXURY BUYER PORTAL + CASHFREE PG SDK CHECKOUT & REDIRECT (V6.20.76 - LIVE)
  * ============================================================================
  */
 
@@ -2359,13 +2359,19 @@
           if (typeof window.Cashfree === 'function') {
             const cfInstance = window.Cashfree({ mode: 'production' });
             if (cfInstance && typeof cfInstance.checkout === 'function') {
-              showToast(`Opening Cashfree Popup (₹${formattedAmt})...`, 'info');
+              showToast(`Opening Cashfree Popup (₹${formattedAmt})... (Back option ready in 8s)`, 'info');
+              let canGoBackNow = false;
+              const backUnlockTimer = setTimeout(() => {
+                canGoBackNow = true;
+                showToast('⬅️ You can now tap Back / Cancel to return to your order.', 'info');
+              }, 8000);
               const checkoutPromise = cfInstance.checkout({
                 paymentSessionId: payload.paymentSessionId,
                 redirectTarget: '_modal'
               });
               if (checkoutPromise && typeof checkoutPromise.then === 'function') {
                 checkoutPromise.then((res) => {
+                  clearTimeout(backUnlockTimer);
                   const hasPaidMsg = Boolean(res && res.paymentDetails && res.paymentDetails.paymentMessage);
                   const isSuccessStatus = Boolean(res && res.paymentDetails && /^(success|paid|completed)$/i.test(String(res.paymentDetails.paymentStatus || '')));
                   if (hasPaidMsg || isSuccessStatus) {
@@ -2382,7 +2388,12 @@
                   }
                   window.openThankYouReturnPopup(order);
                 }).catch(() => {
-                  window.openThankYouReturnPopup(order);
+                  clearTimeout(backUnlockTimer);
+                  if (!canGoBackNow) {
+                    setTimeout(() => window.openThankYouReturnPopup(order), 800);
+                  } else {
+                    window.openThankYouReturnPopup(order);
+                  }
                 });
               }
               return;
