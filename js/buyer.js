@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/buyer.js — LUXURY BUYER PORTAL + CASHFREE PG SDK CHECKOUT & REDIRECT (V6.20.77 - LIVE)
+ * js/buyer.js — LUXURY BUYER PORTAL + CASHFREE PG SDK CHECKOUT & REDIRECT (V6.20.78 - LIVE)
  * ============================================================================
  */
 
@@ -1660,8 +1660,6 @@
 
     if (needsGateway) {
       try {
-        showCafePourLoader('Connecting to Cashfree...', 'Preparing UPI & QR checkout (3–5s)...', 3800);
-        await new Promise(r => setTimeout(r, 3200));
         await launchGatewayCheckoutForOrder(created);
       } catch (gwErr) {
         console.warn('[Gateway Launch Warning]:', gwErr);
@@ -2364,8 +2362,6 @@
 
   window.retryGatewayCheckoutFromReceipt = async function () {
     if (!lastReceiptOrder) return;
-    showCafePourLoader('Connecting to Cashfree...', 'Preparing UPI & QR checkout (3–5s)...', 3800);
-    await new Promise(r => setTimeout(r, 3200));
     await launchGatewayCheckoutForOrder(lastReceiptOrder);
   };
 
@@ -2375,8 +2371,8 @@
     const gw = st.settings.payment_gateway_config || {};
     if (!gw.enabled || !gw.provider || gw.provider === 'Direct UPI Only') return;
 
-    const baseHomeUrl = `${window.location.origin}${window.location.pathname}`;
-    const returnUrl = `${baseHomeUrl}?gateway_return=1&payment_status=success&orderId=${encodeURIComponent(order.id)}&token=${encodeURIComponent(order.token || '')}`;
+    const minLoaderTimer = new Promise(resolve => setTimeout(resolve, 2600));
+    showCafePourLoader('Brewing Cashfree Checkout...', 'Opening same-page UPI & QR payment (~3s)...', 0);
     onGatewayPayLinkOpened(order.id, order.token || '');
 
     const payBtn = document.getElementById('btn-launch-gw-checkout');
@@ -2386,7 +2382,10 @@
     }
 
     try {
-      const sessionRes = await API.pushMutation('createPaymentSession', {
+      const baseHomeUrl = `${window.location.origin}${window.location.pathname}`;
+      const returnUrl = `${baseHomeUrl}?gateway_return=1&payment_status=success&orderId=${encodeURIComponent(order.id)}&token=${encodeURIComponent(order.token || '')}`;
+
+      let sessionRes = await API.pushMutation('createPaymentSession', {
         orderId: order.id,
         token: order.token || '',
         amount: Number(order.totalAmount || 0),
@@ -2396,80 +2395,68 @@
         returnUrl
       });
 
-      const payload = (sessionRes && sessionRes.result) || sessionRes || {};
+      let payload = (sessionRes && sessionRes.result) || sessionRes || {};
+      if ((!payload || !payload.paymentSessionId) && String(payload.error || '').toLowerCase().includes('lock')) {
+        await new Promise(r => setTimeout(r, 900));
+        sessionRes = await API.pushMutation('createPaymentSession', {
+          orderId: order.id,
+          token: order.token || '',
+          amount: Number(order.totalAmount || 0),
+          buyerName: order.buyerName || 'Customer',
+          buyerPhone: order.buyerPhone || '',
+          paymentMethod: order.paymentMethod || 'UPI',
+          returnUrl
+        });
+        payload = (sessionRes && sessionRes.result) || sessionRes || {};
+      }
 
-      const fallbackFormUrl = payload.redirectUrl || payload.checkoutUrl || gw.checkoutUrl || 'https://cfpe.me/nirmalkumarparida';
+      await minLoaderTimer;
+
       const formattedAmt = Number(order.totalAmount || 0).toFixed(2);
-
-      if (gw.provider === 'Cashfree' && payload.paymentSessionId) {
+      if (gw.provider === 'Cashfree' && payload && payload.paymentSessionId && typeof window.Cashfree === 'function') {
         sessionStorage.setItem('cc_pending_gw_order', JSON.stringify({
           orderId: String(order.id || ''),
           token: String(order.token || ''),
           cfOrderId: String(payload.cfOrderId || '')
         }));
 
-        try {
-          if (typeof window.Cashfree === 'function') {
-            const cfInstance = window.Cashfree({ mode: 'production' });
-            if (cfInstance && typeof cfInstance.checkout === 'function') {
-              showToast(`Opening Cashfree Popup (₹${formattedAmt})... (Back option ready in 8s)`, 'info');
-              let canGoBackNow = false;
-              const backUnlockTimer = setTimeout(() => {
-                canGoBackNow = true;
-                showToast('⬅️ You can now tap Back / Cancel to return to your order.', 'info');
-              }, 8000);
-              const checkoutPromise = cfInstance.checkout({
-                paymentSessionId: payload.paymentSessionId,
-                redirectTarget: '_modal'
-              });
-              if (checkoutPromise && typeof checkoutPromise.then === 'function') {
-                checkoutPromise.then((res) => {
-                  clearTimeout(backUnlockTimer);
-                  const hasPaidMsg = Boolean(res && res.paymentDetails && res.paymentDetails.paymentMessage);
-                  const isSuccessStatus = Boolean(res && res.paymentDetails && /^(success|paid|completed)$/i.test(String(res.paymentDetails.paymentStatus || '')));
-                  if (hasPaidMsg || isSuccessStatus) {
-                    const utrFromSdk = String(
-                      (res && res.paymentDetails && (res.paymentDetails.bankReference || res.paymentDetails.cfPaymentId || res.paymentDetails.paymentId)) ||
-                      payload.cfOrderId ||
-                      ''
-                    ).trim();
-                    if (utrFromSdk && typeof API.pushMutationBackground === 'function') {
-                      API.pushMutationBackground('updateOrderStatus', { orderId: order.id, status: 'Pending', utrNo: utrFromSdk });
-                    }
-                    window.triggerPaymentSuccessRedirect(order.id, order.token || '');
-                    return;
-                  }
-                  window.openThankYouReturnPopup(order);
-                }).catch(() => {
-                  clearTimeout(backUnlockTimer);
-                  if (!canGoBackNow) {
-                    setTimeout(() => window.openThankYouReturnPopup(order), 800);
-                  } else {
-                    window.openThankYouReturnPopup(order);
-                  }
-                });
+        const cfInstance = window.Cashfree({ mode: 'production' });
+        if (cfInstance && typeof cfInstance.checkout === 'function') {
+          hideCafePourLoader();
+          showToast(`Cashfree UPI & QR ready (₹${formattedAmt})`, 'info');
+          const checkoutPromise = cfInstance.checkout({
+            paymentSessionId: payload.paymentSessionId,
+            redirectTarget: '_modal'
+          });
+          if (checkoutPromise && typeof checkoutPromise.then === 'function') {
+            checkoutPromise.then((res) => {
+              const hasPaidMsg = Boolean(res && res.paymentDetails && res.paymentDetails.paymentMessage);
+              const isSuccessStatus = Boolean(res && res.paymentDetails && /^(success|paid|completed)$/i.test(String(res.paymentDetails.paymentStatus || '')));
+              if (hasPaidMsg || isSuccessStatus) {
+                const utrFromSdk = String(
+                  (res && res.paymentDetails && (res.paymentDetails.bankReference || res.paymentDetails.cfPaymentId || res.paymentDetails.paymentId)) ||
+                  payload.cfOrderId ||
+                  ''
+                ).trim();
+                if (utrFromSdk && typeof API.pushMutationBackground === 'function') {
+                  API.pushMutationBackground('updateOrderStatus', { orderId: order.id, status: 'Pending', utrNo: utrFromSdk });
+                }
+                window.triggerPaymentSuccessRedirect(order.id, order.token || '');
+                return;
               }
-              return;
-            }
+              window.openThankYouReturnPopup(order);
+            }).catch(() => {
+              window.openThankYouReturnPopup(order);
+            });
           }
-        } catch (_sdkErr) {
-          showToast('Cashfree popup unavailable — use receipt or Order History to retry', 'error');
           return;
         }
-
-        showToast('Cashfree popup unavailable — use receipt or Order History to retry', 'error');
-        return;
       }
 
-      if (fallbackFormUrl) {
-        showToast(`Opening Cashfree Live Payment Page (₹${formattedAmt})...`, 'info');
-        window.open(fallbackFormUrl, '_blank', 'noopener');
-        return;
-      }
-      if (payload.error) {
-        showToast(payload.error, 'error');
-      }
+      hideCafePourLoader();
+      showToast(payload.error || 'Could not open same-page Cashfree popup. Tap PAY ONLINE to retry.', 'error');
     } finally {
+      hideCafePourLoader();
       if (payBtn) {
         payBtn.disabled = false;
         payBtn.textContent = 'PAY ONLINE →';
