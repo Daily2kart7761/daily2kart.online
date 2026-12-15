@@ -93,3 +93,29 @@ header {
   min-height: 2.4em;
   word-break: break-word;
 }
+
+@keyframes cafePourStream {
+  0% { transform: scaleY(0.15); opacity: 0.4; }
+  50% { transform: scaleY(1); opacity: 1; }
+  100% { transform: scaleY(0.2); opacity: 0.45; }
+}
+@keyframes cafeCupFill {
+  0% { transform: translateY(72%); }
+  65% { transform: translateY(18%); }
+  100% { transform: translateY(18%); }
+}
+@keyframes cafeSteamRise {
+  0% { transform: translateY(4px) scale(0.95); opacity: 0.25; }
+  50% { transform: translateY(-6px) scale(1.05); opacity: 0.85; }
+  100% { transform: translateY(-14px) scale(1.1); opacity: 0; }
+}
+.cafe-pour-stream {
+  transform-origin: top center;
+  animation: cafePourStream 1.2s ease-in-out infinite;
+}
+.cafe-cup-liquid {
+  animation: cafeCupFill 3s ease-in-out infinite;
+}
+.cafe-steam-line {
+  animation: cafeSteamRise 1.6s ease-out infinite;
+}

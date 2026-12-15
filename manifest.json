@@ -1,0 +1,9 @@
+{
+  "name": "DAILY2KART — Order Online & Live Token Tracker",
+  "short_name": "DAILY2KART",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#fffdf7",
+  "theme_color": "#23140e",
+  "icons": []
+}

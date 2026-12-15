@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/buyer.js — LUXURY BUYER PORTAL + CASHFREE PG SDK CHECKOUT & REDIRECT (V6.20.76 - LIVE)
+ * js/buyer.js — LUXURY BUYER PORTAL + CASHFREE PG SDK CHECKOUT & REDIRECT (V6.20.77 - LIVE)
  * ============================================================================
  */
 
@@ -60,6 +60,55 @@
       appliedCoupon = null;
       activeComboOffer = null;
     }
+  }
+
+
+  function showCafePourLoader(titleText, subText, durationMs = 3000) {
+    let ov = document.getElementById('d2k-cafe-pour-overlay');
+    if (!ov) {
+      ov = document.createElement('div');
+      ov.id = 'd2k-cafe-pour-overlay';
+      ov.className = 'fixed inset-0 z-[80] bg-[#fffdf7]/95 backdrop-blur-sm flex items-center justify-center p-4 transition-opacity duration-300';
+      ov.innerHTML = `
+        <div class="bg-white rounded-3xl border border-amber-200 shadow-2xl px-7 py-6 max-w-xs w-full text-center space-y-3">
+          <div class="relative w-24 h-24 mx-auto flex flex-col items-center justify-end">
+            <div class="flex gap-1.5 mb-0.5">
+              <span class="w-1 h-3 rounded-full bg-amber-300 cafe-steam-line"></span>
+              <span class="w-1 h-4 rounded-full bg-amber-400 cafe-steam-line" style="animation-delay:0.35s"></span>
+              <span class="w-1 h-3 rounded-full bg-amber-300 cafe-steam-line" style="animation-delay:0.7s"></span>
+            </div>
+            <div class="w-1.5 h-8 rounded-full bg-gradient-to-b from-amber-800 via-amber-600 to-amber-400 cafe-pour-stream mb-0.5"></div>
+            <div class="relative w-14 h-11 rounded-b-2xl rounded-t-md border-2 border-stone-800 bg-stone-50 overflow-hidden shadow-inner">
+              <div class="absolute inset-x-0 bottom-0 h-full bg-gradient-to-t from-amber-700 via-amber-600 to-amber-400 cafe-cup-liquid"></div>
+            </div>
+          </div>
+          <div id="d2k-cafe-pour-title" class="text-sm font-extrabold text-stone-900">Brewing DAILY2KART...</div>
+          <div id="d2k-cafe-pour-sub" class="text-[11px] text-stone-500">Preparing menu &amp; live status</div>
+        </div>
+      `;
+      document.body.appendChild(ov);
+    }
+    const tEl = document.getElementById('d2k-cafe-pour-title');
+    const sEl = document.getElementById('d2k-cafe-pour-sub');
+    if (tEl) tEl.textContent = titleText || 'Brewing DAILY2KART...';
+    if (sEl) sEl.textContent = subText || 'Please wait a moment...';
+    ov.classList.remove('hidden');
+    ov.style.opacity = '1';
+
+    if (durationMs > 0) {
+      setTimeout(() => {
+        hideCafePourLoader();
+      }, durationMs);
+    }
+  }
+
+  function hideCafePourLoader() {
+    const ov = document.getElementById('d2k-cafe-pour-overlay');
+    if (!ov) return;
+    ov.style.opacity = '0';
+    setTimeout(() => {
+      ov.classList.add('hidden');
+    }, 250);
   }
 
   let selectedCategory = 'all';
@@ -1611,6 +1660,8 @@
 
     if (needsGateway) {
       try {
+        showCafePourLoader('Connecting to Cashfree...', 'Preparing UPI & QR checkout (3–5s)...', 3800);
+        await new Promise(r => setTimeout(r, 3200));
         await launchGatewayCheckoutForOrder(created);
       } catch (gwErr) {
         console.warn('[Gateway Launch Warning]:', gwErr);
@@ -2313,6 +2364,8 @@
 
   window.retryGatewayCheckoutFromReceipt = async function () {
     if (!lastReceiptOrder) return;
+    showCafePourLoader('Connecting to Cashfree...', 'Preparing UPI & QR checkout (3–5s)...', 3800);
+    await new Promise(r => setTimeout(r, 3200));
     await launchGatewayCheckoutForOrder(lastReceiptOrder);
   };
 
@@ -2837,6 +2890,10 @@
     restoreCartStateFromStorage(buyer);
     if (buyer) applyBuyerPrefsToTray(buyer);
 
+    if (!sessionStorage.getItem('d2k_site_opened_v77')) {
+      sessionStorage.setItem('d2k_site_opened_v77', '1');
+      showCafePourLoader('Welcome to DAILY2KART', 'Loading fresh menu & live tokens...', 3000);
+    }
     API.startAutoSync({
       role: 'syncBuyer',
       intervalMs: CFG.BUYER_SYNC_INTERVAL_MS,

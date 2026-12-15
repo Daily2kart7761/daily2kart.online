@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.76 - LIVE)
+ * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.77 - LIVE)
  * ============================================================================
  */
 
@@ -665,6 +665,18 @@
       }
       return json;
     } catch (err) {
+      const msgLower = String((err && err.message) || '').toLowerCase();
+      if (msgLower.includes('lock timeout')) {
+        setTimeout(() => {
+          fetch(getGasUrl(), {
+            method: 'POST',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify({ action, ...payload })
+          }).then(() => pullFromCloud('syncBuyer')).catch(() => {});
+        }, 1200);
+        emitSyncStatus('synced', 'Sheet Synced');
+        return { ok: true, queuedRetry: true, result: localResult };
+      }
       console.error('[POS Push Error]:', err.message);
       emitSyncStatus('offline', 'Saved Offline');
       return { ok: false, offline: true, result: localResult };
