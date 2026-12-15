@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * modules/staff/staff.js — DEDICATED STAFF ATTENDANCE & GPS PORTAL (/staff) (V6.20.70)
+ * modules/staff/staff.js — DEDICATED STAFF ATTENDANCE & GPS PORTAL (/staff) (V6.20.71)
  * ============================================================================
  */
 (function () {
@@ -21,59 +21,16 @@
     });
   }
 
-  function refineHighAccuracyPosition(timeoutMs = 7000) {
-    return new Promise((resolve) => {
-      if (!navigator.geolocation || typeof navigator.geolocation.watchPosition !== 'function') {
-        resolve(null);
-        return;
-      }
-      let bestPos = null;
-      let done = false;
-      let watchId = null;
-
-      const finish = () => {
-        if (done) return;
-        done = true;
-        if (watchId !== null) {
-          try { navigator.geolocation.clearWatch(watchId); } catch (_) {}
-        }
-        resolve(bestPos);
-      };
-
-      const timer = setTimeout(finish, timeoutMs);
-
-      try {
-        watchId = navigator.geolocation.watchPosition(
-          pos => {
-            if (!pos || !pos.coords) return;
-            const acc = Number(pos.coords.accuracy || 999999);
-            const bestAcc = bestPos && bestPos.coords ? Number(bestPos.coords.accuracy || 999999) : 999999;
-            if (!bestPos || acc <= bestAcc) {
-              bestPos = pos;
-            }
-            // If accuracy is <= 20m, we already have a crisp GPS pin
-            if (acc > 0 && acc <= 20) {
-              clearTimeout(timer);
-              finish();
-            }
-          },
-          () => {
-            clearTimeout(timer);
-            finish();
-          },
-          { enableHighAccuracy: true, maximumAge: 0, timeout: timeoutMs }
-        );
-      } catch (_) {
-        clearTimeout(timer);
-        finish();
-      }
-    });
-  }
-
   async function reverseGeocodeStaffPin(lat, lng) {
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const tmr = controller ? setTimeout(() => controller.abort(), 3200) : null;
     try {
       const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lng)}&zoom=18&addressdetails=1`;
-      const res = await fetch(url, { method: 'GET', headers: { 'Accept': 'application/json' } });
+      const res = await fetch(url, {
+        method: 'GET',
+        headers: { 'Accept': 'application/json' },
+        signal: controller ? controller.signal : undefined
+      });
       if (!res.ok) return { address: '', routeName: '' };
       const data = await res.json();
       const a = (data && data.address) || {};
@@ -89,6 +46,8 @@
       };
     } catch (_) {
       return { address: '', routeName: '' };
+    } finally {
+      if (tmr) clearTimeout(tmr);
     }
   }
 
@@ -104,33 +63,21 @@
 
     if (btn) {
       btn.disabled = true;
-      btn.textContent = '⏳ Locking Accurate GPS Pin...';
+      btn.textContent = '⏳ Capturing GPS Pin...';
     }
     if (showFeedback && stEl) {
-      stEl.textContent = '📡 Locking high-accuracy Google GPS pin...';
+      stEl.textContent = '📡 Capturing Google GPS pin...';
     }
 
     try {
       let bestPos = null;
       try {
-        bestPos = await getPositionOnce({ enableHighAccuracy: true, timeout: 6000, maximumAge: 0 });
+        bestPos = await getPositionOnce({ enableHighAccuracy: true, timeout: 5000, maximumAge: 60000 });
       } catch (err1) {
         if (err1 && err1.code === 1) {
           throw err1;
         }
-      }
-
-      const refined = await refineHighAccuracyPosition(5500);
-      if (refined && refined.coords) {
-        const curAcc = bestPos && bestPos.coords ? Number(bestPos.coords.accuracy || 999999) : 999999;
-        const refAcc = Number(refined.coords.accuracy || 999999);
-        if (!bestPos || refAcc <= curAcc) bestPos = refined;
-      }
-
-      if (!bestPos || !bestPos.coords) {
-        try {
-          bestPos = await getPositionOnce({ enableHighAccuracy: false, timeout: 8000, maximumAge: 30000 });
-        } catch (_) {}
+        bestPos = await getPositionOnce({ enableHighAccuracy: false, timeout: 6500, maximumAge: 300000 });
       }
 
       if (!bestPos || !bestPos.coords) {
@@ -139,7 +86,7 @@
 
       const lat = Number(bestPos.coords.latitude).toFixed(6);
       const lng = Number(bestPos.coords.longitude).toFixed(6);
-      const acc = Math.max(1, Math.round(Number(bestPos.coords.accuracy || 0)));
+      const acc = Math.max(1, Math.round(Number(bestPos.coords.accuracy || 25)));
       const gpsLink = `https://www.google.com/maps?q=${lat},${lng}`;
       const geo = await reverseGeocodeStaffPin(lat, lng);
 
@@ -153,8 +100,7 @@
       };
 
       if (stEl) {
-        const accBadge = acc <= 30 ? '🎯 High-Accuracy Pin' : `📍 Pin (±${acc}m)`;
-        stEl.innerHTML = `✅ ${accBadge}: <strong>${lat}, ${lng}</strong> (±${acc}m)${geo.address ? ` • <span class="text-stone-700">${API.escapeHTML(geo.address)}</span>` : ''}`;
+        stEl.innerHTML = `✅ Pin Captured: <strong>${lat}, ${lng}</strong> (±${acc}m)${geo.address ? ` • <span class="text-stone-700">${API.escapeHTML(geo.address)}</span>` : ''}`;
       }
       if (linkEl) {
         linkEl.href = gpsLink;
@@ -165,7 +111,7 @@
         btn.textContent = '📡 Refresh GPS Pin';
       }
       if (showFeedback) {
-        showToast(`Accurate Google GPS Pin captured (±${acc}m)!`, 'success');
+        showToast(`Google GPS Pin (${lat}, ${lng}) captured!`, 'success');
       }
       return latestGps;
     } catch (err) {

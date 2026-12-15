@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/buyer.js — LUXURY BUYER PORTAL + CASHFREE PG SDK CHECKOUT & REDIRECT (V6.20.70 - LIVE)
+ * js/buyer.js — LUXURY BUYER PORTAL + CASHFREE PG SDK CHECKOUT & REDIRECT (V6.20.71 - LIVE)
  * ============================================================================
  */
 
@@ -1362,44 +1362,46 @@
     }
   }
 
-  function refineBuyerHighAccuracyPos(timeoutMs = 5500) {
-    return new Promise((resolve) => {
-      if (!navigator.geolocation || typeof navigator.geolocation.watchPosition !== 'function') {
-        resolve(null);
-        return;
+  async function resolveBuyerCoordinatesFast() {
+    if (!navigator.geolocation) {
+      throw new Error('Geolocation not supported');
+    }
+    try {
+      return await getPositionPromise({
+        enableHighAccuracy: true,
+        timeout: 5000,
+        maximumAge: 60000
+      });
+    } catch (err) {
+      if (err && err.code === 1) {
+        throw err; // Permission denied
       }
-      let best = null;
-      let done = false;
-      let wId = null;
-      const finish = () => {
-        if (done) return;
-        done = true;
-        if (wId !== null) {
-          try { navigator.geolocation.clearWatch(wId); } catch (_) {}
-        }
-        resolve(best);
-      };
-      const tmr = setTimeout(finish, timeoutMs);
-      try {
-        wId = navigator.geolocation.watchPosition(
-          p => {
-            if (!p || !p.coords) return;
-            const acc = Number(p.coords.accuracy || 999999);
-            const bestAcc = best && best.coords ? Number(best.coords.accuracy || 999999) : 999999;
-            if (!best || acc <= bestAcc) best = p;
-            if (acc > 0 && acc <= 20) {
-              clearTimeout(tmr);
-              finish();
-            }
-          },
-          () => { clearTimeout(tmr); finish(); },
-          { enableHighAccuracy: true, maximumAge: 0, timeout: timeoutMs }
-        );
-      } catch (_) {
-        clearTimeout(tmr);
-        finish();
-      }
-    });
+      return await getPositionPromise({
+        enableHighAccuracy: false,
+        timeout: 6500,
+        maximumAge: 300000
+      });
+    }
+  }
+
+  async function reverseGeocodeBuyerQuick(lat, lng) {
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const tmr = controller ? setTimeout(() => controller.abort(), 3200) : null;
+    try {
+      const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lng)}&zoom=18&addressdetails=1`;
+      const res = await fetch(url, {
+        method: 'GET',
+        headers: { 'Accept': 'application/json' },
+        signal: controller ? controller.signal : undefined
+      });
+      if (!res.ok) return { readable: '', routeLabel: '' };
+      const data = await res.json();
+      return formatNominatimAddressParts(data.address, data.display_name);
+    } catch (_) {
+      return { readable: '', routeLabel: '' };
+    } finally {
+      if (tmr) clearTimeout(tmr);
+    }
   }
 
   window.captureGpsLocation = async function () {
@@ -1417,33 +1419,18 @@
 
     if (btn) {
       btn.disabled = true;
-      btn.innerHTML = '<span>⏳ Locking Accurate GPS Pin...</span>';
+      btn.innerHTML = '<span>⏳ Capturing GPS Pin...</span>';
     }
 
     try {
-      let pos = null;
-      try {
-        pos = await getPositionPromise({ enableHighAccuracy: true, timeout: 6000, maximumAge: 0 });
-      } catch (stage1Err) {
-        if (stage1Err && stage1Err.code === 1) {
-          throw stage1Err;
-        }
-      }
-
-      const refinedPos = await refineBuyerHighAccuracyPos(5500);
-      if (refinedPos && refinedPos.coords) {
-        const curAcc = pos && pos.coords ? Number(pos.coords.accuracy || 999999) : 999999;
-        const refAcc = Number(refinedPos.coords.accuracy || 999999);
-        if (!pos || refAcc <= curAcc) pos = refinedPos;
-      }
-
+      const pos = await resolveBuyerCoordinatesFast();
       if (!pos || !pos.coords) {
-        pos = await getPositionPromise({ enableHighAccuracy: false, timeout: 10000, maximumAge: 30000 });
+        throw new Error('Empty GPS position');
       }
 
       const lat = Number(pos.coords.latitude).toFixed(6);
       const lng = Number(pos.coords.longitude).toFixed(6);
-      const accMeters = Math.max(1, Math.round(Number(pos.coords.accuracy || 0)));
+      const accMeters = Math.max(1, Math.round(Number(pos.coords.accuracy || 25)));
       const mapUrl = `https://www.google.com/maps?q=${lat},${lng}`;
 
       capturedGpsState.lat = lat;
@@ -1452,19 +1439,11 @@
 
       if (bar) bar.classList.remove('hidden');
       if (mapLinkEl) mapLinkEl.href = mapUrl;
-      if (statusTxt) statusTxt.textContent = `⏳ Pin (${lat}, ${lng} ±${accMeters}m) — fetching address...`;
+      if (statusTxt) statusTxt.textContent = `✅ GPS Pin Ready (${lat}, ${lng} ±${accMeters}m)`;
 
-      let finalAddress = '';
-      let finalRoute = '';
-      try {
-        const geo = await reverseGeocodeNominatim(lat, lng);
-        finalAddress = geo.readable || `GPS Pin: ${lat}, ${lng}`;
-        finalRoute = geo.routeLabel || '';
-        if (statusTxt) statusTxt.textContent = `✅ Accurate GPS Pin (±${accMeters}m) Ready`;
-      } catch (_) {
-        finalAddress = `GPS Pin: ${lat}, ${lng}`;
-        if (statusTxt) statusTxt.textContent = `✅ GPS Pin (±${accMeters}m): ${lat}, ${lng}`;
-      }
+      const geo = await reverseGeocodeBuyerQuick(lat, lng);
+      const finalAddress = geo.readable || `GPS Pin: ${lat}, ${lng}`;
+      const finalRoute = geo.routeLabel || '';
 
       if (addrBox) {
         const curVal = addrBox.value.trim();
@@ -1480,7 +1459,7 @@
       }
       capturedGpsState.routeName = (routeBox && routeBox.value.trim()) || finalRoute;
 
-      showToast(`📍 Accurate GPS Pin (±${accMeters}m) & address ready!`, 'success');
+      showToast(`📍 GPS Pin (${lat}, ${lng}) captured!`, 'success');
     } catch (err) {
       const msg = (err && err.code === 1)
         ? 'Location permission denied. Please allow location or type address manually.'
