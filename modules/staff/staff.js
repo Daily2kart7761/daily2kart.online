@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * modules/staff/staff.js — DEDICATED STAFF ATTENDANCE & GPS PORTAL (/staff) (V6.20.71)
+ * modules/staff/staff.js — DEDICATED STAFF ATTENDANCE & GPS PORTAL (/staff) (V6.20.72)
  * ============================================================================
  */
 (function () {
@@ -21,9 +21,36 @@
     });
   }
 
+  function raceStaffGeo(requests) {
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      let errCount = 0;
+      let firstErr = null;
+      requests.forEach(opts => {
+        navigator.geolocation.getCurrentPosition(
+          pos => {
+            if (!settled && pos && pos.coords) {
+              settled = true;
+              resolve(pos);
+            }
+          },
+          err => {
+            if (!firstErr) firstErr = err;
+            errCount += 1;
+            if (!settled && errCount >= requests.length) {
+              settled = true;
+              reject(firstErr || new Error('Geolocation failed'));
+            }
+          },
+          opts
+        );
+      });
+    });
+  }
+
   async function reverseGeocodeStaffPin(lat, lng) {
     const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    const tmr = controller ? setTimeout(() => controller.abort(), 3200) : null;
+    const tmr = controller ? setTimeout(() => controller.abort(), 3500) : null;
     try {
       const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lng)}&zoom=18&addressdetails=1`;
       const res = await fetch(url, {
@@ -70,37 +97,27 @@
     }
 
     try {
-      let bestPos = null;
-      try {
-        bestPos = await getPositionOnce({ enableHighAccuracy: true, timeout: 5000, maximumAge: 60000 });
-      } catch (err1) {
-        if (err1 && err1.code === 1) {
-          throw err1;
-        }
-        bestPos = await getPositionOnce({ enableHighAccuracy: false, timeout: 6500, maximumAge: 300000 });
-      }
-
-      if (!bestPos || !bestPos.coords) {
-        throw new Error('GPS position unavailable');
-      }
+      const bestPos = await raceStaffGeo([
+        { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 },
+        { enableHighAccuracy: false, timeout: 12000, maximumAge: 300000 }
+      ]);
 
       const lat = Number(bestPos.coords.latitude).toFixed(6);
       const lng = Number(bestPos.coords.longitude).toFixed(6);
       const acc = Math.max(1, Math.round(Number(bestPos.coords.accuracy || 25)));
       const gpsLink = `https://www.google.com/maps?q=${lat},${lng}`;
-      const geo = await reverseGeocodeStaffPin(lat, lng);
 
       latestGps = {
         lat,
         lng,
         accuracy: acc,
         gpsLink,
-        address: geo.address || '',
-        routeName: geo.routeName || ''
+        address: latestGps.address || '',
+        routeName: latestGps.routeName || ''
       };
 
       if (stEl) {
-        stEl.innerHTML = `✅ Pin Captured: <strong>${lat}, ${lng}</strong> (±${acc}m)${geo.address ? ` • <span class="text-stone-700">${API.escapeHTML(geo.address)}</span>` : ''}`;
+        stEl.innerHTML = `✅ Pin Captured: <strong>${lat}, ${lng}</strong> (±${acc}m)`;
       }
       if (linkEl) {
         linkEl.href = gpsLink;
@@ -113,6 +130,16 @@
       if (showFeedback) {
         showToast(`Google GPS Pin (${lat}, ${lng}) captured!`, 'success');
       }
+
+      reverseGeocodeStaffPin(lat, lng).then(geo => {
+        if (!geo || !geo.address) return;
+        latestGps.address = geo.address;
+        latestGps.routeName = geo.routeName || '';
+        if (stEl) {
+          stEl.innerHTML = `✅ Pin Captured: <strong>${lat}, ${lng}</strong> (±${acc}m) • <span class="text-stone-700">${API.escapeHTML(geo.address)}</span>`;
+        }
+      }).catch(() => {});
+
       return latestGps;
     } catch (err) {
       const msg = (err && err.code === 1)

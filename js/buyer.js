@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/buyer.js — LUXURY BUYER PORTAL + CASHFREE PG SDK CHECKOUT & REDIRECT (V6.20.71 - LIVE)
+ * js/buyer.js — LUXURY BUYER PORTAL + CASHFREE PG SDK CHECKOUT & REDIRECT (V6.20.72 - LIVE)
  * ============================================================================
  */
 
@@ -1362,31 +1362,50 @@
     }
   }
 
+  function raceGeoPositions(requests) {
+    return new Promise((resolve, reject) => {
+      if (!Array.isArray(requests) || !requests.length) {
+        reject(new Error('No geo requests'));
+        return;
+      }
+      let settled = false;
+      let errCount = 0;
+      let firstErr = null;
+      requests.forEach(opts => {
+        navigator.geolocation.getCurrentPosition(
+          pos => {
+            if (!settled && pos && pos.coords) {
+              settled = true;
+              resolve(pos);
+            }
+          },
+          err => {
+            if (!firstErr) firstErr = err;
+            errCount += 1;
+            if (!settled && errCount >= requests.length) {
+              settled = true;
+              reject(firstErr || new Error('Geolocation failed'));
+            }
+          },
+          opts
+        );
+      });
+    });
+  }
+
   async function resolveBuyerCoordinatesFast() {
     if (!navigator.geolocation) {
       throw new Error('Geolocation not supported');
     }
-    try {
-      return await getPositionPromise({
-        enableHighAccuracy: true,
-        timeout: 5000,
-        maximumAge: 60000
-      });
-    } catch (err) {
-      if (err && err.code === 1) {
-        throw err; // Permission denied
-      }
-      return await getPositionPromise({
-        enableHighAccuracy: false,
-        timeout: 6500,
-        maximumAge: 300000
-      });
-    }
+    return await raceGeoPositions([
+      { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 },
+      { enableHighAccuracy: false, timeout: 12000, maximumAge: 300000 }
+    ]);
   }
 
   async function reverseGeocodeBuyerQuick(lat, lng) {
     const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    const tmr = controller ? setTimeout(() => controller.abort(), 3200) : null;
+    const tmr = controller ? setTimeout(() => controller.abort(), 3500) : null;
     try {
       const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lng)}&zoom=18&addressdetails=1`;
       const res = await fetch(url, {
@@ -1424,10 +1443,6 @@
 
     try {
       const pos = await resolveBuyerCoordinatesFast();
-      if (!pos || !pos.coords) {
-        throw new Error('Empty GPS position');
-      }
-
       const lat = Number(pos.coords.latitude).toFixed(6);
       const lng = Number(pos.coords.longitude).toFixed(6);
       const accMeters = Math.max(1, Math.round(Number(pos.coords.accuracy || 25)));
@@ -1437,29 +1452,36 @@
       capturedGpsState.lng = lng;
       capturedGpsState.gpsLink = mapUrl;
 
-      if (bar) bar.classList.remove('hidden');
-      if (mapLinkEl) mapLinkEl.href = mapUrl;
-      if (statusTxt) statusTxt.textContent = `✅ GPS Pin Ready (${lat}, ${lng} ±${accMeters}m)`;
-
-      const geo = await reverseGeocodeBuyerQuick(lat, lng);
-      const finalAddress = geo.readable || `GPS Pin: ${lat}, ${lng}`;
-      const finalRoute = geo.routeLabel || '';
-
+      const pinAddressFallback = `GPS Pin: ${lat}, ${lng}`;
       if (addrBox) {
         const curVal = addrBox.value.trim();
         const prevAuto = String(capturedGpsState.autoFilledAddress || '').trim();
         if (!curVal || curVal === prevAuto || curVal.startsWith('GPS Pin:')) {
-          addrBox.value = finalAddress;
+          addrBox.value = pinAddressFallback;
         }
       }
-      capturedGpsState.autoFilledAddress = finalAddress;
+      capturedGpsState.autoFilledAddress = pinAddressFallback;
 
-      if (routeBox && finalRoute && !routeBox.value.trim()) {
-        routeBox.value = finalRoute;
-      }
-      capturedGpsState.routeName = (routeBox && routeBox.value.trim()) || finalRoute;
-
+      if (bar) bar.classList.remove('hidden');
+      if (mapLinkEl) mapLinkEl.href = mapUrl;
+      if (statusTxt) statusTxt.textContent = `✅ GPS Pin Ready (${lat}, ${lng} ±${accMeters}m)`;
       showToast(`📍 GPS Pin (${lat}, ${lng}) captured!`, 'success');
+
+      // Upgrade address & route asynchronously without ever failing the captured pin
+      reverseGeocodeBuyerQuick(lat, lng).then(geo => {
+        if (!geo || !geo.readable) return;
+        if (addrBox) {
+          const curVal = addrBox.value.trim();
+          if (!curVal || curVal === pinAddressFallback || curVal.startsWith('GPS Pin:')) {
+            addrBox.value = geo.readable;
+          }
+        }
+        capturedGpsState.autoFilledAddress = geo.readable;
+        if (routeBox && geo.routeLabel && !routeBox.value.trim()) {
+          routeBox.value = geo.routeLabel;
+        }
+        capturedGpsState.routeName = (routeBox && routeBox.value.trim()) || geo.routeLabel || '';
+      }).catch(() => {});
     } catch (err) {
       const msg = (err && err.code === 1)
         ? 'Location permission denied. Please allow location or type address manually.'
