@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.72 - LIVE)
+ * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.73 - LIVE)
  * ============================================================================
  */
 
@@ -173,7 +173,7 @@
   };
 
   window.backupDatabaseJson = function () {
-    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.72', state: API.getState() };
+    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.73', state: API.getState() };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -5218,20 +5218,61 @@
   // --------------------------------------------------------------------------
   // MODULE 11: HRM (STAFF MASTER, ATTENDANCE LOG & PAYROLL -> LDG-9 / LDG-5)
   // --------------------------------------------------------------------------
-  window.captureOutletPinForHrm = function () {
+  function getOutletPositionOnce(opts) {
+    return new Promise((resolve, reject) => {
+      navigator.geolocation.getCurrentPosition(resolve, reject, opts);
+    });
+  }
+
+  function raceOutletGeo(requests) {
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      let errCount = 0;
+      let firstErr = null;
+      requests.forEach(opts => {
+        navigator.geolocation.getCurrentPosition(
+          pos => {
+            if (!settled && pos && pos.coords) {
+              settled = true;
+              resolve(pos);
+            }
+          },
+          err => {
+            if (!firstErr) firstErr = err;
+            errCount += 1;
+            if (!settled && errCount >= requests.length) {
+              settled = true;
+              reject(firstErr || new Error('Geolocation failed'));
+            }
+          },
+          opts
+        );
+      });
+    });
+  }
+
+  window.captureOutletPinForHrm = async function () {
     if (!navigator.geolocation) {
       showToast('GPS not supported in this browser', 'error');
       return;
     }
-    navigator.geolocation.getCurrentPosition(pos => {
+    try {
+      const pos = await raceOutletGeo([
+        { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 },
+        { enableHighAccuracy: false, timeout: 12000, maximumAge: 300000 }
+      ]);
       const lat = Number(pos.coords.latitude).toFixed(6);
       const lng = Number(pos.coords.longitude).toFixed(6);
       const inp = document.getElementById('hrm-outlet-coords');
       if (inp) inp.value = `${lat}, ${lng}`;
       showToast(`Outlet GPS Pin captured: ${lat}, ${lng}`, 'success');
-    }, () => {
-      showToast('Could not read GPS coordinates', 'error');
-    }, { enableHighAccuracy: true, timeout: 8000 });
+    } catch (err) {
+      if (err && err.code === 1) {
+        showToast('Location permission denied. Allow location in browser & try again.', 'error');
+      } else {
+        showToast('Could not read GPS coordinates', 'error');
+      }
+    }
   };
 
   window.saveHrmSettingsForm = async function () {
