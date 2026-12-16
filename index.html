@@ -437,22 +437,28 @@
   <!-- BUYER PROFILE + PUBLIC/B2B CONVERSION GSTIN FORM -->
   <div id="modal-buyer-profile" class="fixed inset-0 z-50 hidden bg-stone-950/70 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
     <div class="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-stone-200 space-y-4 my-auto">
-      <div class="flex items-center justify-between pb-3 border-b border-stone-100">
-        <div>
-          <div class="flex items-center gap-2">
-            <h3 id="profile-modal-name" class="text-base font-extrabold text-stone-900">Buyer Profile</h3>
-            <span id="profile-account-badge" class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-stone-100 text-stone-700">Public</span>
-            <span id="profile-buyer-id-badge" class="px-2 py-0.5 rounded-full text-[10px] font-mono font-extrabold bg-amber-100 text-amber-900 border border-amber-300">BUY-—</span>
+      <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 pb-3 border-b border-stone-100">
+        <div class="flex items-center justify-between sm:block gap-2 min-w-0">
+          <div class="flex items-center gap-1.5 flex-wrap min-w-0">
+            <h3 id="profile-modal-name" class="text-sm sm:text-base font-extrabold text-stone-900 truncate max-w-[170px] sm:max-w-none">Buyer Profile</h3>
+            <span id="profile-account-badge" class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-stone-100 text-stone-700 shrink-0">Public</span>
           </div>
-          <p id="profile-modal-phone" class="text-xs font-mono text-stone-500"></p>
+          <button type="button" onclick="closeModal('modal-buyer-profile')" class="sm:hidden w-7 h-7 rounded-full hover:bg-stone-100 text-stone-500 font-bold shrink-0">✕</button>
+          <div class="hidden sm:flex items-center gap-2 mt-1">
+            <span id="profile-buyer-id-badge" class="px-2 py-0.5 rounded-full text-[10px] font-mono font-extrabold bg-amber-100 text-amber-900 border border-amber-300">BUY-—</span>
+            <span id="profile-modal-phone" class="text-xs font-mono text-stone-500"></span>
+          </div>
         </div>
-        <div class="flex items-center gap-1.5">
-          <button type="button" onclick="openBuyerSupportModal()" class="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold shadow-sm flex items-center gap-1">
-            <span>🎫 Support</span>
-            <span id="profile-support-badge" class="hidden px-1.5 py-0.2 rounded-full bg-white text-amber-900 font-mono text-[10px] font-extrabold">0</span>
-          </button>
-          <button onclick="logoutBuyer()" class="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs font-bold">Logout</button>
-          <button onclick="closeModal('modal-buyer-profile')" class="w-8 h-8 rounded-full hover:bg-stone-100 text-stone-500">✕</button>
+        <div class="flex items-center justify-between sm:justify-end gap-1.5 flex-wrap">
+          <span id="profile-buyer-id-badge-mobile" class="sm:hidden px-2 py-0.5 rounded-full text-[10px] font-mono font-extrabold bg-amber-100 text-amber-900 border border-amber-300 truncate max-w-[125px]">BUY-—</span>
+          <div class="flex items-center gap-1.5">
+            <button type="button" onclick="openBuyerSupportModal()" class="px-2 sm:px-3 py-1 sm:py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-[11px] sm:text-xs font-extrabold shadow-sm flex items-center gap-1 shrink-0">
+              <span>🎫 Support</span>
+              <span id="profile-support-badge" class="hidden px-1.5 py-0.2 rounded-full bg-white text-amber-900 font-mono text-[10px] font-extrabold">0</span>
+            </button>
+            <button type="button" onclick="logoutBuyer()" class="px-2 sm:px-3 py-1 sm:py-1.5 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-[11px] sm:text-xs font-bold shrink-0">Logout</button>
+            <button type="button" onclick="closeModal('modal-buyer-profile')" class="hidden sm:inline-flex w-8 h-8 rounded-full hover:bg-stone-100 text-stone-500 items-center justify-center shrink-0">✕</button>
+          </div>
         </div>
       </div>
 

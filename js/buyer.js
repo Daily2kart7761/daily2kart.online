@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/buyer.js — LUXURY BUYER PORTAL + CASHFREE PG SDK CHECKOUT & REDIRECT (V6.20.78 - LIVE)
+ * js/buyer.js — LUXURY BUYER PORTAL + CASHFREE PG SDK CHECKOUT & REDIRECT (V6.20.79 - LIVE)
  * ============================================================================
  */
 
@@ -1815,12 +1815,14 @@
     const buyer = getActiveBuyer();
 
     if (!buyer) {
-      slot.innerHTML = `<button onclick="openBuyerLoginModal()" class="px-3 py-1.5 rounded-xl bg-amber-400/20 hover:bg-amber-400/30 text-amber-100 border border-amber-300/30 text-xs font-bold">👤 Login</button>`;
+      slot.innerHTML = `<button onclick="openBuyerLoginModal()" class="px-2.5 sm:px-3 py-1.5 rounded-xl bg-amber-400/20 hover:bg-amber-400/30 text-amber-100 border border-amber-300/30 text-xs font-bold">👤 Login</button>`;
       badge.textContent = 'Ordering as Guest (Public)';
     } else {
       const isB2B = buyer.accountType === 'B2B';
-      slot.innerHTML = `<button onclick="openBuyerProfileModal()" class="px-3 py-1.5 rounded-xl ${isB2B ? 'bg-indigo-500/30 text-indigo-100 border-indigo-300/40' : 'bg-emerald-500/25 text-emerald-200 border-emerald-400/35'} border text-xs font-bold">👤 ${API.escapeHTML(buyer.name)} ${isB2B ? '• B2B' : ''}</button>`;
-      badge.innerHTML = `Signed in as <strong>${API.escapeHTML(buyer.name)}</strong> (${isB2B ? `B2B • ${API.escapeHTML(buyer.gstin || '')}` : 'Public'})`;
+      const cleanName = String(buyer.name || 'Buyer').trim();
+      const firstInitial = (cleanName.match(/[A-Za-z0-9]/) || [cleanName.charAt(0) || 'B'])[0].toUpperCase();
+      slot.innerHTML = `<button onclick="openBuyerProfileModal()" class="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl ${isB2B ? 'bg-indigo-500/30 text-indigo-100 border-indigo-300/40' : 'bg-emerald-500/25 text-emerald-200 border-emerald-400/35'} border text-xs font-bold"><span class="w-5 h-5 rounded-full bg-white/20 inline-flex items-center justify-center font-mono text-[11px] font-extrabold">${API.escapeHTML(firstInitial)}</span><span class="hidden sm:inline">${API.escapeHTML(cleanName)}</span>${isB2B ? '<span class="hidden sm:inline">• B2B</span>' : ''}</button>`;
+      badge.innerHTML = `Signed in as <strong>${API.escapeHTML(cleanName)}</strong> (${isB2B ? `B2B • ${API.escapeHTML(buyer.gstin || '')}` : 'Public'})`;
     }
   }
 
@@ -2109,13 +2111,31 @@
     }
   }
 
+  let lastProfileOrdersSig = '';
+  let lastProfileOrdersHtml = '';
+
   function renderProfileOrdersList() {
     const buyer = getActiveBuyer();
     const listEl = document.getElementById('profile-orders-list');
     if (!buyer || !listEl) return;
 
     document.getElementById('profile-loyalty-banner').innerHTML = renderLoyaltyStampCard(buyer);
+    const allStateOrders = API.getState().orders || [];
     const myOrders = getBuyerOrders(buyer);
+
+    const nextSig = myOrders.map(o =>
+      `${o.id}|${o.token}|${o.status}|${o.deliveryStage || ''}|${o.deliveryEta || ''}|${Number(o.totalAmount || 0).toFixed(2)}|${o.updatedAt || ''}`
+    ).join(';;');
+
+    if (nextSig === lastProfileOrdersSig && listEl.innerHTML.trim() !== '') {
+      return;
+    }
+
+    if (!myOrders.length && allStateOrders.length > 0 && lastProfileOrdersHtml.trim() !== '') {
+      return;
+    }
+
+    lastProfileOrdersSig = nextSig;
 
     listEl.innerHTML = myOrders.length
       ? myOrders.map(o => {
@@ -2174,6 +2194,7 @@
           `;
         }).join('')
       : `<div class="text-xs text-stone-400 text-center py-4">No past orders yet for ${API.escapeHTML(buyer.phone)}.</div>`;
+    lastProfileOrdersHtml = listEl.innerHTML;
   }
 
   window.openBuyerProfileModal = function () {
@@ -2184,6 +2205,8 @@
     document.getElementById('profile-modal-phone').textContent = `📱 ${buyer.phone}`;
     const bidBadge = document.getElementById('profile-buyer-id-badge');
     if (bidBadge) bidBadge.textContent = `ID: ${resolvedBuyerId}`;
+    const bidMob = document.getElementById('profile-buyer-id-badge-mobile');
+    if (bidMob) bidMob.textContent = resolvedBuyerId;
     document.getElementById('profile-b2b-business-name').value = buyer.businessName || '';
     document.getElementById('profile-b2b-gstin-input').value = buyer.gstin || '';
     draftB2BState = { accountType: buyer.accountType || 'Public', gstin: buyer.gstin || '', businessName: buyer.businessName || '' };
@@ -2261,6 +2284,8 @@
     sessionStorage.removeItem(K.ACTIVE_BUYER);
     localStorage.removeItem(K.PERSONAL_PIN);
     if (selectedDietary === 'Favorites') selectedDietary = 'All';
+    lastProfileOrdersSig = '';
+    lastProfileOrdersHtml = '';
     restoreCartStateFromStorage(null);
     closeModal('modal-buyer-profile');
     syncBuyerUI();

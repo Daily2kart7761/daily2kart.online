@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.78 - LIVE)
+ * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.79 - LIVE)
  * ============================================================================
  */
 
@@ -443,7 +443,28 @@
       })));
     }
     if (Array.isArray(partial.orders)) {
-      localStorage.setItem(K.ORDERS, JSON.stringify(expireStaleAwaitingOrdersLocal(partial.orders)));
+      let existingLocalOrders = [];
+      try {
+        existingLocalOrders = JSON.parse(localStorage.getItem(K.ORDERS) || '[]');
+      } catch (_) { existingLocalOrders = []; }
+      const incomingById = new Map();
+      partial.orders.forEach(o => {
+        if (o && o.id) incomingById.set(String(o.id).trim(), o);
+      });
+      const nowMs = Date.now();
+      (Array.isArray(existingLocalOrders) ? existingLocalOrders : []).forEach(lo => {
+        if (!lo || !lo.id) return;
+        const lid = String(lo.id).trim();
+        if (!incomingById.has(lid)) {
+          const ts = lo.updatedAt ? new Date(lo.updatedAt).getTime() : 0;
+          // Preserve newly created local orders within the last 2 minutes if sheet row is still syncing
+          if (ts > 0 && (nowMs - ts) < 120000) {
+            incomingById.set(lid, lo);
+          }
+        }
+      });
+      const mergedOrders = Array.from(incomingById.values());
+      localStorage.setItem(K.ORDERS, JSON.stringify(expireStaleAwaitingOrdersLocal(mergedOrders)));
     }
     if (Array.isArray(partial.admins) && partial.admins.length > 0) {
       const normAdmins = partial.admins.map((a, idx) => {
