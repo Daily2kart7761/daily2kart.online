@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.82 - LIVE)
+ * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.83 - LIVE)
  * ============================================================================
  */
 
@@ -205,7 +205,7 @@
 
 
   window.backupDatabaseJson = function () {
-    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.82', state: API.getState() };
+    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.83', state: API.getState() };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -1657,8 +1657,17 @@
       return { drAmt: amt, crAmt: 0 };
     }
 
+    const isCashAssetView = Boolean(
+      (ldgVal && String(ldgVal).startsWith('cba:')) ||
+      String(ldgVal || '').trim() === 'LDG-5' ||
+      (ldgVal && String(ldgVal).startsWith('mode:') && String(ldgVal).slice(5).trim().toLowerCase() === 'cash in hand')
+    );
+    const isExpenseHeadView = (accCat === 'Expense');
+
     function computeSignedDelta(drAmt, crAmt) {
-      // Standard Double-Entry: Asset/Expense -> +DR -CR; Liability/Capital/Income -> +CR -DR
+      if (isCashAssetView || isExpenseHeadView) {
+        return Number((crAmt - drAmt).toFixed(2));
+      }
       return isDrNormalAccount
         ? Number((drAmt - crAmt).toFixed(2))
         : Number((crAmt - drAmt).toFixed(2));
@@ -1998,7 +2007,7 @@
       const matchedSub = getCashBankAccountsList().find(a => String(a.name).trim().toLowerCase() === String(paymentMode).trim().toLowerCase());
       const cashSubId = matchedSub ? matchedSub.id : 'CBA-CASH-DEFAULT';
       const fullNarration = [`Paid From ${paymentMode}`, baseNarration].filter(Boolean).join(' • ');
-      await API.pushMutation('addAccountingEntry', { entry: { id: 'VCH-' + stampShort, date, voucherNo: vchNo, ledgerId: ledger.id, subAccountId: String(ledger.id || '').trim(), ledgerName: ledger.name, accountType: ledger.accountType || 'Expense', entrySide: 'Dr', amount, paymentMode, narration: fullNarration, createdBy: createdByName, pairedOffset: { id: 'VCH-' + stampShort + '-CR', ledgerId: 'LDG-5', subAccountId: cashSubId, ledgerName: 'Cash & Bank Balance', accountType: 'Asset', entrySide: 'Cr', narration: fullNarration } } });
+      await API.pushMutation('addAccountingEntry', { entry: { id: 'VCH-' + stampShort, date, voucherNo: vchNo, ledgerId: ledger.id, subAccountId: String(ledger.id || '').trim(), ledgerName: ledger.name, accountType: ledger.accountType || 'Expense', entrySide: 'Cr', amount, paymentMode, narration: fullNarration, createdBy: createdByName, pairedOffset: { id: 'VCH-' + stampShort + '-DR', ledgerId: 'LDG-5', subAccountId: cashSubId, ledgerName: 'Cash & Bank Balance', accountType: 'Asset', entrySide: 'Dr', narration: fullNarration } } });
     }
     document.getElementById('acc-entry-amount').value = '';
     if (document.getElementById('acc-entry-party')) document.getElementById('acc-entry-party').value = '';
@@ -2093,9 +2102,12 @@
         if (vC.startsWith('COD-') && narLow.includes('received')) crAmt = amt;
         else drAmt = amt;
       }
-      const delta = isDrPlusPdf
-        ? Number((drAmt - crAmt).toFixed(2))
-        : Number((crAmt - drAmt).toFixed(2));
+      const isPdfCashOrExp = (String(ldgVal || '').trim() === 'LDG-5') || (pdfLdgType === 'Expense');
+      const delta = isPdfCashOrExp
+        ? Number((crAmt - drAmt).toFixed(2))
+        : (isDrPlusPdf
+            ? Number((drAmt - crAmt).toFixed(2))
+            : Number((crAmt - drAmt).toFixed(2)));
       return { drAmt, crAmt, delta };
     }
 
