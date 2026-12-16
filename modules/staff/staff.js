@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * modules/staff/staff.js — DEDICATED STAFF ATTENDANCE & GPS PORTAL (/staff) (V6.20.80)
+ * modules/staff/staff.js — DEDICATED STAFF ATTENDANCE & GPS PORTAL (/staff) (V6.20.81)
  * ============================================================================
  */
 (function () {

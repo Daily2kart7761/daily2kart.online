@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.80 - LIVE)
+ * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.81 - LIVE)
  * ============================================================================
  */
 
@@ -686,7 +686,7 @@
       const newPendingCount = newState.orders.filter(o => o.status === 'Pending').length;
       const oldPendingCount = prevOrders.filter(o => o.status === 'Pending').length;
 
-      if (typeof onStateUpdatedCallback === 'function' && (beforeSnap !== afterSnap || newPendingCount > oldPendingCount)) {
+      if (typeof onStateUpdatedCallback === 'function') {
         onStateUpdatedCallback(newState, {
           source: 'cloud',
           hasNewPendingOrder: newPendingCount > oldPendingCount

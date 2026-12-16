@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.80 - LIVE)
+ * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.81 - LIVE)
  * ============================================================================
  */
 
@@ -205,7 +205,7 @@
 
 
   window.backupDatabaseJson = function () {
-    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.80', state: API.getState() };
+    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.81', state: API.getState() };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -398,6 +398,10 @@
     if (currentModule === 'accounting') renderAccountingModule();
     if (currentModule === 'inventory') renderInventoryModule();
     if (currentModule === 'cashclosing') renderCashClosingModule();
+    const mlrMod = document.getElementById('modal-multi-ledger-report');
+    if (mlrMod && !mlrMod.classList.contains('hidden')) renderMultiLedgerReportView();
+    const lpdfMod = document.getElementById('modal-ledger-pdf');
+    if (lpdfMod && !lpdfMod.classList.contains('hidden')) renderLedgerStatementModalContent();
     if (currentModule === 'hrm') renderHrmModule();
     if (typeof window.updateAdminSupportNavBadge === 'function') window.updateAdminSupportNavBadge();
     if (currentModule === 'support' && typeof window.renderAdminSupportModule === 'function') window.renderAdminSupportModule();
@@ -1625,40 +1629,48 @@
       .filter(e => entryMatchesMultiLedgerFilter(e, ldgVal, st))
       .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
 
-    const isCashBankLedger =
-      (ldgVal && String(ldgVal).startsWith('cba:')) ||
-      (ldgVal && String(ldgVal).startsWith('mode:') && String(ldgVal).slice(5).trim().toLowerCase() === 'cash in hand') ||
-      String(ldgVal || '').trim() === 'LDG-5';
+    const selectedLedgerObj = (ldgVal && String(ldgVal).startsWith('cba:'))
+      ? { accountType: 'Asset' }
+      : ((ldgVal && ldgVal !== 'all' && !String(ldgVal).startsWith('mode:'))
+          ? (st.ledgers || []).find(l => String(l.id) === String(ldgVal))
+          : null);
 
-    const isStandardAssetDrMinusCr = ['LDG-6', 'LDG-8'].includes(String(ldgVal || '').trim());
+    const accCat = String((selectedLedgerObj && selectedLedgerObj.accountType) || '').trim();
+    const isDrNormalAccount = (accCat === 'Asset' || accCat === 'Expense' || ldgVal === 'all' || String(ldgVal).startsWith('mode:'));
 
-    const isExpenseDrPlus = String(ldgVal || '').trim() === 'LDG-1' ||
-      ((matchingAll[0] && String(matchingAll[0].accountType || '').trim()) === 'Expense' && !isCashBankLedger && !isStandardAssetDrMinusCr);
-
-    function classifyCashBankSide(r) {
+    function resolveRowDrCr(r) {
+      const amt = Math.abs(Number(r.amount || 0));
+      const sideRaw = String(r.entrySide || '').trim().toLowerCase();
+      if (sideRaw === 'dr' || sideRaw === 'debit') {
+        return { drAmt: amt, crAmt: 0 };
+      }
+      if (sideRaw === 'cr' || sideRaw === 'credit') {
+        return { drAmt: 0, crAmt: amt };
+      }
+      // Fallback only if entrySide is completely blank
       const vCode = String(r.voucherNo || '').trim().toUpperCase();
       const narLow = String(r.narration || '').toLowerCase();
-      if (vCode.startsWith('COD-') && narLow.includes('received')) return 'Cr'; // Cash added from delivery boy -> CR (+)
-      if (vCode.startsWith('SUP-') || narLow.includes('vendor payment')) return 'Dr'; // Vendor payment from cash -> DR (-)
-      if (vCode.startsWith('SAL-') || narLow.includes('salary payout')) return 'Dr'; // Salary payout from cash -> DR (-)
-      return String(r.entrySide || 'Dr').trim() === 'Cr' ? 'Cr' : 'Dr';
+      if (vCode.startsWith('COD-') && narLow.includes('received')) return { drAmt: amt, crAmt: 0 };
+      if (vCode.startsWith('SUP-') || vCode.startsWith('SAL-') || vCode.startsWith('EXP-') || vCode.startsWith('PUR-')) {
+        return { drAmt: 0, crAmt: amt };
+      }
+      return { drAmt: amt, crAmt: 0 };
     }
 
-    // 2. Brought-Forward (B/F) Opening Balance: carry forward all entries strictly before fromD
+    function computeSignedDelta(drAmt, crAmt) {
+      // Standard Double-Entry: Asset/Expense -> +DR -CR; Liability/Capital/Income -> +CR -DR
+      return isDrNormalAccount
+        ? Number((drAmt - crAmt).toFixed(2))
+        : Number((crAmt - drAmt).toFixed(2));
+    }
+
+    // Brought-Forward (B/F) Opening Balance from entries strictly before `fromD`
     let priorNet = 0;
     if (fromD) {
       matchingAll.forEach(e => {
         if (String(e.date || '') < fromD) {
-          const amt = Number(e.amount || 0);
-          if (isCashBankLedger) {
-            const cSide = classifyCashBankSide(e);
-            priorNet += (cSide === 'Cr' ? amt : -amt);
-          } else if (isStandardAssetDrMinusCr || isExpenseDrPlus) {
-            priorNet += (String(e.entrySide || '').trim() === 'Dr' ? amt : -amt);
-          } else {
-            // Liability / Income (LDG-7 Vendor payable, LDG-4): CR increases (+), DR reduces (-)
-            priorNet += (String(e.entrySide || '').trim() === 'Dr' ? -amt : amt);
-          }
+          const { drAmt, crAmt } = resolveRowDrCr(e);
+          priorNet = Number((priorNet + computeSignedDelta(drAmt, crAmt)).toFixed(2));
         }
       });
     }
@@ -1675,48 +1687,18 @@
     let runBal = effectiveOpening;
 
     const enrichedRows = periodRows.map(r => {
-      const amt = Number(r.amount || 0);
-      if (isCashBankLedger) {
-        const cSide = classifyCashBankSide(r);
-        const isCr = cSide === 'Cr';
-        if (isCr) {
-          crSum += amt;
-          runBal = Number((runBal + amt).toFixed(2));
-        } else {
-          drSum += amt;
-          runBal = Number((runBal - amt).toFixed(2));
-        }
-        return Object.assign({}, r, {
-          drAmount: !isCr ? amt : 0,
-          crAmount: isCr ? amt : 0,
-          netBalance: runBal
-        });
-      }
-
-      const isDr = String(r.entrySide || '').trim() === 'Dr';
-      if (isDr) {
-        drSum += amt;
-        runBal = (isStandardAssetDrMinusCr || isExpenseDrPlus)
-          ? Number((runBal + amt).toFixed(2))
-          : Number((runBal - amt).toFixed(2));
-      } else {
-        crSum += amt;
-        runBal = (isStandardAssetDrMinusCr || isExpenseDrPlus)
-          ? Number((runBal - amt).toFixed(2))
-          : Number((runBal + amt).toFixed(2));
-      }
+      const { drAmt, crAmt } = resolveRowDrCr(r);
+      drSum = Number((drSum + drAmt).toFixed(2));
+      crSum = Number((crSum + crAmt).toFixed(2));
+      runBal = Number((runBal + computeSignedDelta(drAmt, crAmt)).toFixed(2));
       return Object.assign({}, r, {
-        drAmount: isDr ? amt : 0,
-        crAmount: !isDr ? amt : 0,
+        drAmount: drAmt,
+        crAmount: crAmt,
         netBalance: runBal
       });
     });
 
-    const closingBal = isCashBankLedger
-      ? Number((effectiveOpening + crSum - drSum).toFixed(2))
-      : ((isStandardAssetDrMinusCr || isExpenseDrPlus)
-          ? Number((effectiveOpening + drSum - crSum).toFixed(2))
-          : Number((effectiveOpening + crSum - drSum).toFixed(2)));
+    const closingBal = Number((effectiveOpening + computeSignedDelta(drSum, crSum)).toFixed(2));
 
     return {
       ldgVal,
@@ -1726,8 +1708,8 @@
       baseOpening,
       priorNet: Number(priorNet.toFixed(2)),
       effectiveOpening,
-      drSum: Number(drSum.toFixed(2)),
-      crSum: Number(crSum.toFixed(2)),
+      drSum,
+      crSum,
       closingBal,
       rows: enrichedRows
     };
@@ -2142,25 +2124,29 @@
       .filter(r => ldgVal === 'all' || String(r.ledgerId || '').trim() === String(ldgVal).trim())
       .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
 
-    const isDrPlusPdf = isAssetDr || String(ldgVal || '').trim() === 'LDG-1' ||
-      ((ldgObj && String(ldgObj.accountType || '').trim()) === 'Expense');
+    const pdfLdgType = String((ldgObj && ldgObj.accountType) || '').trim();
+    const isDrPlusPdf = (ldgVal === 'all') || isAssetDr || String(ldgVal || '').trim() === 'LDG-5' ||
+      String(ldgVal || '').trim() === 'LDG-1' || pdfLdgType === 'Asset' || pdfLdgType === 'Expense';
 
     function getPdfRowSides(r) {
-      const amt = Number(r.amount || 0);
-      const isL5Row = String(r.ledgerId || '').trim() === 'LDG-5';
-      if (isL5Row) {
+      const amt = Math.abs(Number(r.amount || 0));
+      const sideRaw = String(r.entrySide || '').trim().toLowerCase();
+      let drAmt = 0;
+      let crAmt = 0;
+      if (sideRaw === 'dr' || sideRaw === 'debit') {
+        drAmt = amt;
+      } else if (sideRaw === 'cr' || sideRaw === 'credit') {
+        crAmt = amt;
+      } else {
         const vC = String(r.voucherNo || '').trim().toUpperCase();
         const narLow = String(r.narration || '').toLowerCase();
-        if (vC.startsWith('COD-') && narLow.includes('received')) {
-          return { drAmt: 0, crAmt: amt, delta: amt };
-        }
-        if (vC.startsWith('SUP-') || narLow.includes('vendor payment') || vC.startsWith('SAL-') || narLow.includes('salary payout')) {
-          return { drAmt: amt, crAmt: 0, delta: -amt };
-        }
+        if (vC.startsWith('COD-') && narLow.includes('received')) crAmt = amt;
+        else drAmt = amt;
       }
-      const isDr = String(r.entrySide || '').trim() === 'Dr';
-      const delta = isDrPlusPdf ? (isDr ? amt : -amt) : (isDr ? -amt : amt);
-      return { drAmt: isDr ? amt : 0, crAmt: !isDr ? amt : 0, delta };
+      const delta = isDrPlusPdf
+        ? Number((drAmt - crAmt).toFixed(2))
+        : Number((crAmt - drAmt).toFixed(2));
+      return { drAmt, crAmt, delta };
     }
 
     let bfNet = 0;
@@ -5255,6 +5241,36 @@
     showToast('Actual Cash unlocked for manual edit', 'info');
   };
 
+  function computeMappedCashOpeningForDate(dateStr, st) {
+    const closings = Array.isArray(st.cashClosings) ? st.cashClosings : [];
+    const priorClosed = closings
+      .filter(c => c && String(c.date || '').trim() && String(c.date || '').trim() <= String(dateStr || '').trim())
+      .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+    if (priorClosed.length > 0 && priorClosed[0].actualCash !== undefined && priorClosed[0].actualCash !== '') {
+      return Number(Number(priorClosed[0].actualCash || 0).toFixed(2));
+    }
+    const cbList = getCashBankAccountsList();
+    const cashAcc = cbList.find(a => String(a.id || '').trim() === 'CBA-CASH-DEFAULT' || String(a.subType || '').trim().toLowerCase() === 'cash');
+    if (cashAcc) {
+      return computeCashBankAccountClosing(cashAcc);
+    }
+    const l5 = (st.ledgers || []).find(l => String(l.id || '').trim() === 'LDG-5');
+    return l5 ? Number(l5.closingBalance ?? l5.openingBalance ?? 0) : 0;
+  }
+
+  let lastMappedCashClosingDate = '';
+
+  window.onCashClosingDateChanged = function () {
+    const dateEl = document.getElementById('cls-date');
+    const openEl = document.getElementById('cls-opening');
+    if (!dateEl || !openEl) return;
+    const dStr = dateEl.value || API.getLocalISODate(0);
+    const mappedVal = computeMappedCashOpeningForDate(dStr, API.getState());
+    openEl.value = mappedVal.toFixed(2);
+    lastMappedCashClosingDate = dStr;
+    recalcCashClosingPreview();
+  };
+
   window.recalcCashClosingPreview = function () {
     const dateStr = document.getElementById('cls-date').value || API.getLocalISODate(0);
     const opening = Number(document.getElementById('cls-opening').value || 0);
@@ -5274,7 +5290,15 @@
 
   function renderCashClosingModule() {
     const dateEl = document.getElementById('cls-date');
+    const openEl = document.getElementById('cls-opening');
     if (dateEl && !dateEl.value) dateEl.value = API.getLocalISODate(0);
+    const activeDate = dateEl ? dateEl.value : API.getLocalISODate(0);
+    if (dateEl) dateEl.setAttribute('onchange', 'onCashClosingDateChanged()');
+    if (openEl && document.activeElement !== openEl && lastMappedCashClosingDate !== activeDate) {
+      const mappedCash = computeMappedCashOpeningForDate(activeDate, API.getState());
+      openEl.value = mappedCash.toFixed(2);
+      lastMappedCashClosingDate = activeDate;
+    }
     recalcCashClosingPreview();
 
     const st = API.getState();
@@ -5333,6 +5357,7 @@
     }
     unlockActualCashFromDenomination();
     draftDenomCounts = {};
+    lastMappedCashClosingDate = '';
     document.getElementById('cls-actual').value = '';
     document.getElementById('cls-notes').value = '';
     renderCashClosingModule();
