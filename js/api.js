@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.83 - LIVE)
+ * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.84 - LIVE)
  * ============================================================================
  */
 
@@ -1745,16 +1745,16 @@
           id: 'VCH-SAL-' + p.id,
           date: p.paidDate,
           voucherNo: p.voucherNo,
-          ledgerId: 'LDG-9',
-          ledgerName: 'Staff Salary Paid',
+          ledgerId: p.subLedgerId || 'LDG-26244',
+          ledgerName: p.staffName ? `${p.staffName} Salary Paid` : 'Staff Salary Paid',
           accountType: 'Expense',
-          entrySide: 'Dr',
+          entrySide: 'Cr',
           amount: netAmt,
           paymentMode: p.paymentMode || 'Cash in Hand',
           narration: `Salary Paid [${p.month}] to ${p.staffName} (${p.payableDays}/${p.monthDays} days)`,
           createdBy: payload.createdBy || 'Owner',
           updatedAt: now,
-          subAccountId: p.staffId
+          subAccountId: p.subLedgerId || 'LDG-26244'
         });
         st.accountingEntries.unshift({
           id: 'VCH-SALCB-' + p.id,
@@ -1763,7 +1763,7 @@
           ledgerId: 'LDG-5',
           ledgerName: 'Cash & Bank Balance',
           accountType: 'Asset',
-          entrySide: 'Cr',
+          entrySide: 'Dr',
           amount: netAmt,
           paymentMode: p.paymentMode || 'Cash in Hand',
           narration: `Salary Payout (${p.staffName} • ${p.month})`,
