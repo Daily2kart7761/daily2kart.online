@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/buyer.js — LUXURY BUYER PORTAL + CASHFREE PG SDK CHECKOUT & REDIRECT (V6.20.79 - LIVE)
+ * js/buyer.js — LUXURY BUYER PORTAL + CASHFREE PG SDK CHECKOUT & REDIRECT (V6.20.80 - LIVE)
  * ============================================================================
  */
 
@@ -2355,7 +2355,35 @@
     if (changed) setBuyersDB(db);
   }
 
+
+  const seenBuyerStatusTransitions = {};
+  function checkBuyerOrderReadyAlerts() {
+    try {
+      const pinData = JSON.parse(localStorage.getItem(K.PERSONAL_PIN) || 'null');
+      const buyer = getActiveBuyer();
+      const targetToken = pinData && pinData.token ? String(pinData.token).trim() : '';
+      const orders = API.getState().orders || [];
+      orders.forEach(o => {
+        const isPinned = targetToken && String(o.token) === targetToken;
+        const isMine = buyer && normalizePhone10(o.buyerPhone) === normalizePhone10(buyer.phone);
+        if (!isPinned && !isMine) return;
+        const sig = `${o.status}|${o.deliveryStage || ''}`;
+        const prev = seenBuyerStatusTransitions[o.id];
+        seenBuyerStatusTransitions[o.id] = sig;
+        if (!prev || prev === sig) return;
+        if (o.status === 'Ready') {
+          showToast(`🔔 Token #${o.token} is READY for pickup!`, 'success');
+        } else if (o.status === 'Out for Delivery' || o.deliveryStage === 'Nearby Your Location') {
+          showToast(`🛵 Token #${o.token}: ${o.deliveryStage || 'Out for Delivery'}!`, 'info');
+        } else if (o.status === 'Delivered') {
+          showToast(`✅ Token #${o.token} Delivered! Enjoy your order.`, 'success');
+        }
+      });
+    } catch (_) {}
+  }
+
   function syncBuyerUI() {
+    checkBuyerOrderReadyAlerts();
     syncCloudBuyersIntoLocalDb();
     renderBuyerProfileHeader();
     renderDynamicHeaderAndBanners();
@@ -2410,20 +2438,20 @@
       const baseHomeUrl = `${window.location.origin}${window.location.pathname}`;
       const returnUrl = `${baseHomeUrl}?gateway_return=1&payment_status=success&orderId=${encodeURIComponent(order.id)}&token=${encodeURIComponent(order.token || '')}`;
 
-      let sessionRes = await API.pushMutation('createPaymentSession', {
-        orderId: order.id,
-        token: order.token || '',
-        amount: Number(order.totalAmount || 0),
-        buyerName: order.buyerName || 'Customer',
-        buyerPhone: order.buyerPhone || '',
-        paymentMethod: order.paymentMethod || 'UPI',
-        returnUrl
-      });
+      const sessCacheKey = `d2k_cf_sess_${String(order.id || '').trim()}`;
+      let payload = null;
+      try {
+        const cachedRaw = sessionStorage.getItem(sessCacheKey);
+        if (cachedRaw) {
+          const cachedObj = JSON.parse(cachedRaw);
+          if (cachedObj && cachedObj.paymentSessionId && (Date.now() - Number(cachedObj.cachedAt || 0)) < 10 * 60 * 1000) {
+            payload = cachedObj;
+          }
+        }
+      } catch (_) {}
 
-      let payload = (sessionRes && sessionRes.result) || sessionRes || {};
-      if ((!payload || !payload.paymentSessionId) && String(payload.error || '').toLowerCase().includes('lock')) {
-        await new Promise(r => setTimeout(r, 900));
-        sessionRes = await API.pushMutation('createPaymentSession', {
+      if (!payload || !payload.paymentSessionId) {
+        let sessionRes = await API.pushMutation('createPaymentSession', {
           orderId: order.id,
           token: order.token || '',
           amount: Number(order.totalAmount || 0),
@@ -2432,7 +2460,31 @@
           paymentMethod: order.paymentMethod || 'UPI',
           returnUrl
         });
+
         payload = (sessionRes && sessionRes.result) || sessionRes || {};
+        if ((!payload || !payload.paymentSessionId) && String(payload.error || '').toLowerCase().includes('lock')) {
+          await new Promise(r => setTimeout(r, 900));
+          sessionRes = await API.pushMutation('createPaymentSession', {
+            orderId: order.id,
+            token: order.token || '',
+            amount: Number(order.totalAmount || 0),
+            buyerName: order.buyerName || 'Customer',
+            buyerPhone: order.buyerPhone || '',
+            paymentMethod: order.paymentMethod || 'UPI',
+            returnUrl
+          });
+          payload = (sessionRes && sessionRes.result) || sessionRes || {};
+        }
+
+        if (payload && payload.paymentSessionId) {
+          try {
+            sessionStorage.setItem(sessCacheKey, JSON.stringify({
+              paymentSessionId: payload.paymentSessionId,
+              cfOrderId: payload.cfOrderId || '',
+              cachedAt: Date.now()
+            }));
+          } catch (_) {}
+        }
       }
 
       await minLoaderTimer;

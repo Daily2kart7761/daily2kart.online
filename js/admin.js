@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.79 - LIVE)
+ * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.80 - LIVE)
  * ============================================================================
  */
 
@@ -172,8 +172,40 @@
     showToast('⬇️ Latest data pulled from Google Sheet!', 'success');
   };
 
+  window.runGoogleSheetHealthDiagnostic = async function () {
+    const stEl = document.getElementById('gsheet-health-status');
+    const btn = document.getElementById('btn-gsheet-health-check');
+    const url = (document.getElementById('gsheet-url-input')?.value || API.getGasUrl() || '').trim();
+    if (!url || !url.startsWith('http')) {
+      if (stEl) stEl.textContent = '⚠️ No valid Google Apps Script Web App URL configured.';
+      return;
+    }
+    if (btn) { btn.disabled = true; btn.textContent = '⏳ Checking...'; }
+    const t0 = Date.now();
+    try {
+      const res = await fetch(`${url}?action=ping&_t=${t0}`, { method: 'GET', cache: 'no-store' });
+      const json = await res.json();
+      const ms = Date.now() - t0;
+      const lastSync = localStorage.getItem(K.LAST_SYNC_TIME) || 'Just now';
+      const outboxLen = typeof API.getOfflineOutboxCount === 'function' ? API.getOfflineOutboxCount() : 0;
+      if (json && json.ok) {
+        if (stEl) {
+          stEl.innerHTML = `<span class="text-emerald-700 font-extrabold">✅ Connected (${ms}ms)</span> • Last Sync: <strong>${API.escapeHTML(lastSync)}</strong> • Outbox Queue: <strong>${outboxLen}</strong>`;
+        }
+        showToast(`Cloud Health OK (${ms}ms)!`, 'success');
+      } else {
+        if (stEl) stEl.textContent = `⚠️ Endpoint responded with error: ${(json && json.error) || 'Check permissions'}`;
+      }
+    } catch (err) {
+      if (stEl) stEl.textContent = `❌ Unreachable: ${err.message}`;
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = '🩺 Run Health Check'; }
+    }
+  };
+
+
   window.backupDatabaseJson = function () {
-    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.79', state: API.getState() };
+    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.80', state: API.getState() };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -5125,6 +5157,104 @@
     return { cashSales, verifiedRiderCod, cashExpenses };
   }
 
+
+  const CASH_DENOMINATIONS = [2000, 500, 200, 100, 50, 20, 10, 5, 2, 1];
+  let draftDenomCounts = {};
+  let isActualCashLockedByDenom = false;
+
+  window.openCashDenominationModal = function () {
+    const tbody = document.getElementById('denom-rows-tbody');
+    if (tbody) {
+      tbody.innerHTML = CASH_DENOMINATIONS.map(d => {
+        const cnt = Number(draftDenomCounts[d] || 0);
+        const lineTot = d * cnt;
+        return `
+          <tr>
+            <td class="py-2 px-3 font-mono font-extrabold text-stone-800 bg-stone-50/70">${d} X</td>
+            <td class="py-1.5 px-3">
+              <input type="number" min="0" step="1" id="denom-cnt-${d}" value="${cnt > 0 ? cnt : ''}" placeholder="0"
+                oninput="recalcDenominationRow(${d}, this.value)"
+                class="w-24 px-2.5 py-1.5 rounded-lg border border-stone-300 font-mono text-xs font-bold focus:border-indigo-500 focus:outline-none" />
+            </td>
+            <td id="denom-tot-${d}" class="py-2 px-3 text-right font-mono font-bold text-stone-900">₹${lineTot.toFixed(2)}</td>
+          </tr>
+        `;
+      }).join('');
+    }
+    recalcDenominationGrandTotal();
+    openModal('modal-cash-denomination');
+  };
+
+  window.recalcDenominationRow = function (denomVal, rawCount) {
+    const cnt = Math.max(0, Math.floor(Number(rawCount) || 0));
+    draftDenomCounts[denomVal] = cnt;
+    const cell = document.getElementById(`denom-tot-${denomVal}`);
+    if (cell) cell.textContent = `₹${(denomVal * cnt).toFixed(2)}`;
+    recalcDenominationGrandTotal();
+  };
+
+  function recalcDenominationGrandTotal() {
+    const grand = CASH_DENOMINATIONS.reduce((sum, d) => sum + (d * Math.max(0, Math.floor(Number(draftDenomCounts[d] || 0)))), 0);
+    const disp = document.getElementById('denom-grand-total-display');
+    if (disp) disp.textContent = `₹${grand.toFixed(2)}`;
+    return Number(grand.toFixed(2));
+  }
+
+  window.resetCashDenominationInputs = function () {
+    draftDenomCounts = {};
+    CASH_DENOMINATIONS.forEach(d => {
+      const inp = document.getElementById(`denom-cnt-${d}`);
+      const cell = document.getElementById(`denom-tot-${d}`);
+      if (inp) inp.value = '';
+      if (cell) cell.textContent = '₹0.00';
+    });
+    recalcDenominationGrandTotal();
+  };
+
+  window.submitCashDenominationVerification = function () {
+    const total = recalcDenominationGrandTotal();
+    const actualInp = document.getElementById('cls-actual');
+    const lockBadge = document.getElementById('cls-actual-lock-badge');
+    const unlockRow = document.getElementById('cls-denom-unlock-row');
+    if (actualInp) {
+      actualInp.value = total.toFixed(2);
+      actualInp.readOnly = true;
+      actualInp.classList.add('bg-emerald-50/70', 'border-emerald-400', 'cursor-not-allowed', 'text-emerald-950');
+      actualInp.classList.remove('bg-amber-50/40', 'border-amber-400');
+    }
+    if (lockBadge) lockBadge.classList.remove('hidden');
+    if (unlockRow) unlockRow.classList.remove('hidden');
+    isActualCashLockedByDenom = true;
+
+    const breakdownParts = CASH_DENOMINATIONS
+      .filter(d => Number(draftDenomCounts[d] || 0) > 0)
+      .map(d => `${d}x${draftDenomCounts[d]}`);
+    const notesInp = document.getElementById('cls-notes');
+    if (notesInp && breakdownParts.length && !notesInp.value.trim()) {
+      notesInp.value = `Denom Verified: ${breakdownParts.join(', ')}`;
+    }
+
+    recalcCashClosingPreview();
+    closeModal('modal-cash-denomination');
+    showToast(`✅ Denomination Total ₹${total.toFixed(2)} locked into Actual Cash!`, 'success');
+  };
+
+  window.unlockActualCashFromDenomination = function () {
+    isActualCashLockedByDenom = false;
+    const actualInp = document.getElementById('cls-actual');
+    const lockBadge = document.getElementById('cls-actual-lock-badge');
+    const unlockRow = document.getElementById('cls-denom-unlock-row');
+    if (actualInp) {
+      actualInp.readOnly = false;
+      actualInp.classList.remove('bg-emerald-50/70', 'border-emerald-400', 'cursor-not-allowed', 'text-emerald-950');
+      actualInp.classList.add('bg-amber-50/40', 'border-amber-400');
+      actualInp.focus();
+    }
+    if (lockBadge) lockBadge.classList.add('hidden');
+    if (unlockRow) unlockRow.classList.add('hidden');
+    showToast('Actual Cash unlocked for manual edit', 'info');
+  };
+
   window.recalcCashClosingPreview = function () {
     const dateStr = document.getElementById('cls-date').value || API.getLocalISODate(0);
     const opening = Number(document.getElementById('cls-opening').value || 0);
@@ -5201,6 +5331,8 @@
         }
       });
     }
+    unlockActualCashFromDenomination();
+    draftDenomCounts = {};
     document.getElementById('cls-actual').value = '';
     document.getElementById('cls-notes').value = '';
     renderCashClosingModule();
@@ -5423,6 +5555,73 @@
     showSuccessOkPopup('Successful ✔', `Salary ₹${row.netPayable.toFixed(2)} paid to ${row.staffName} via ${paymentMode} (LDG-9 Dr. / LDG-5 Cr.)!`);
   };
 
+
+  window.openStaffPayslipPdf = function (staffId) {
+    const st = API.getState();
+    const monthStr = document.getElementById('hrm-payroll-month')?.value || API.getLocalISODate(0).slice(0, 7);
+    const rows = computeMonthlyPayrollRows(monthStr);
+    const row = rows.find(r => String(r.staffId) === String(staffId));
+    if (!row) {
+      showToast('Payslip record not found for selected month', 'error');
+      return;
+    }
+    const staffObj = (st.staffMembers || []).find(s => String(s.id) === String(staffId)) || {};
+    const savedPay = (st.staffPayroll || []).find(p => String(p.id) === String(row.id)) || {};
+    const cafeName = st.settings?.header_cms?.cafeName || 'DAILY2KART';
+    const locationText = st.settings?.footer_cms?.locationText || '';
+    const phone = st.settings?.footer_cms?.phone || '';
+    const payModeLabel = savedPay.paymentMode || 'Cash in Hand';
+    const paidDateLabel = savedPay.paidDate || API.getLocalISODate(0);
+
+    const printable = document.getElementById('receipt-printable');
+    if (!printable) return;
+
+    printable.innerHTML = `
+      <div class="text-center border-b border-dashed border-stone-400 pb-2.5 space-y-0.5">
+        <div class="font-extrabold text-sm uppercase">${API.escapeHTML(cafeName)} — STAFF PAYSLIP</div>
+        ${locationText ? `<div class="text-[10px] text-stone-600">${API.escapeHTML(locationText)}</div>` : ''}
+        ${phone ? `<div class="text-[10px] text-stone-600">Tel: ${API.escapeHTML(phone)}</div>` : ''}
+        <div class="mt-2 inline-block px-3 py-1 rounded-lg bg-stone-900 text-amber-300 font-extrabold text-xs">
+          PAYSLIP • ${API.escapeHTML(monthStr)}
+        </div>
+      </div>
+
+      <div class="text-[11px] space-y-1 pt-1">
+        <div class="flex justify-between"><span>Staff Name:</span><strong>${API.escapeHTML(row.staffName)}</strong></div>
+        <div class="flex justify-between"><span>Staff ID / Role:</span><strong>${API.escapeHTML(row.staffId)} • ${API.escapeHTML(row.role)}</strong></div>
+        ${staffObj.phone ? `<div class="flex justify-between"><span>Mobile:</span><span>${API.escapeHTML(staffObj.phone)}</span></div>` : ''}
+        <div class="flex justify-between"><span>Sub-Ledger / Control:</span><strong>${API.escapeHTML(row.subLedgerId || 'LDG-26244')} (LDG-9)</strong></div>
+        <div class="flex justify-between"><span>Payment Status:</span><strong>${API.escapeHTML(row.payStatus)}${row.voucherNo ? ` (${API.escapeHTML(row.voucherNo)})` : ''}</strong></div>
+        ${row.payStatus === 'Paid' ? `<div class="flex justify-between"><span>Paid Date / Mode:</span><span>${API.escapeHTML(paidDateLabel)} • ${API.escapeHTML(payModeLabel)}</span></div>` : ''}
+      </div>
+
+      <div class="border-y border-dashed border-stone-400 py-2 space-y-1 text-[11px]">
+        <div class="font-bold uppercase text-[10px] text-stone-500">Attendance &amp; Payable Days</div>
+        <div class="flex justify-between"><span>Present (P) / Paid Leave (PL):</span><strong>${row.presentDays}P + ${row.paidLeaveDays}PL</strong></div>
+        <div class="flex justify-between"><span>Absent (A) / Unpaid Leave (L):</span><span>${row.absentDays}A / ${row.unpaidLeaveDays}L</span></div>
+        <div class="flex justify-between"><span>Total Payable Days:</span><strong>${row.payableDays} / ${row.monthDays} days</strong></div>
+      </div>
+
+      <div class="space-y-1 text-[11px]">
+        <div class="flex justify-between"><span>Monthly Base Salary:</span><span>₹${row.monthlySalary.toFixed(2)}</span></div>
+        <div class="flex justify-between"><span>Gross Earned Salary:</span><strong>₹${row.grossEarned.toFixed(2)}</strong></div>
+        <div class="flex justify-between text-rose-700"><span>PF Deduction:</span><span>-₹${row.pfDeduction.toFixed(2)}</span></div>
+        <div class="flex justify-between text-rose-700"><span>ESI Deduction:</span><span>-₹${row.esiDeduction.toFixed(2)}</span></div>
+        <div class="flex justify-between text-sm font-extrabold pt-1.5 border-t border-dashed border-stone-400">
+          <span>NET PAYABLE:</span>
+          <span>₹${row.netPayable.toFixed(2)}</span>
+        </div>
+      </div>
+
+      <div class="text-center text-[10px] text-stone-500 pt-2">System-generated Salary Slip • ${API.escapeHTML(cafeName)} ERP</div>
+    `;
+
+    openModal('modal-receipt');
+    setTimeout(() => {
+      try { window.print(); } catch (_) {}
+    }, 180);
+  };
+
   function computeMonthlyPayrollRows(monthStr) {
     const st = API.getState();
     const hCfg = st.settings?.hrm_config || {};
@@ -5575,10 +5774,13 @@
               <td class="py-2.5 px-3 text-right font-mono font-bold">₹${r.grossEarned.toFixed(2)}</td>
               <td class="py-2.5 px-3 text-right font-mono text-stone-600">₹${(r.pfDeduction + r.esiDeduction).toFixed(2)}</td>
               <td class="py-2.5 px-3 text-right font-mono font-extrabold text-emerald-800">₹${r.netPayable.toFixed(2)}</td>
-              <td class="py-2.5 px-3 text-center">
-                ${r.payStatus === 'Paid'
-                  ? `<span class="px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-800 font-mono text-[10px] font-extrabold">✅ Paid (${API.escapeHTML(r.voucherNo || 'LDG-9')})</span>`
-                  : `<button type="button" onclick="payStaffMonthlySalaryAction('${API.escapeHTML(r.staffId)}')" class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold shadow-sm">💸 Pay Salary</button>`}
+              <td class="py-2.5 px-3 text-center whitespace-nowrap">
+                <div class="inline-flex items-center justify-center gap-1.5">
+                  ${r.payStatus === 'Paid'
+                    ? `<span class="px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-800 font-mono text-[10px] font-extrabold">✅ Paid (${API.escapeHTML(r.voucherNo || 'LDG-9')})</span>`
+                    : `<button type="button" onclick="payStaffMonthlySalaryAction('${API.escapeHTML(r.staffId)}')" class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold shadow-sm">💸 Pay Salary</button>`}
+                  <button type="button" onclick="openStaffPayslipPdf('${API.escapeHTML(r.staffId)}')" title="Download / Print Payslip PDF" class="px-2.5 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-[11px] font-extrabold">📄 PDF</button>
+                </div>
               </td>
             </tr>
           `).join('')

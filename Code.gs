@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * DAILY2KART ERP & POS BACKEND (GOOGLE APPS SCRIPT V6.20.55 - LIVE ONLY)
+ * DAILY2KART ERP & POS BACKEND (GOOGLE APPS SCRIPT V6.20.80 - LIVE ONLY)
  * Includes:
  * 1. Auto-Posting Completed/Delivered Sales -> AccountingEntries (Cr.)
  * 2. Native Formula Tabs: ProfitLoss_Live & B2B_GST_Register (Orders!A1:AF)
@@ -25,7 +25,7 @@ const SHEET_SCHEMA = {
   ],
   Items: [
     'id', 'name', 'categoryId', 'price', 'desc', 'tag',
-    'stock', 'icon', 'updatedAt', 'updatedBy'
+    'stock', 'icon', 'variants_json', 'updatedAt', 'updatedBy'
   ],
   Categories: [
     'id', 'name', 'emoji', 'order', 'visible', 'updatedAt'
@@ -41,7 +41,7 @@ const SHEET_SCHEMA = {
     'favorites_json', 'prefs_json', 'updatedAt'
   ],
   AccountingLedgers: [
-    'id', 'name', 'accountType', 'openingBalance', 'createdAt', 'updatedAt', 'parentLedgerId'
+    'id', 'name', 'accountType', 'openingBalance', 'closingBalance', 'createdAt', 'updatedAt', 'parentLedgerId', 'isDefault'
   ],
   CASH_BANK: [
     'id', 'accountName', 'accountType', 'accountRef', 'openingBalance',
@@ -67,6 +67,22 @@ const SHEET_SCHEMA = {
     'subject', 'description', 'attachmentJpg', 'messagesJson', 'status',
     'lastReplyBy', 'adminRepliedAt', 'closedAt', 'reopenCount', 'rating',
     'createdAt', 'updatedAt'
+  ],
+  StaffMembers: [
+    'id', 'name', 'phone', 'role', 'pin', 'monthlySalary',
+    'pfEnabled', 'pfPercent', 'esiEnabled', 'esiPercent',
+    'ledgerId', 'active', 'joinedDate', 'updatedAt'
+  ],
+  StaffAttendance: [
+    'id', 'date', 'staffId', 'staffName', 'status', 'checkInTime',
+    'lat', 'lng', 'accuracy', 'gpsLink', 'distanceMeters',
+    'locationStatus', 'markedBy', 'note', 'updatedAt'
+  ],
+  StaffPayroll: [
+    'id', 'month', 'staffId', 'staffName', 'role', 'subLedgerId', 'monthDays',
+    'presentDays', 'absentDays', 'paidLeaveDays', 'unpaidLeaveDays', 'payableDays',
+    'monthlySalary', 'grossEarned', 'pfDeduction', 'esiDeduction', 'bonusOrAdvance',
+    'netPayable', 'payStatus', 'paymentMode', 'subAccountId', 'voucherNo', 'paidDate', 'updatedAt'
   ]
 };
 
@@ -116,14 +132,15 @@ function setupDatabase() {
   const ledSheet = ss.getSheetByName('AccountingLedgers');
   if (ledSheet.getLastRow() <= 1) {
     const seedLedgers = [
-      ['LDG-1', 'Milk, Tea & Raw Materials', 'Expense', 0, now, now],
-      ['LDG-2', 'Shop Rent & Electricity', 'Expense', 0, now, now],
-      ['LDG-3', 'Packaging & Consumables', 'Expense', 0, now, now],
-      ['LDG-4', 'Counter & B2B Sales Income', 'Income', 0, now, now],
-      ['LDG-5', 'Cash & Bank Balance', 'Asset', 5000, now, now],
-      ['LDG-6', 'Kitchen Equipment', 'Asset', 25000, now, now],
-      ['LDG-7', 'Vendor Payables & Dues', 'Liability', 0, now, now],
-      ['LDG-8', 'Sundry Debtors (COD Receivable)', 'Asset', 0, now, now]
+      ['LDG-1', 'Milk, Tea & Raw Materials', 'Expense', 0, 0, now, now, '-', true],
+      ['LDG-2', 'Shop Rent & Electricity', 'Expense', 0, 0, now, now, '-', true],
+      ['LDG-3', 'Packaging & Consumables', 'Expense', 0, 0, now, now, '-', true],
+      ['LDG-4', 'Counter & B2B Sales Income', 'Income', 0, 0, now, now, '-', true],
+      ['LDG-5', 'Cash & Bank Balance', 'Asset', 5000, 5000, now, now, '-', true],
+      ['LDG-6', 'Kitchen Equipment', 'Asset', 25000, 25000, now, now, '-', true],
+      ['LDG-7', 'Sundry Creditors Vendor Payables & Dues', 'Liability', 0, 0, now, now, '-', true],
+      ['LDG-8', 'Sundry Debtors (COD Receivable)', 'Asset', 0, 0, now, now, '-', true],
+      ['LDG-9', 'Staff Salary Paid', 'Expense', 0, 0, now, now, '-', true]
     ];
     seedLedgers.forEach(r => ledSheet.appendRow(r));
     const cbHeaders = SHEET_SCHEMA.CASH_BANK;
@@ -153,11 +170,27 @@ function setupDatabase() {
     refreshInventoryRowHighlights(invSheet);
   }
 
+  const stfSheet = ss.getSheetByName('StaffMembers');
+  if (stfSheet && stfSheet.getLastRow() <= 1) {
+    stfSheet.appendRow(['STF-101', 'Nirmal Kumar Parida', '7205417761', 'Accountant', '2026', 18000, false, 12, false, 0.75, 'LDG-9', true, now.slice(0, 10), now]);
+    stfSheet.appendRow(['STF-102', 'Counter Helper', '9876500201', 'Counter Staff', '1234', 12000, false, 12, false, 0.75, 'LDG-9', true, now.slice(0, 10), now]);
+  }
+
   const setSheet = ss.getSheetByName('PortalSettings');
   if (setSheet.getLastRow() <= 1) {
     const defaults = {
       next_token_num: 101,
       wait_settings: { estimate: '10–15 mins', highRush: false },
+      hrm_config: {
+        pfEnabled: false,
+        pfEmployeePercent: 12,
+        esiEnabled: false,
+        esiEmployeePercent: 0.75,
+        outletLat: '',
+        outletLng: '',
+        geoFenceMeters: 250,
+        outletLabel: 'DAILY2KART Main Outlet'
+      },
       pinned_notice: { active: true, text: 'Fresh batch of hot samosas & steamed momos ready now! UPI & Cash accepted.', tone: 'Info' },
       upi_config: { upiId: 'daily2kart@upi', payeeName: 'DAILY2KART' },
       report_email: { email: '', enabled: false },
@@ -307,6 +340,76 @@ function setupNativeFormulaTabs(ss) {
   gst.setFrozenRows(3);
 }
 
+function recalculateAllLedgerClosingBalances(ss) {
+  ss = ss || SpreadsheetApp.getActiveSpreadsheet();
+  const ldgSheet = ss.getSheetByName('AccountingLedgers');
+  if (!ldgSheet || ldgSheet.getLastRow() <= 1) return { updatedCount: 0, ledgers: [] };
+
+  const headers = resolveSheetWriteHeaders(ldgSheet, SHEET_SCHEMA.AccountingLedgers);
+  const lastRow = ldgSheet.getLastRow();
+  const rawRows = ldgSheet.getRange(2, 1, lastRow - 1, headers.length).getValues();
+
+  const idIdx = headers.indexOf('id');
+  const typeIdx = headers.indexOf('accountType');
+  const openIdx = headers.indexOf('openingBalance');
+  const closeIdx = headers.indexOf('closingBalance');
+  const parentIdx = headers.indexOf('parentLedgerId');
+  const updIdx = headers.indexOf('updatedAt');
+
+  const entSheet = ss.getSheetByName('AccountingEntries');
+  const entries = entSheet ? readSheetObjects(entSheet) : [];
+
+  const directClosingById = {};
+  const metaList = rawRows.map((row, rIdx) => {
+    const id = String(row[idIdx] || '').trim();
+    const accType = String(row[typeIdx] || 'Expense').trim();
+    const opening = Number(row[openIdx] || 0);
+    const parentId = parentIdx !== -1 ? (String(row[parentIdx] || '').trim() || '-') : '-';
+    const isDrNature = (accType === 'Expense' || accType === 'Asset');
+
+    let netDelta = 0;
+    entries.forEach(e => {
+      if (String(e.ledgerId || '').trim() !== id) return;
+      const amt = Number(e.amount || 0);
+      if (isDrNature) {
+        netDelta += (String(e.entrySide || '').trim() === 'Cr' ? -amt : amt);
+      } else {
+        netDelta += (String(e.entrySide || '').trim() === 'Dr' ? -amt : amt);
+      }
+    });
+
+    const directClosing = Number((opening + netDelta).toFixed(2));
+    directClosingById[id] = directClosing;
+    return { rIdx, id, accType, opening, parentId, directClosing };
+  });
+
+  const nowIso = new Date().toISOString();
+  let updatedCount = 0;
+
+  metaList.forEach(m => {
+    const isParent = !m.parentId || m.parentId === '-';
+    let finalClosing = m.directClosing;
+    if (isParent) {
+      const childSum = metaList
+        .filter(c => c.parentId && c.parentId !== '-' && c.parentId === m.id)
+        .reduce((s, c) => s + Number(c.directClosing || 0), 0);
+      finalClosing = Number((m.directClosing + childSum).toFixed(2));
+    }
+    const prevVal = Number(rawRows[m.rIdx][closeIdx]);
+    if (!Number.isFinite(prevVal) || Number(prevVal.toFixed(2)) !== finalClosing) {
+      rawRows[m.rIdx][closeIdx] = finalClosing;
+      if (updIdx !== -1) rawRows[m.rIdx][updIdx] = nowIso;
+      updatedCount++;
+    }
+  });
+
+  if (updatedCount > 0 && closeIdx !== -1) {
+    ldgSheet.getRange(2, 1, rawRows.length, headers.length).setValues(rawRows);
+  }
+  return { updatedCount: updatedCount, totalLedgers: metaList.length, updatedAt: nowIso };
+}
+
+
 function doGet(e) {
   try {
     ensureInitialized();
@@ -449,6 +552,10 @@ function doPost(e) {
         break;
       case 'deleteAccountingEntry':
         result = deleteRowById('AccountingEntries', body.entryId);
+        recalculateAllLedgerClosingBalances(SpreadsheetApp.getActiveSpreadsheet());
+        break;
+      case 'recalculateLedgerClosingBalances':
+        result = recalculateAllLedgerClosingBalances(SpreadsheetApp.getActiveSpreadsheet());
         break;
       case 'saveInventoryItem':
         result = handleSaveInventoryItem(body.item, now);
@@ -519,6 +626,24 @@ function doPost(e) {
         break;
       case 'cleanupExpiredSupportTickets':
         result = cleanupExpiredSupportTickets();
+        break;
+      case 'saveStaffMember':
+        result = handleSaveStaffMember(body.staff, now);
+        break;
+      case 'deleteStaffMember':
+        result = deleteRowById('StaffMembers', body.staffId);
+        break;
+      case 'markStaffAttendance':
+        result = handleMarkStaffAttendance(body.attendance, now);
+        break;
+      case 'bulkMarkStaffAttendance':
+        result = handleBulkMarkStaffAttendance(body.records || [], now);
+        break;
+      case 'saveStaffPayroll':
+        result = handleSaveStaffPayroll(body.payroll, now);
+        break;
+      case 'payStaffPayroll':
+        result = handlePayStaffPayroll(body, now);
         break;
       default:
         throw new Error('Unknown POST action: ' + action);
@@ -619,6 +744,37 @@ function ensureInitialized() {
       if (rdrDirty) rdrInitSheet.getRange(2, rdrLdgIdx + 1, rdrLast - 1, 1).setValues(rdrVals);
     }
   }
+
+  const ldgInitSheet = ss.getSheetByName('AccountingLedgers');
+  if (ldgInitSheet && ldgInitSheet.getLastRow() > 1) {
+    const ldgHdrs = ldgInitSheet.getRange(1, 1, 1, ldgInitSheet.getLastColumn()).getValues()[0].map(h => String(h).trim());
+    const pIdx = ldgHdrs.indexOf('parentLedgerId');
+    const dIdx = ldgHdrs.indexOf('isDefault');
+    if (pIdx !== -1 && dIdx !== -1) {
+      const ldgLast = ldgInitSheet.getLastRow();
+      const ldgRows = ldgInitSheet.getRange(2, 1, ldgLast - 1, ldgHdrs.length).getValues();
+      let ldgDirty = false;
+      for (let r = 0; r < ldgRows.length; r++) {
+        const curParent = String(ldgRows[r][pIdx] || '').trim();
+        const isChild = curParent !== '' && curParent !== '-';
+        if (!curParent) {
+          ldgRows[r][pIdx] = '-';
+          ldgDirty = true;
+        }
+        const expectedDef = !isChild;
+        const curDefRaw = ldgRows[r][dIdx];
+        if (curDefRaw === '' || curDefRaw === null || curDefRaw === undefined || Boolean(curDefRaw === true || String(curDefRaw).toLowerCase() === 'true') !== expectedDef) {
+          ldgRows[r][dIdx] = expectedDef;
+          ldgDirty = true;
+        }
+      }
+      if (ldgDirty) {
+        ldgInitSheet.getRange(2, 1, ldgLast - 1, ldgHdrs.length).setValues(ldgRows);
+      }
+    }
+  }
+
+  try { recalculateAllLedgerClosingBalances(ss); } catch (_) {}
 
   // Ensure Admins tab has default Owner PIN (2026) & Cashier PIN (1111)
   const adminSheet = ss.getSheetByName('Admins');
@@ -905,7 +1061,8 @@ function buildSyncPayload(action) {
     ...i,
     id: String(i.id).trim(),
     categoryId: String(i.categoryId).trim(),
-    price: Number(i.price) || 0
+    price: Number(i.price) || 0,
+    variants: Array.isArray(i.variants) ? i.variants : safeJsonParse(i.variants_json, [])
   }));
 
   const settingsRows = readSheetObjects(ss.getSheetByName('PortalSettings'));
@@ -998,11 +1155,18 @@ function buildSyncPayload(action) {
     active: a.active === true || String(a.active).toLowerCase() === 'true'
   }));
 
-  const ledgers = readSheetObjects(ss.getSheetByName('AccountingLedgers')).map(l => ({
-    ...l,
-    id: String(l.id).trim(),
-    openingBalance: Number(l.openingBalance) || 0
-  }));
+  const ledgers = readSheetObjects(ss.getSheetByName('AccountingLedgers')).map(l => {
+    const pId = String(l.parentLedgerId || '').trim() || '-';
+    const isChild = pId !== '' && pId !== '-';
+    return {
+      ...l,
+      id: String(l.id).trim(),
+      openingBalance: Number(l.openingBalance) || 0,
+      closingBalance: Number(l.closingBalance !== undefined && l.closingBalance !== '' ? l.closingBalance : (l.openingBalance || 0)),
+      parentLedgerId: pId,
+      isDefault: isChild ? false : (l.isDefault === true || String(l.isDefault).toLowerCase() === 'true' || l.isDefault === '' || l.isDefault === undefined)
+    };
+  });
 
   const accountingEntries = readSheetObjects(ss.getSheetByName('AccountingEntries')).map(e => ({
     ...e,
@@ -1075,7 +1239,63 @@ function buildSyncPayload(action) {
     settings.cash_bank_accounts = cashBankAccounts;
   }
 
-  return { categories, items, orders, settings, admins, ledgers, accountingEntries, inventory, suppliers, cashClosings, deliveryRiders, supportTickets, buyers: buyersRaw, cashBankAccounts };
+  const staffMembers = readSheetObjects(ss.getSheetByName('StaffMembers')).map(s => ({
+    ...s,
+    id: String(s.id || '').trim(),
+    name: String(s.name || '').trim(),
+    phone: String(s.phone || '').trim(),
+    role: String(s.role || 'Staff').trim(),
+    pin: String(s.pin || '').trim(),
+    monthlySalary: Number(s.monthlySalary) || 0,
+    pfEnabled: s.pfEnabled === true || String(s.pfEnabled).toLowerCase() === 'true',
+    pfPercent: Number(s.pfPercent ?? 12),
+    esiEnabled: s.esiEnabled === true || String(s.esiEnabled).toLowerCase() === 'true',
+    esiPercent: Number(s.esiPercent ?? 0.75),
+    ledgerId: String(s.ledgerId || 'LDG-9').trim() || 'LDG-9',
+    active: s.active !== false && String(s.active).toLowerCase() !== 'false'
+  }));
+
+  const staffAttendance = readSheetObjects(ss.getSheetByName('StaffAttendance')).map(a => ({
+    ...a,
+    id: String(a.id || '').trim(),
+    date: String(a.date || '').trim(),
+    staffId: String(a.staffId || '').trim(),
+    staffName: String(a.staffName || '').trim(),
+    status: String(a.status || 'P').trim(),
+    distanceMeters: a.distanceMeters !== '' && a.distanceMeters !== null && a.distanceMeters !== undefined ? Number(a.distanceMeters) : null
+  }));
+
+  const staffPayroll = readSheetObjects(ss.getSheetByName('StaffPayroll')).map(p => ({
+    ...p,
+    id: String(p.id || '').trim(),
+    month: String(p.month || '').trim(),
+    staffId: String(p.staffId || '').trim(),
+    monthDays: Number(p.monthDays) || 30,
+    presentDays: Number(p.presentDays) || 0,
+    absentDays: Number(p.absentDays) || 0,
+    paidLeaveDays: Number(p.paidLeaveDays) || 0,
+    unpaidLeaveDays: Number(p.unpaidLeaveDays) || 0,
+    payableDays: Number(p.payableDays) || 0,
+    monthlySalary: Number(p.monthlySalary) || 0,
+    grossEarned: Number(p.grossEarned) || 0,
+    pfDeduction: Number(p.pfDeduction) || 0,
+    esiDeduction: Number(p.esiDeduction) || 0,
+    bonusOrAdvance: Number(p.bonusOrAdvance) || 0,
+    netPayable: Number(p.netPayable) || 0
+  }));
+
+  if (action === 'syncStaff') {
+    return {
+      staffMembers,
+      staffAttendance,
+      settings: {
+        header_cms: settings.header_cms || {},
+        hrm_config: settings.hrm_config || {}
+      }
+    };
+  }
+
+  return { categories, items, orders, settings, admins, ledgers, accountingEntries, inventory, suppliers, cashClosings, deliveryRiders, supportTickets, buyers: buyersRaw, cashBankAccounts, staffMembers, staffAttendance, staffPayroll };
 }
 
 function handleOrderReversalIfNeeded(orderObj, now) {
@@ -1107,7 +1327,9 @@ function handleOrderReversalIfNeeded(orderObj, now) {
 
   if (hasSaleVoucher && !hasRevVoucher && saleAmount > 0) {
     const isDeliveryCod = String(orderObj.mode || '').trim() === 'Delivery' && String(orderObj.paymentMethod || '').toUpperCase() === 'CASH';
+    const isUpiOrder = !isDeliveryCod && String(orderObj.paymentMethod || '').toUpperCase() === 'UPI';
     const riderTag = String(orderObj.deliveryBoyName || '').trim() || 'Unassigned';
+    const upiResolved = isUpiOrder ? resolveCashBankSubAccountForMode(ss, 'UPI') : { subAccountId: '', paymentMode: orderObj.paymentMethod || 'Cash' };
     const revObj = {
       id: revId,
       date: now.slice(0, 10),
@@ -1117,12 +1339,41 @@ function handleOrderReversalIfNeeded(orderObj, now) {
       accountType: 'Income',
       entrySide: 'Dr',
       amount: saleAmount,
-      paymentMode: isDeliveryCod ? 'COD Receivable' : (orderObj.paymentMethod || 'Cash'),
+      paymentMode: isDeliveryCod ? 'COD Receivable' : (upiResolved.paymentMode || orderObj.paymentMethod || 'Cash'),
       narration: `Auto-reversal for ${st} Order #${orderObj.token} (${orderObj.buyerName || 'Guest'})`,
       createdBy: orderObj.processedBy || 'Auto-POS',
-      updatedAt: now
+      updatedAt: now,
+      subAccountId: isUpiOrder ? (upiResolved.subAccountId || '') : ''
     };
     appendObjectRow(sheet, SHEET_SCHEMA.AccountingEntries, revObj);
+
+    if (isUpiOrder) {
+      const upiRevId = 'VCH-UPIREV-' + String(orderObj.id).trim();
+      let hasUpiRev = false;
+      for (let r = 1; r < data.length; r++) {
+        if (String(data[r][0]).trim() === upiRevId) {
+          hasUpiRev = true;
+          break;
+        }
+      }
+      if (!hasUpiRev) {
+        appendObjectRow(sheet, SHEET_SCHEMA.AccountingEntries, {
+          id: upiRevId,
+          date: now.slice(0, 10),
+          voucherNo: 'REV-#' + (orderObj.token || ''),
+          ledgerId: 'LDG-5',
+          ledgerName: upiResolved.paymentMode || 'Online ~Inhouse Sales UPI Gateway',
+          accountType: 'Asset',
+          entrySide: 'Dr',
+          amount: saleAmount,
+          paymentMode: upiResolved.paymentMode || 'Online ~Inhouse Sales UPI Gateway',
+          narration: `UPI / Cashfree Refund Reversal (${st}) Order #${orderObj.token} (${orderObj.buyerName || 'Guest'})`,
+          createdBy: orderObj.processedBy || 'Auto-POS',
+          updatedAt: now,
+          subAccountId: upiResolved.subAccountId || ''
+        });
+      }
+    }
 
     if (isDeliveryCod) {
       const codRevId = 'VCH-CODREV-' + String(orderObj.id).trim();
@@ -1433,6 +1684,7 @@ function handleRecordSupplierTransaction(body, now) {
     appendObjectRow(accSheet, SHEET_SCHEMA.AccountingEntries, bankCrObj);
   }
 
+  recalculateAllLedgerClosingBalances(ss);
   return { recorded: true, entry: entryObj };
 }
 
@@ -1660,6 +1912,7 @@ function handleRecordPurchaseVoucher(body, now) {
     });
   }
 
+  recalculateAllLedgerClosingBalances(ss);
   return {
     recorded: true,
     voucherNo: vchNo,
@@ -1756,6 +2009,9 @@ function handleSaveLedger(ledger, now) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const sheet = ss.getSheetByName('AccountingLedgers');
   const accType = safeLdg.accountType || 'Expense';
+  const rawParent = String(safeLdg.parentLedgerId || '').trim();
+  const parentLedgerId = rawParent && rawParent !== '-' ? rawParent : '-';
+  const isChild = parentLedgerId !== '-';
   const rowObj = {
     id: safeLdg.id || ('LDG-' + Date.now().toString().slice(-5)),
     name: String(safeLdg.name || '').trim(),
@@ -1763,9 +2019,11 @@ function handleSaveLedger(ledger, now) {
     openingBalance: Number(safeLdg.openingBalance) || 0,
     createdAt: safeLdg.createdAt || ts,
     updatedAt: ts,
-    parentLedgerId: String(safeLdg.parentLedgerId || '').trim()
+    parentLedgerId: parentLedgerId,
+    isDefault: isChild ? false : (safeLdg.isDefault !== false)
   };
   upsertObjectRow(sheet, SHEET_SCHEMA.AccountingLedgers, rowObj);
+  recalculateAllLedgerClosingBalances(ss);
   return rowObj;
 }
 
@@ -1806,6 +2064,7 @@ function handleAddAccountingEntry(entry, now) {
     subAccountId: String(entry.subAccountId || '').trim()
   };
   appendObjectRow(sheet, SHEET_SCHEMA.AccountingEntries, rowObj);
+  recalculateAllLedgerClosingBalances(ss);
   return rowObj;
 }
 
@@ -1827,7 +2086,7 @@ function handlePushAll(state, now) {
     overwriteSheetRows(ss.getSheetByName('Categories'), SHEET_SCHEMA.Categories, state.categories.map(c => ({ ...c, updatedAt: c.updatedAt || now })));
   }
   if (Array.isArray(state.items)) {
-    overwriteSheetRows(ss.getSheetByName('Items'), SHEET_SCHEMA.Items, state.items.map(i => ({ ...i, updatedAt: i.updatedAt || now })));
+    overwriteSheetRows(ss.getSheetByName('Items'), SHEET_SCHEMA.Items, state.items.map(i => ({ ...i, variants_json: JSON.stringify(Array.isArray(i.variants) ? i.variants : []), updatedAt: i.updatedAt || now })));
   }
   if (Array.isArray(state.admins)) {
     overwriteSheetRows(ss.getSheetByName('Admins'), SHEET_SCHEMA.Admins, state.admins.map(a => ({ ...a, pin: String(a.pin).trim().slice(0, 4), updatedAt: a.updatedAt || now })));
@@ -1875,6 +2134,7 @@ function handlePushAll(state, now) {
   if (state.settings && typeof state.settings === 'object') {
     Object.keys(state.settings).forEach(k => upsertSetting(k, state.settings[k], now));
   }
+  recalculateAllLedgerClosingBalances(ss);
   setupNativeFormulaTabs(ss);
   return { pushedAll: true, formulaTabsRefreshed: true };
 }
@@ -2043,6 +2303,13 @@ function normalizeMultiPhotoField(rawIcon) {
 function handleSaveItem(item, adminName, now) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const sheet = ss.getSheetByName('Items');
+  const cleanVariants = Array.isArray(item.variants)
+    ? item.variants.filter(v => v && String(v.name || '').trim() !== '').map(v => ({
+        name: String(v.name || '').trim(),
+        price: Number(v.price) || 0,
+        stock: v.stock || 'in_stock'
+      }))
+    : [];
   const rowObj = {
     id: item.id || ('itm-' + Date.now()),
     name: String(item.name || '').trim(),
@@ -2052,11 +2319,12 @@ function handleSaveItem(item, adminName, now) {
     tag: item.tag || 'Veg',
     stock: item.stock || 'in_stock',
     icon: normalizeMultiPhotoField(item.icon),
+    variants_json: JSON.stringify(cleanVariants),
     updatedAt: now,
     updatedBy: adminName
   };
   upsertObjectRow(sheet, SHEET_SCHEMA.Items, rowObj);
-  return rowObj;
+  return { ...rowObj, variants: cleanVariants };
 }
 
 function handleSaveCategory(cat, now) {
@@ -2574,6 +2842,7 @@ function handleSyncDeliveryDispatch(payload, now) {
         orders[i].deliveryStage = String(payload.deliveryStage || '').trim();
         if (orders[i].deliveryStage === 'Delivered') {
           orders[i].status = 'Delivered';
+          orders[i].deliveryEta = 'Done';
         } else if (orders[i].deliveryStage === 'Buyer Not Received') {
           orders[i].status = 'Returned';
           orders[i].cancelReason = payload.cancelReason || 'Buyer Not Received';
@@ -3015,7 +3284,7 @@ function handleGetGatewaySecretStatus(body) {
 
 
 // ============================================================================
-// 2-WAY BUYER <-> ADMIN SUPPORT HELPDESK + GOOGLE DRIVE JPG AUTO-UPLOAD (V6.20.55)
+// 2-WAY BUYER <-> ADMIN SUPPORT HELPDESK + GOOGLE DRIVE JPG AUTO-UPLOAD (V6.20.80)
 // ============================================================================
 
 const SUPPORT_AUTOCLOSE_HOURS = 12;
@@ -3274,4 +3543,266 @@ function handleReopenSupportTicket(body, now) {
   if (!updatedTicket) throw new Error('Support ticket not found: ' + ticketId);
   overwriteSheetRows(sheet, headers, rows);
   return updatedTicket;
+}
+
+
+
+// ============================================================================
+// HRM MODULE: STAFF MASTER, PIN-POINT ATTENDANCE (/staff) & PAYROLL (LDG-9/LDG-5)
+// ============================================================================
+
+function computeHaversineDistanceMeters(lat1, lon1, lat2, lon2) {
+  const nLat1 = Number(lat1), nLon1 = Number(lon1), nLat2 = Number(lat2), nLon2 = Number(lon2);
+  if (!Number.isFinite(nLat1) || !Number.isFinite(nLon1) || !Number.isFinite(nLat2) || !Number.isFinite(nLon2)) return null;
+  if (nLat1 === 0 && nLon1 === 0) return null;
+  if (nLat2 === 0 && nLon2 === 0) return null;
+  const R = 6371000;
+  const toRad = d => (d * Math.PI) / 180;
+  const dLat = toRad(nLat2 - nLat1);
+  const dLon = toRad(nLon2 - nLon1);
+  const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+            Math.cos(toRad(nLat1)) * Math.cos(toRad(nLat2)) *
+            Math.sin(dLon / 2) * Math.sin(dLon / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return Math.round(R * c);
+}
+
+function handleSaveStaffMember(staff, now) {
+  const s = (staff && typeof staff === 'object') ? staff : {};
+  const ts = now || new Date().toISOString();
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sheet = ss.getSheetByName('StaffMembers');
+  if (!sheet) { ensureInitialized(); sheet = ss.getSheetByName('StaffMembers'); }
+
+  const cleanPin = String(s.pin || '').replace(/\D/g, '').slice(0, 4);
+  if (!/^\d{4}$/.test(cleanPin)) {
+    throw new Error('Staff PIN must be a valid 4-digit number.');
+  }
+
+  const rowObj = {
+    id: String(s.id || ('STF-' + Date.now().toString().slice(-4))).trim(),
+    name: String(s.name || '').trim(),
+    phone: String(s.phone || '').replace(/\D/g, '').slice(-10) || String(s.phone || '').trim(),
+    role: String(s.role || 'Staff').trim(),
+    pin: cleanPin,
+    monthlySalary: Number(s.monthlySalary) || 0,
+    pfEnabled: Boolean(s.pfEnabled),
+    pfPercent: Number(s.pfPercent ?? 12),
+    esiEnabled: Boolean(s.esiEnabled),
+    esiPercent: Number(s.esiPercent ?? 0.75),
+    ledgerId: String(s.ledgerId || 'LDG-9').trim() || 'LDG-9',
+    active: s.active !== false,
+    joinedDate: String(s.joinedDate || ts.slice(0, 10)).trim(),
+    updatedAt: ts
+  };
+  upsertObjectRow(sheet, SHEET_SCHEMA.StaffMembers, rowObj);
+  return rowObj;
+}
+
+function handleMarkStaffAttendance(att, now) {
+  const a = (att && typeof att === 'object') ? att : {};
+  const ts = now || new Date().toISOString();
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sheet = ss.getSheetByName('StaffAttendance');
+  if (!sheet) { ensureInitialized(); sheet = ss.getSheetByName('StaffAttendance'); }
+
+  const staffId = String(a.staffId || '').trim();
+  const dateStr = String(a.date || ts.slice(0, 10)).trim();
+  if (!staffId) throw new Error('Missing staffId for attendance');
+
+  const tz = ss.getSpreadsheetTimeZone() || Session.getScriptTimeZone() || 'Asia/Kolkata';
+  const defaultTime = Utilities.formatDate(new Date(), tz, 'hh:mm a');
+  const settings = getSettingsMap();
+  const hrmCfg = (settings && settings.hrm_config && typeof settings.hrm_config === 'object') ? settings.hrm_config : {};
+
+  const latStr = String(a.lat || '').trim();
+  const lngStr = String(a.lng || '').trim();
+  const hasCoords = latStr !== '' && lngStr !== '' && Number.isFinite(Number(latStr)) && Number.isFinite(Number(lngStr));
+  const gpsLink = hasCoords ? ('https://www.google.com/maps?q=' + latStr + ',' + lngStr) : String(a.gpsLink || '').trim();
+  const distMeters = hasCoords && hrmCfg.outletLat !== '' && hrmCfg.outletLng !== ''
+    ? computeHaversineDistanceMeters(latStr, lngStr, hrmCfg.outletLat, hrmCfg.outletLng)
+    : (a.distanceMeters !== undefined && a.distanceMeters !== '' ? Number(a.distanceMeters) : null);
+
+  const fenceLimit = Number(hrmCfg.geoFenceMeters || 250);
+  let locStatus = String(a.locationStatus || '').trim();
+  if (!locStatus) {
+    if (!hasCoords) locStatus = 'Location Unavailable / Manual';
+    else if (distMeters !== null && fenceLimit > 0 && distMeters > fenceLimit) locStatus = 'Outside Outlet (' + distMeters + 'm)';
+    else locStatus = distMeters !== null ? ('At Outlet (' + distMeters + 'm)') : 'GPS Pin Captured';
+  }
+
+  const existing = readSheetObjects(sheet);
+  const dup = existing.find(r => String(r.staffId || '').trim() === staffId && String(r.date || '').trim() === dateStr);
+  const recId = dup ? String(dup.id).trim() : String(a.id || ('ATT-' + dateStr.replace(/-/g, '') + '-' + staffId));
+
+  const rowObj = {
+    id: recId,
+    date: dateStr,
+    staffId: staffId,
+    staffName: String(a.staffName || (dup && dup.staffName) || '').trim(),
+    status: String(a.status || 'P').trim().toUpperCase(),
+    checkInTime: String(a.checkInTime || (dup && dup.checkInTime) || defaultTime).trim(),
+    lat: latStr,
+    lng: lngStr,
+    accuracy: a.accuracy !== undefined && a.accuracy !== '' ? Number(a.accuracy) : '',
+    gpsLink: gpsLink,
+    distanceMeters: distMeters !== null ? distMeters : '',
+    locationStatus: locStatus,
+    markedBy: String(a.markedBy || 'Staff Portal').trim(),
+    note: String(a.note || '').trim(),
+    updatedAt: ts
+  };
+
+  upsertObjectRow(sheet, SHEET_SCHEMA.StaffAttendance, rowObj);
+  return rowObj;
+}
+
+function handleBulkMarkStaffAttendance(records, now) {
+  const list = Array.isArray(records) ? records : [];
+  const saved = [];
+  list.forEach(item => {
+    if (item && item.staffId) {
+      saved.push(handleMarkStaffAttendance(item, now));
+    }
+  });
+  return { count: saved.length, records: saved };
+}
+
+
+function resolveStaffChildSubLedgerId(ss, staffId, staffName, explicitSubLedgerId) {
+  const exp = String(explicitSubLedgerId || '').trim();
+  if (exp) return exp;
+  const sid = String(staffId || '').trim().toUpperCase();
+  const sname = String(staffName || '').trim().toLowerCase();
+  const ldgSheet = ss.getSheetByName('AccountingLedgers');
+  const ledgers = ldgSheet ? readSheetObjects(ldgSheet) : [];
+  const children = ledgers.filter(l => {
+    const p = String(l.parentLedgerId || '').trim().toUpperCase();
+    return p === 'LDG-9';
+  });
+  const byNameOrId = children.find(c => {
+    const cname = String(c.name || '').trim().toLowerCase();
+    return (sname && sname.split(' ')[0] && cname.includes(sname.split(' ')[0])) ||
+           (sid && String(c.id || '').trim().toUpperCase().includes(sid));
+  });
+  if (byNameOrId) return String(byNameOrId.id || '').trim();
+  if (sid === 'STF-101' || sname.includes('nirmal')) return 'LDG-26244';
+  return children.length ? String(children[0].id || '').trim() : 'LDG-26244';
+}
+
+function handleSaveStaffPayroll(pay, now) {
+  const p = (pay && typeof pay === 'object') ? pay : {};
+  const ts = now || new Date().toISOString();
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sheet = ss.getSheetByName('StaffPayroll');
+  if (!sheet) { ensureInitialized(); sheet = ss.getSheetByName('StaffPayroll'); }
+
+  const monthStr = String(p.month || ts.slice(0, 7)).trim();
+  const staffId = String(p.staffId || '').trim();
+  const payId = String(p.id || ('PAY-' + monthStr.replace('-', '') + '-' + staffId)).trim();
+
+  const resolvedSubLedgerId = resolveStaffChildSubLedgerId(ss, staffId, p.staffName, p.subLedgerId);
+  const rowObj = {
+    id: payId,
+    month: monthStr,
+    staffId: staffId,
+    staffName: String(p.staffName || '').trim(),
+    role: String(p.role || 'Staff').trim(),
+    subLedgerId: resolvedSubLedgerId,
+    monthDays: Number(p.monthDays) || 30,
+    presentDays: Number(p.presentDays) || 0,
+    absentDays: Number(p.absentDays) || 0,
+    paidLeaveDays: Number(p.paidLeaveDays) || 0,
+    unpaidLeaveDays: Number(p.unpaidLeaveDays) || 0,
+    payableDays: Number(p.payableDays) || 0,
+    monthlySalary: Number(p.monthlySalary) || 0,
+    grossEarned: Number(p.grossEarned) || 0,
+    pfDeduction: Number(p.pfDeduction) || 0,
+    esiDeduction: Number(p.esiDeduction) || 0,
+    bonusOrAdvance: Number(p.bonusOrAdvance) || 0,
+    netPayable: Number(p.netPayable) || 0,
+    payStatus: String(p.payStatus || 'Draft').trim(),
+    paymentMode: String(p.paymentMode || '').trim(),
+    subAccountId: String(p.subAccountId || '').trim(),
+    voucherNo: String(p.voucherNo || '').trim(),
+    paidDate: String(p.paidDate || '').trim(),
+    updatedAt: ts
+  };
+  upsertObjectRow(sheet, SHEET_SCHEMA.StaffPayroll, rowObj);
+  return rowObj;
+}
+
+function handlePayStaffPayroll(body, now) {
+  const b = (body && typeof body === 'object') ? body : {};
+  const ts = now || new Date().toISOString();
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const savedPay = handleSaveStaffPayroll({
+    ...(b.payroll || b),
+    payStatus: 'Paid',
+    paidDate: b.paidDate || ts.slice(0, 10)
+  }, ts);
+
+  const netAmt = Number(savedPay.netPayable || 0);
+  if (netAmt <= 0) {
+    return { paid: false, reason: 'Net payable must be greater than 0', payroll: savedPay };
+  }
+
+  const vchNo = savedPay.voucherNo || ('SAL-' + Date.now().toString().slice(-5));
+  savedPay.voucherNo = vchNo;
+  const resolvedCb = resolveCashBankSubAccountForMode(ss, b.paymentMode || savedPay.paymentMode || 'Cash in Hand', b.subAccountId || savedPay.subAccountId || '');
+  savedPay.paymentMode = resolvedCb.paymentMode;
+  savedPay.subAccountId = resolvedCb.subAccountId || 'CBA-CASH-DEFAULT';
+  handleSaveStaffPayroll(savedPay, ts);
+
+  const accSheet = ss.getSheetByName('AccountingEntries');
+  const expEntryId = 'VCH-SAL-' + savedPay.id;
+  const existingEntries = readSheetObjects(accSheet);
+  if (!existingEntries.some(e => String(e.id || '').trim() === expEntryId)) {
+    const pfNote = Number(savedPay.pfDeduction || 0) > 0 ? ` | PF: ₹${Number(savedPay.pfDeduction).toFixed(2)}` : '';
+    const esiNote = Number(savedPay.esiDeduction || 0) > 0 ? ` | ESI: ₹${Number(savedPay.esiDeduction).toFixed(2)}` : '';
+    const nar = `Salary Paid [${savedPay.month}] to ${savedPay.staffName} (${savedPay.payableDays}/${savedPay.monthDays} days)${pfNote}${esiNote} via ${resolvedCb.paymentMode}`;
+
+    const childSubLdgId = resolveStaffChildSubLedgerId(ss, savedPay.staffId, savedPay.staffName, savedPay.subLedgerId);
+    const ldgSheetRef = ss.getSheetByName('AccountingLedgers');
+    const allLedgersRef = ldgSheetRef ? readSheetObjects(ldgSheetRef) : [];
+    const childLdgObj = allLedgersRef.find(l => String(l.id || '').trim() === childSubLdgId);
+    const childLdgName = childLdgObj ? String(childLdgObj.name || 'Nirmal Salary Accountant Paid').trim() : 'Nirmal Salary Accountant Paid';
+
+    // Cross-verified Salary Sub-Ledger entry under parentLedgerId: LDG-9 (Cr. increases sub-ledger)
+    appendObjectRow(accSheet, SHEET_SCHEMA.AccountingEntries, {
+      id: expEntryId,
+      date: savedPay.paidDate || ts.slice(0, 10),
+      voucherNo: vchNo,
+      ledgerId: childSubLdgId,
+      ledgerName: childLdgName,
+      accountType: 'Expense',
+      entrySide: 'Cr',
+      amount: netAmt,
+      paymentMode: resolvedCb.paymentMode,
+      narration: `${nar} | Parent: LDG-9 • SubLedger: ${childSubLdgId} • ModeSubAcc: ${resolvedCb.subAccountId}`,
+      createdBy: b.createdBy || 'Owner',
+      updatedAt: ts,
+      subAccountId: resolvedCb.subAccountId || 'CBA-CASH-DEFAULT'
+    });
+
+    // Cross-verified Cash/Bank payment mode leg (subAccountId = CBA-CASH-DEFAULT, Dr. lesses cash)
+    appendObjectRow(accSheet, SHEET_SCHEMA.AccountingEntries, {
+      id: 'VCH-SALCB-' + savedPay.id,
+      date: savedPay.paidDate || ts.slice(0, 10),
+      voucherNo: vchNo,
+      ledgerId: 'LDG-5',
+      ledgerName: 'Cash & Bank Balance',
+      accountType: 'Asset',
+      entrySide: 'Dr',
+      amount: netAmt,
+      paymentMode: resolvedCb.paymentMode,
+      narration: `Salary Payout (${savedPay.staffName} • ${savedPay.month}) via ${resolvedCb.paymentMode} [SubLedger: ${childSubLdgId} / LDG-9]`,
+      createdBy: b.createdBy || 'Owner',
+      updatedAt: ts,
+      subAccountId: resolvedCb.subAccountId || 'CBA-CASH-DEFAULT'
+    });
+  }
+
+  recalculateAllLedgerClosingBalances(ss);
+  return { paid: true, voucherNo: vchNo, payroll: savedPay };
 }

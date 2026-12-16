@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.79 - LIVE)
+ * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.80 - LIVE)
  * ============================================================================
  */
 
@@ -578,6 +578,70 @@
     }
   }
 
+
+  const OFFLINE_OUTBOX_KEY = 'cc_erp_offline_outbox_v6';
+
+  function getOfflineOutbox() {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(OFFLINE_OUTBOX_KEY) || '[]');
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (_) { return []; }
+  }
+
+  function saveOfflineOutbox(list) {
+    try {
+      localStorage.setItem(OFFLINE_OUTBOX_KEY, JSON.stringify((list || []).slice(-40)));
+    } catch (_) {}
+  }
+
+  function enqueueOfflineMutation(action, payload) {
+    if (!action || ['createPaymentSession', 'verifyPaymentSession', 'testCashfreeConnection', 'sendBuyerResetOtp', 'verifyBuyerResetOtp'].includes(action)) {
+      return;
+    }
+    const q = getOfflineOutbox();
+    q.push({
+      id: 'OBX-' + Date.now() + '-' + Math.floor(Math.random() * 999),
+      action,
+      payload,
+      queuedAt: new Date().toISOString()
+    });
+    saveOfflineOutbox(q);
+  }
+
+  let isFlushingOutbox = false;
+  async function flushOfflineOutbox() {
+    if (isFlushingOutbox || !hasCloudEndpoint()) return;
+    const q = getOfflineOutbox();
+    if (!q.length) return;
+    isFlushingOutbox = true;
+    try {
+      const remaining = [];
+      for (let i = 0; i < q.length; i++) {
+        const item = q[i];
+        try {
+          const res = await fetch(getGasUrl(), {
+            method: 'POST',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify({ action: item.action, ...(item.payload || {}) })
+          });
+          const json = await res.json();
+          if (!json || !json.ok) {
+            remaining.push(item);
+          }
+        } catch (_) {
+          remaining.push(item);
+        }
+      }
+      saveOfflineOutbox(remaining);
+    } finally {
+      isFlushingOutbox = false;
+    }
+  }
+
+  function getOfflineOutboxCount() {
+    return getOfflineOutbox().length;
+  }
+
   function hasCloudEndpoint() {
     const u = getGasUrl();
     return Boolean(u && u.startsWith('http'));
@@ -600,6 +664,7 @@
 
     if (isSyncing) return getState();
     isSyncing = true;
+    try { await flushOfflineOutbox(); } catch (_) {}
     emitSyncStatus('syncing', 'Syncing...');
 
     try {
@@ -698,9 +763,10 @@
         emitSyncStatus('synced', 'Sheet Synced');
         return { ok: true, queuedRetry: true, result: localResult };
       }
-      console.error('[POS Push Error]:', err.message);
-      emitSyncStatus('offline', 'Saved Offline');
-      return { ok: false, offline: true, result: localResult };
+      enqueueOfflineMutation(action, payload);
+      console.warn('[POS Push Queued Offline]:', err.message);
+      emitSyncStatus('offline', 'Queued Offline');
+      return { ok: false, offline: true, queuedOutbox: true, result: localResult };
     }
   }
 
@@ -1847,6 +1913,8 @@
     isAutoSyncEnabled,
     setAutoSyncEnabled,
     hasCloudEndpoint,
+    getOfflineOutboxCount,
+    flushOfflineOutbox,
     normalizeGPhotoUrl,
     parseItemPhotos,
     isImageUrl,

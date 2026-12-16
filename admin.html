@@ -26,7 +26,7 @@
         <div class="w-14 h-14 rounded-2xl bg-gradient-to-br from-amber-400 to-orange-600 text-white flex items-center justify-center text-2xl mx-auto shadow-lg">🔐</div>
         <h1 class="text-xl font-extrabold text-stone-900">Admin ERP Portal</h1>
         <p class="text-xs text-stone-500">Enter 4-digit Admin Passcode to unlock</p>
-        <p class="text-[10px] font-mono text-amber-700 font-bold">Build: V6.20.79 • DAILY2KART ERP</p>
+        <p class="text-[10px] font-mono text-amber-700 font-bold">Build: V6.20.80 • DAILY2KART ERP</p>
       </div>
 
       <div class="space-y-2">
@@ -68,7 +68,7 @@
           <div class="flex items-center gap-2">
             <span id="admin-header-title" class="font-extrabold text-sm sm:text-base tracking-tight truncate">DAILY2KART ERP</span>
             <span id="active-admin-badge" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">Owner</span>
-            <span id="admin-version-badge" class="px-2 py-0.5 rounded-full text-[10px] font-mono font-extrabold bg-amber-400/20 text-amber-200 border border-amber-300/30">V6.20.79</span>
+            <span id="admin-version-badge" class="px-2 py-0.5 rounded-full text-[10px] font-mono font-extrabold bg-amber-400/20 text-amber-200 border border-amber-300/30">V6.20.80</span>
           </div>
           <div class="text-[11px] text-amber-200/80">3s Real-Time Cloud Sync Active</div>
         </div>
@@ -1330,7 +1330,12 @@
 
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         <div class="lg:col-span-5 bg-white rounded-2xl border border-stone-200 p-5 shadow-sm space-y-3.5">
-          <h3 class="font-extrabold text-sm text-stone-900 pb-2 border-b border-stone-100">🧾 Close Cash Drawer Shift</h3>
+          <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-stone-100">
+            <h3 class="font-extrabold text-sm text-stone-900">🧾 Close Cash Drawer Shift</h3>
+            <button type="button" onclick="openCashDenominationModal()" class="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-extrabold shadow-sm">
+              🧮 Closing Cash Denomination Verifications
+            </button>
+          </div>
           <div class="grid grid-cols-2 gap-2.5">
             <div>
               <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">Date</label>
@@ -1352,8 +1357,15 @@
               <input id="cls-opening" type="number" value="1000" oninput="recalcCashClosingPreview()" class="w-full px-2.5 py-2 rounded-xl border border-stone-300 font-mono text-xs" />
             </div>
             <div>
-              <label class="block text-[10px] font-bold uppercase text-stone-500 mb-1">Actual Cash in Drawer (₹) *</label>
+              <div class="flex items-center justify-between gap-1 mb-1">
+                <label class="block text-[10px] font-bold uppercase text-stone-500">Actual Cash in Drawer (₹) *</label>
+                <span id="cls-actual-lock-badge" class="hidden px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[9px] font-extrabold">🔒 Verified</span>
+              </div>
               <input id="cls-actual" type="number" placeholder="Counted Cash ₹" oninput="recalcCashClosingPreview()" class="w-full px-2.5 py-2 rounded-xl border border-amber-400 bg-amber-50/40 font-mono text-xs font-bold" />
+              <div id="cls-denom-unlock-row" class="hidden mt-1 flex items-center justify-between text-[10px]">
+                <span class="text-emerald-700 font-bold">Locked via Denomination Sheet</span>
+                <button type="button" onclick="unlockActualCashFromDenomination()" class="text-rose-700 font-extrabold underline">Reset / Unlock</button>
+              </div>
             </div>
           </div>
 
@@ -1745,6 +1757,18 @@
         </div>
         <input id="gsheet-autosync-checkbox" type="checkbox" class="w-5 h-5 accent-blue-600 rounded" checked />
       </label>
+      <div class="p-3.5 rounded-2xl bg-sky-50/70 border border-sky-200 space-y-2">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div class="text-xs font-extrabold text-sky-950">🩺 One-Click Cloud &amp; Outbox Diagnostic</div>
+            <div id="gsheet-health-status" class="text-[11px] font-mono text-stone-600">Ready to test GAS Web App reachability &amp; sync queue</div>
+          </div>
+          <button type="button" id="btn-gsheet-health-check" onclick="runGoogleSheetHealthDiagnostic()" class="px-3 py-1.5 rounded-xl bg-sky-700 hover:bg-sky-800 text-white text-xs font-extrabold shadow-sm">
+            🩺 Run Health Check
+          </button>
+        </div>
+      </div>
+
       <div class="flex flex-wrap gap-2 pt-1">
         <button type="button" onclick="saveAndSyncGoogleSheet()" class="px-4 py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-extrabold shadow-sm transition flex items-center gap-1.5">💾 Save &amp; Sync Now</button>
         <button type="button" onclick="pushAllToGoogleSheetAction()" class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-sm transition flex items-center gap-1.5">⬆️ Push All Data to Sheet</button>
@@ -2073,6 +2097,47 @@
     </div>
   </div>
 
+
+
+  <!-- MODAL: CLOSING CASH DENOMINATION VERIFICATIONS -->
+  <div id="modal-cash-denomination" class="fixed inset-0 z-50 hidden bg-stone-950/70 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+    <div class="bg-white rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl border border-indigo-200 space-y-4 my-auto">
+      <div class="flex items-center justify-between pb-2.5 border-b border-stone-100">
+        <div>
+          <h3 class="text-base font-extrabold text-stone-900">🧮 Denomination Details</h3>
+          <p class="text-[11px] text-stone-500">Enter note &amp; coin counts • Auto-locks Actual Cash in Drawer (₹) on Submit</p>
+        </div>
+        <button type="button" onclick="closeModal('modal-cash-denomination')" class="w-8 h-8 rounded-full hover:bg-stone-100 text-stone-500 font-bold">✕</button>
+      </div>
+
+      <div class="border border-stone-200 rounded-2xl overflow-hidden">
+        <div class="max-h-80 overflow-y-auto">
+          <table class="w-full text-left border-collapse text-xs">
+            <thead class="bg-stone-100 text-[10px] uppercase text-stone-600 sticky top-0">
+              <tr>
+                <th class="py-2 px-3">Cash Details</th>
+                <th class="py-2 px-3">No (Count)</th>
+                <th class="py-2 px-3 text-right">Total (₹)</th>
+              </tr>
+            </thead>
+            <tbody id="denom-rows-tbody" class="divide-y divide-stone-100 bg-white"></tbody>
+          </table>
+        </div>
+        <div class="px-3.5 py-2.5 bg-amber-50 border-t border-amber-200 flex items-center justify-between font-mono text-sm font-extrabold text-stone-950">
+          <span>Total (₹)</span>
+          <span id="denom-grand-total-display" class="text-emerald-700 text-base">₹0.00</span>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap justify-end gap-2 pt-1">
+        <button type="button" onclick="resetCashDenominationInputs()" class="px-3.5 py-2 rounded-xl border border-stone-300 hover:bg-stone-50 text-xs font-bold">Clear</button>
+        <button type="button" onclick="closeModal('modal-cash-denomination')" class="px-3.5 py-2 rounded-xl border border-stone-300 text-xs font-bold">Cancel</button>
+        <button type="button" onclick="submitCashDenominationVerification()" class="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-sm">
+          ✅ Submit &amp; Lock Actual Cash
+        </button>
+      </div>
+    </div>
+  </div>
 
   <!-- MODAL: ADMIN SAVE & VERIFY SUCCESSFUL ✔ + OK POPUP -->
   <div id="modal-admin-success-ok" class="fixed inset-0 z-[70] hidden bg-stone-950/70 backdrop-blur-sm flex items-center justify-center p-4">
