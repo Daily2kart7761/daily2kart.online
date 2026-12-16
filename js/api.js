@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.84 - LIVE)
+ * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.85 - LIVE)
  * ============================================================================
  */
 
@@ -724,6 +724,15 @@
       });
       const json = await res.json();
       if (!json.ok) throw new Error(json.error || 'Push failed');
+
+      if (action === 'saveStaffMember' && json.result) {
+        const st = getState();
+        const sIdx = st.staffMembers.findIndex(x => String(x.id) === String(json.result.id));
+        if (sIdx !== -1) {
+          st.staffMembers[sIdx] = json.result;
+          localStorage.setItem(K.STAFF_MEMBERS, JSON.stringify(st.staffMembers));
+        }
+      }
 
       if (action === 'createOrder' && json.result) {
         const st = getState();
@@ -1653,15 +1662,52 @@
 
     if (action === 'saveStaffMember' && K.STAFF_MEMBERS) {
       const s = payload.staff || {};
+      const sid = String(s.id || ('STF-' + Date.now().toString().slice(-4))).trim();
+      const sname = String(s.name || '').trim();
+      const srole = String(s.role || 'Staff').trim();
+      const isNirmal = sid.toUpperCase() === 'STF-101' || sname.toLowerCase().includes('nirmal');
+
+      // Ensure dedicated child sub-ledger under LDG-9 in local ledgers immediately
+      let subLdgId = String(s.subLedgerId || '').trim();
+      if (!subLdgId || (!isNirmal && subLdgId === 'LDG-26244')) {
+        const existingChild = (st.ledgers || []).find(l =>
+          String(l.parentLedgerId || '').trim().toUpperCase() === 'LDG-9' &&
+          (isNirmal ? String(l.id) === 'LDG-26244' : String(l.name || '').toLowerCase().startsWith(sname.toLowerCase() + ' '))
+        );
+        if (existingChild) {
+          subLdgId = String(existingChild.id).trim();
+        } else {
+          let maxNum = 26247;
+          (st.ledgers || []).forEach(l => {
+            const m = String(l.id || '').trim().match(/^LDG-(\d+)$/i);
+            if (m && Number(m[1]) > maxNum) maxNum = Number(m[1]);
+          });
+          subLdgId = 'LDG-' + String(maxNum + 1);
+          st.ledgers.push({
+            id: subLdgId,
+            name: `${sname}${srole ? ' ' + srole : ''} Salary Paid`,
+            accountType: 'Expense',
+            openingBalance: 0,
+            closingBalance: 0,
+            createdAt: now,
+            updatedAt: now,
+            parentLedgerId: 'LDG-9',
+            isDefault: false
+          });
+          localStorage.setItem(K.LEDGERS, JSON.stringify(st.ledgers));
+        }
+      }
+
       const item = {
         ...s,
-        id: String(s.id || ('STF-' + Date.now().toString().slice(-4))).trim(),
+        id: sid,
         monthlySalary: Number(s.monthlySalary) || 0,
         pfEnabled: Boolean(s.pfEnabled),
         pfPercent: Number(s.pfPercent ?? 12),
         esiEnabled: Boolean(s.esiEnabled),
         esiPercent: Number(s.esiPercent ?? 0.75),
         ledgerId: 'LDG-9',
+        subLedgerId: subLdgId,
         active: s.active !== false,
         updatedAt: now
       };

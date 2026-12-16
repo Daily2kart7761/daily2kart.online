@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.84 - LIVE)
+ * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.85 - LIVE)
  * ============================================================================
  */
 
@@ -205,7 +205,7 @@
 
 
   window.backupDatabaseJson = function () {
-    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.84', state: API.getState() };
+    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.85', state: API.getState() };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -5468,7 +5468,9 @@
       return;
     }
 
-    const hCfg = API.getState().settings?.hrm_config || {};
+    const stCur = API.getState();
+    const hCfg = stCur.settings?.hrm_config || {};
+    const existingStf = id ? (stCur.staffMembers || []).find(x => String(x.id) === String(id)) : null;
     await API.pushMutation('saveStaffMember', {
       staff: {
         id,
@@ -5482,12 +5484,16 @@
         esiEnabled,
         esiPercent: Number(hCfg.esiEmployeePercent ?? 0.75),
         ledgerId: 'LDG-9',
+        subLedgerId: existingStf?.subLedgerId || '',
         active
       }
     });
+    if (API.hasCloudEndpoint() && API.isAutoSyncEnabled()) {
+      await API.pullFromCloud('syncAdmin');
+    }
     resetStaffMemberForm();
-    renderHrmModule();
-    showSuccessOkPopup('Successful ✔', `Staff "${name}" saved & synced!`);
+    renderAllModules();
+    showSuccessOkPopup('Successful ✔', `Staff "${name}" & Sub-Ledger under LDG-9 saved & synced!`);
   };
 
   window.adminQuickMarkStaffAttendance = async function (staffId, statusCode) {
@@ -5640,8 +5646,16 @@
       const payId = `PAY-${monthStr.replace('-', '')}-${s.id}`;
       const existingPay = savedPayroll.find(p => String(p.id) === payId);
 
+      const isNirmalStaff = String(s.id || '').trim().toUpperCase() === 'STF-101' || String(s.name || '').toLowerCase().includes('nirmal');
+      const matchedChildLdg = (st.ledgers || []).find(l => {
+        if (String(l.parentLedgerId || '').trim().toUpperCase() !== 'LDG-9') return false;
+        if (String(s.subLedgerId || '').trim() && String(l.id).trim() === String(s.subLedgerId).trim()) return true;
+        if (isNirmalStaff && String(l.id).trim() === 'LDG-26244') return true;
+        const sLow = String(s.name || '').trim().toLowerCase();
+        return sLow && String(l.name || '').trim().toLowerCase().startsWith(sLow + ' ');
+      });
       const resolvedSubLdg = String(s.subLedgerId || '').trim() ||
-        ((String(s.id || '').trim() === 'STF-101' || String(s.name || '').toLowerCase().includes('nirmal')) ? 'LDG-26244' : 'LDG-26244');
+        (matchedChildLdg ? String(matchedChildLdg.id).trim() : (isNirmalStaff ? 'LDG-26244' : 'Auto (LDG-9)'));
       return {
         id: payId,
         month: monthStr,
@@ -5706,7 +5720,7 @@
         <div class="p-2.5 rounded-xl bg-stone-50 border border-stone-200 flex items-center justify-between gap-2 text-xs">
           <div>
             <div class="font-extrabold text-stone-900">${API.escapeHTML(s.name)} <span class="text-[10px] font-normal text-stone-500">(${API.escapeHTML(s.role)})</span></div>
-            <div class="text-[10px] font-mono text-stone-500">₹${Number(s.monthlySalary || 0).toFixed(0)}/mo • PIN: ${API.escapeHTML(s.pin)} • PF:${s.pfEnabled ? 'ON' : 'OFF'} • ESI:${s.esiEnabled ? 'ON' : 'OFF'}</div>
+            <div class="text-[10px] font-mono text-stone-500">₹${Number(s.monthlySalary || 0).toFixed(0)}/mo • PIN: ${API.escapeHTML(s.pin)} • <span class="text-indigo-800 font-bold">${API.escapeHTML(s.subLedgerId || 'Auto SubLedger')}</span> (LDG-9) • PF:${s.pfEnabled ? 'ON' : 'OFF'} • ESI:${s.esiEnabled ? 'ON' : 'OFF'}</div>
           </div>
           <button type="button" onclick="editStaffMemberAction('${API.escapeHTML(s.id)}')" class="px-2.5 py-1 rounded-lg bg-white border border-stone-300 text-[11px] font-bold">✏️</button>
         </div>
