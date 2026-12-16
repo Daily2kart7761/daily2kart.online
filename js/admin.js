@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.81 - LIVE)
+ * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.82 - LIVE)
  * ============================================================================
  */
 
@@ -205,7 +205,7 @@
 
 
   window.backupDatabaseJson = function () {
-    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.81', state: API.getState() };
+    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.82', state: API.getState() };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -1975,87 +1975,37 @@
     const partyRef = (document.getElementById('acc-entry-party')?.value || '').trim();
     const noteText = (document.getElementById('acc-entry-narration')?.value || '').trim();
     const admin = getActiveAdmin();
-
+    const createdByName = admin ? admin.name : 'Owner';
     const prefix = entryType === 'receipt_cr' ? 'RCP-' : (entryType === 'contra' ? 'CNT-' : 'EXP-');
-    const vchNo = prefix + Date.now().toString().slice(-5);
-    const baseNarration = [partyRef ? `[${partyRef}]` : '', noteText].filter(Boolean).join(' ');
-
+    const stampShort = Date.now().toString().slice(-6);
+    const vchNo = prefix + stampShort.slice(-5);
+    const partyTag = partyRef ? `[${partyRef}]` : '';
+    const baseNarration = [partyTag, noteText].filter(Boolean).join(' ');
     if (entryType === 'contra') {
       const cbAccounts = getCashBankAccountsList();
-      const toAcc = String(ldgId).startsWith('cba:')
-        ? cbAccounts.find(a => String(a.id) === String(ldgId).slice(4))
-        : cbAccounts.find(a => String(a.ledgerId) === String(ldgId));
-      if (!toAcc || !amount || amount <= 0) {
-        showToast('Select a valid To Account and positive amount', 'error');
-        return;
-      }
-      if (String(toAcc.name).trim().toLowerCase() === String(paymentMode).trim().toLowerCase()) {
-        showToast('To Account and From Account cannot be the same', 'error');
-        return;
-      }
+      const toAcc = String(ldgId).startsWith('cba:') ? cbAccounts.find(a => String(a.id) === String(ldgId).slice(4)) : cbAccounts.find(a => String(a.ledgerId) === String(ldgId));
+      if (!toAcc || !amount || amount <= 0) { showToast('Select a valid To Account and positive amount', 'error'); return; }
+      if (String(toAcc.name).trim().toLowerCase() === String(paymentMode).trim().toLowerCase()) { showToast('To Account and From Account cannot be the same', 'error'); return; }
       const fromAcc = cbAccounts.find(a => String(a.name).trim().toLowerCase() === String(paymentMode).trim().toLowerCase());
-      await API.pushMutation('addAccountingEntry', {
-        entry: {
-          date,
-          voucherNo: vchNo,
-          ledgerId: 'LDG-5',
-          subAccountId: toAcc.id,
-          ledgerName: toAcc.name,
-          accountType: 'Asset',
-          entrySide: 'Cr',
-          amount,
-          paymentMode: toAcc.name,
-          narration: `Contra Deposit Into ${toAcc.name} from ${paymentMode}${baseNarration ? ' — ' + baseNarration : ''}`,
-          createdBy: admin ? admin.name : 'Owner'
-        }
-      });
-      await API.pushMutation('addAccountingEntry', {
-        entry: {
-          date,
-          voucherNo: vchNo,
-          ledgerId: 'LDG-5',
-          subAccountId: fromAcc ? fromAcc.id : '',
-          ledgerName: paymentMode,
-          accountType: 'Asset',
-          entrySide: 'Dr',
-          amount,
-          paymentMode: paymentMode,
-          narration: `Contra Transfer Out (${paymentMode}) to ${toAcc.name}${baseNarration ? ' — ' + baseNarration : ''}`,
-          createdBy: admin ? admin.name : 'Owner'
-        }
-      });
-    } else {
-      if (!ledger || !amount || amount <= 0) {
-        showToast('Select a valid ledger and positive amount', 'error');
-        return;
-      }
-      const entrySide = entryType === 'receipt_cr' ? 'Cr' : 'Dr';
-      const tagLabel = entryType === 'receipt_cr' ? `Received In ${paymentMode}` : `Paid From ${paymentMode}`;
-      const fullNarration = [tagLabel, baseNarration].filter(Boolean).join(' • ');
-
+      await API.pushMutation('addAccountingEntry', { entry: { id: 'VCH-' + stampShort, date, voucherNo: vchNo, ledgerId: 'LDG-5', subAccountId: toAcc.id, ledgerName: toAcc.name, accountType: 'Asset', entrySide: 'Dr', amount, paymentMode: toAcc.name, narration: `Contra Deposit Into ${toAcc.name} from ${paymentMode}${baseNarration ? ' — ' + baseNarration : ''}`, createdBy: createdByName, pairedOffset: { id: 'VCH-' + stampShort + '-CR', ledgerId: 'LDG-5', subAccountId: fromAcc ? fromAcc.id : 'CBA-CASH-DEFAULT', ledgerName: paymentMode, accountType: 'Asset', entrySide: 'Cr', narration: `Contra Transfer Out (${paymentMode}) to ${toAcc.name}${baseNarration ? ' — ' + baseNarration : ''}` } } });
+    } else if (entryType === 'receipt_cr') {
+      if (!ledger || !amount || amount <= 0) { showToast('Select a valid ledger and positive amount', 'error'); return; }
       const matchedSub = getCashBankAccountsList().find(a => String(a.name).trim().toLowerCase() === String(paymentMode).trim().toLowerCase());
-      await API.pushMutation('addAccountingEntry', {
-        entry: {
-          date,
-          voucherNo: vchNo,
-          ledgerId: ledger.id,
-          subAccountId: matchedSub ? matchedSub.id : '',
-          ledgerName: ledger.name,
-          accountType: ledger.accountType,
-          entrySide,
-          amount,
-          paymentMode,
-          narration: fullNarration,
-          createdBy: admin ? admin.name : 'Owner'
-        }
-      });
+      const fullNarration = [`Received In ${paymentMode}`, baseNarration].filter(Boolean).join(' • ');
+      await API.pushMutation('addAccountingEntry', { entry: { id: 'VCH-' + stampShort, date, voucherNo: vchNo, ledgerId: 'LDG-5', subAccountId: matchedSub ? matchedSub.id : 'CBA-CASH-DEFAULT', ledgerName: 'Cash & Bank Balance', accountType: 'Asset', entrySide: 'Dr', amount, paymentMode, narration: fullNarration, createdBy: createdByName, pairedOffset: { id: 'VCH-' + stampShort + '-CR', ledgerId: ledger.id, subAccountId: String(ledger.id || '').trim(), ledgerName: ledger.name, accountType: ledger.accountType || 'Income', entrySide: 'Cr', narration: fullNarration } } });
+    } else {
+      if (!ledger || !amount || amount <= 0) { showToast('Select a valid ledger and positive amount', 'error'); return; }
+      const matchedSub = getCashBankAccountsList().find(a => String(a.name).trim().toLowerCase() === String(paymentMode).trim().toLowerCase());
+      const cashSubId = matchedSub ? matchedSub.id : 'CBA-CASH-DEFAULT';
+      const fullNarration = [`Paid From ${paymentMode}`, baseNarration].filter(Boolean).join(' • ');
+      await API.pushMutation('addAccountingEntry', { entry: { id: 'VCH-' + stampShort, date, voucherNo: vchNo, ledgerId: ledger.id, subAccountId: String(ledger.id || '').trim(), ledgerName: ledger.name, accountType: ledger.accountType || 'Expense', entrySide: 'Dr', amount, paymentMode, narration: fullNarration, createdBy: createdByName, pairedOffset: { id: 'VCH-' + stampShort + '-CR', ledgerId: 'LDG-5', subAccountId: cashSubId, ledgerName: 'Cash & Bank Balance', accountType: 'Asset', entrySide: 'Cr', narration: fullNarration } } });
     }
-
     document.getElementById('acc-entry-amount').value = '';
     if (document.getElementById('acc-entry-party')) document.getElementById('acc-entry-party').value = '';
     document.getElementById('acc-entry-narration').value = '';
-    renderAccountingModule();
-    showSuccessOkPopup('Successful ✔', 'Journal Entry saved & Ledger Closing Balances updated!');
+    if (API.hasCloudEndpoint() && API.isAutoSyncEnabled()) { await API.pullFromCloud('syncAdmin'); }
+    renderAllModules();
+    showSuccessOkPopup('Successful ✔', `Double-Entry (${vchNo}) saved to AccountingEntries & synced!`);
   };
 
   window.deleteAccountingEntryAction = async function (entryId) {

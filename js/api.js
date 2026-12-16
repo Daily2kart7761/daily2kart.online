@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.81 - LIVE)
+ * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.82 - LIVE)
  * ============================================================================
  */
 
@@ -1177,14 +1177,44 @@
     }
 
     if (action === 'addAccountingEntry') {
+      const srcEnt = payload.entry || {};
+      const baseId = String(srcEnt.id || ('VCH-' + Date.now().toString().slice(-6))).trim();
+      const vch = String(srcEnt.voucherNo || ('JV-' + Date.now().toString().slice(-5))).trim();
+      const amt = Number(srcEnt.amount) || 0;
       const ent = {
-        ...payload.entry,
-        id: String(payload.entry.id || ('VCH-' + Date.now().toString().slice(-6))).trim(),
-        amount: Number(payload.entry.amount) || 0,
-        entrySide: payload.entry.entrySide === 'Cr' ? 'Cr' : 'Dr',
+        ...srcEnt,
+        id: baseId,
+        voucherNo: vch,
+        amount: amt,
+        entrySide: srcEnt.entrySide === 'Cr' ? 'Cr' : 'Dr',
         updatedAt: now
       };
-      st.accountingEntries.unshift(ent);
+      delete ent.pairedOffset;
+      if (!st.accountingEntries.some(e => String(e.id || '').trim() === baseId)) {
+        st.accountingEntries.unshift(ent);
+      }
+      if (srcEnt.pairedOffset && typeof srcEnt.pairedOffset === 'object' && amt > 0) {
+        const off = srcEnt.pairedOffset;
+        const offId = String(off.id || (baseId + '-OFFSET')).trim();
+        const offEnt = {
+          id: offId,
+          date: srcEnt.date || now.slice(0, 10),
+          voucherNo: vch,
+          ledgerId: off.ledgerId || 'LDG-5',
+          ledgerName: off.ledgerName || 'Cash & Bank Balance',
+          accountType: off.accountType || 'Asset',
+          entrySide: off.entrySide === 'Dr' ? 'Dr' : 'Cr',
+          amount: amt,
+          paymentMode: srcEnt.paymentMode || 'Cash in Hand',
+          narration: off.narration || srcEnt.narration || '',
+          createdBy: srcEnt.createdBy || 'Owner',
+          updatedAt: now,
+          subAccountId: String(off.subAccountId || 'CBA-CASH-DEFAULT').trim()
+        };
+        if (!st.accountingEntries.some(e => String(e.id || '').trim() === offId)) {
+          st.accountingEntries.unshift(offEnt);
+        }
+      }
       localStorage.setItem(K.ACCOUNTING_ENTRIES, JSON.stringify(st.accountingEntries));
       return ent;
     }
