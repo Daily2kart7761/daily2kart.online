@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.85 - LIVE)
+ * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.87 - LIVE)
  * ============================================================================
  */
 
@@ -205,7 +205,7 @@
 
 
   window.backupDatabaseJson = function () {
-    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.85', state: API.getState() };
+    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.87', state: API.getState() };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -790,27 +790,34 @@
     // Populate ledger dropdowns with Bold parent heads + indented child sub-ledgers
     const hierLedgersAcc = buildHierarchicalLedgersList(ledgers);
     const ldgSel = document.getElementById('acc-entry-ledger');
-    const prevLdg = ldgSel.value;
-    ldgSel.innerHTML = hierLedgersAcc.map(item => {
-      const l = item.ledger;
-      if (item.isChild) {
-        return `<option value="${API.escapeHTML(l.id)}" style="font-weight:400;">&nbsp;&nbsp;&nbsp;↳ ${API.escapeHTML(l.name)} (${API.escapeHTML(l.accountType)})</option>`;
-      }
-      return `<option value="${API.escapeHTML(l.id)}" style="font-weight:800;">${API.escapeHTML(l.name)} [${API.escapeHTML(l.id)} • ${API.escapeHTML(l.accountType)}]</option>`;
-    }).join('');
-    if (prevLdg && ledgers.some(l => String(l.id) === String(prevLdg))) ldgSel.value = prevLdg;
-
-    const filterSel = document.getElementById('acc-ledger-filter');
-    const prevFilter = filterSel.value || 'all';
-    filterSel.innerHTML = `<option value="all">All Ledgers</option>` +
-      hierLedgersAcc.map(item => {
-        const l = item.ledger;
-        if (item.isChild) {
-          return `<option value="${API.escapeHTML(l.id)}" style="font-weight:400;">&nbsp;&nbsp;&nbsp;↳ ${API.escapeHTML(l.name)}</option>`;
+    const entryTypeEl = document.getElementById('acc-entry-type');
+    const curTypeVal = entryTypeEl ? String(entryTypeEl.value || '').trim() : 'expense_dr';
+    if (ldgSel) {
+      const prevLdg = ldgSel.value;
+      if (curTypeVal === 'contra') {
+        const cbAccounts = getCashBankAccountsList();
+        const hasOnlyCbOpts = ldgSel.options.length === cbAccounts.length &&
+          Array.from(ldgSel.options).every(o => String(o.value || '').startsWith('cba:'));
+        if (!hasOnlyCbOpts) {
+          ldgSel.innerHTML = cbAccounts.map(a => {
+            const icon = a.subType === 'Cash' ? '💵' : (a.subType === 'Bank' ? '🏦' : (a.subType === 'Card' ? '💳' : '📱'));
+            return `<option value="cba:${API.escapeHTML(String(a.id))}">${icon} ${API.escapeHTML(a.name)} (${API.escapeHTML(a.subType)})</option>`;
+          }).join('');
         }
-        return `<option value="${API.escapeHTML(l.id)}" style="font-weight:800;">${API.escapeHTML(l.name)} [${API.escapeHTML(l.id)}]</option>`;
-      }).join('');
-    filterSel.value = prevFilter;
+        if (prevLdg && Array.from(ldgSel.options).some(o => o.value === prevLdg)) {
+          ldgSel.value = prevLdg;
+        }
+      } else {
+        ldgSel.innerHTML = hierLedgersAcc.map(item => {
+          const l = item.ledger;
+          if (item.isChild) {
+            return `<option value="${API.escapeHTML(l.id)}" style="font-weight:400;">&nbsp;&nbsp;&nbsp;↳ ${API.escapeHTML(l.name)} (${API.escapeHTML(l.accountType)})</option>`;
+          }
+          return `<option value="${API.escapeHTML(l.id)}" style="font-weight:800;">${API.escapeHTML(l.name)} [${API.escapeHTML(l.id)} • ${API.escapeHTML(l.accountType)}]</option>`;
+        }).join('');
+        if (prevLdg && ledgers.some(l => String(l.id) === String(prevLdg))) ldgSel.value = prevLdg;
+      }
+    }
 
     // Totals by Type
     const sumByType = { Expense: 0, Income: 0, Asset: 0, Liability: 0 };
@@ -1963,7 +1970,10 @@
       modeLbl.textContent = 'From Account (Transfer Out)';
       if (ldgSel) {
         const cbAccounts = getCashBankAccountsList();
-        ldgSel.innerHTML = cbAccounts.map(a => `<option value="cba:${API.escapeHTML(String(a.id))}">${API.escapeHTML(a.name)} (${API.escapeHTML(a.subType)})</option>`).join('');
+        ldgSel.innerHTML = cbAccounts.map(a => {
+          const icon = a.subType === 'Cash' ? '💵' : (a.subType === 'Bank' ? '🏦' : (a.subType === 'Card' ? '💳' : '📱'));
+          return `<option value="cba:${API.escapeHTML(String(a.id))}">${icon} ${API.escapeHTML(a.name)} (${API.escapeHTML(a.subType)})</option>`;
+        }).join('');
       }
     } else {
       primaryLbl.textContent = 'Expense / Ledger Head (Dr.)';
