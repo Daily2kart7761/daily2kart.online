@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.88 - LIVE)
+ * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.89 - LIVE)
  * ============================================================================
  */
 
@@ -205,7 +205,7 @@
 
 
   window.backupDatabaseJson = function () {
-    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.88', state: API.getState() };
+    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.89', state: API.getState() };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -819,19 +819,82 @@
       }
     }
 
-    // Totals by Type
+    // Populate Right-Side LEDGER WISE Filter (#acc-ledger-filter) synced with ACCOUNT HEAD TYPE (#acc-type-filter)
+    const ldgFilterEl = document.getElementById('acc-ledger-filter');
+    const typeFilterVal = (document.getElementById('acc-type-filter')?.value || 'All').trim();
+    if (ldgFilterEl) {
+      const prevFilter = String(ldgFilterEl.value || '').trim();
+      const filteredHierLedgers = typeFilterVal === 'All'
+        ? hierLedgersAcc
+        : hierLedgersAcc.filter(item => String(item.ledger.accountType || '').trim() === typeFilterVal);
+
+      const allOptLabel = typeFilterVal === 'All'
+        ? 'All Ledgers'
+        : `All ${typeFilterVal} Ledgers`;
+
+      ldgFilterEl.innerHTML = `<option value="all">${API.escapeHTML(allOptLabel)}</option>` +
+        filteredHierLedgers.map(item => {
+          const l = item.ledger;
+          if (item.isChild) {
+            return `<option value="${API.escapeHTML(String(l.id))}" style="font-weight:400;">&nbsp;&nbsp;&nbsp;↳ ${API.escapeHTML(l.name)} [${API.escapeHTML(String(l.id))}]</option>`;
+          }
+          return `<option value="${API.escapeHTML(String(l.id))}" style="font-weight:800;">${API.escapeHTML(l.name)} [${API.escapeHTML(String(l.id))}]</option>`;
+        }).join('');
+
+      const hasPrev = prevFilter && Array.from(ldgFilterEl.options).some(o => o.value === prevFilter);
+      ldgFilterEl.value = hasPrev ? prevFilter : 'all';
+    }
+
+    // Unified Ledger Balance Helper (supports CBA-* sub-ledgers under LDG-5 with zero double-counting)
+    const cbAccountsMap = Object.fromEntries(getCashBankAccountsList().map(a => [String(a.id).trim(), a]));
+    const riderSubLedgers = computeRiderCodSubLedgers();
+    const parentLedgersOnly = ledgers.filter(isParentControlLedger);
+    const childLedgersOnly = ledgers.filter(l => !isParentControlLedger(l));
+
+    const computeSingleLedgerBal = (ldg) => {
+      const lid = String(ldg.id || '').trim();
+      const isCbaChild = lid.startsWith('CBA-') || String(ldg.parentLedgerId || '').trim() === 'LDG-5';
+      if (isCbaChild) {
+        const cbRef = cbAccountsMap[lid] || { id: lid, name: ldg.name, subType: lid === 'CBA-CASH-DEFAULT' ? 'Cash' : 'Bank', openingBalance: Number(ldg.openingBalance || 0) };
+        return computeCashBankAccountClosing(cbRef);
+      }
+      let b = Number(ldg.openingBalance || 0);
+      entries.filter(e => String(e.ledgerId || '').trim() === lid).forEach(e => {
+        const amt = Number(e.amount || 0);
+        if (ldg.accountType === 'Expense' || ldg.accountType === 'Asset') b += (e.entrySide === 'Cr' ? -amt : amt);
+        else b += (e.entrySide === 'Dr' ? -amt : amt);
+      });
+      return Number(b.toFixed(2));
+    };
+
+    const computeParentRolledUpBal = (parentLdg) => {
+      const pid = String(parentLdg.id || '').trim();
+      const myChildren = childLedgersOnly.filter(c => String(c.parentLedgerId || '').trim() === pid);
+      if (pid === 'LDG-5' && myChildren.length > 0) {
+        // Avoid double-counting: LDG-5 closing comes from LDG-5 opening + LDG-5 direct entries (all CBA-* entries post with ledgerId = LDG-5)
+        // plus any entries posted directly with ledgerId = CBA-*
+        let l5Bal = Number(parentLdg.openingBalance || 0);
+        const childIdSet = new Set(myChildren.map(c => String(c.id || '').trim()));
+        entries.forEach(e => {
+          const eid = String(e.ledgerId || '').trim();
+          if (eid !== 'LDG-5' && !childIdSet.has(eid)) return;
+          const amt = Number(e.amount || 0);
+          l5Bal += (e.entrySide === 'Cr' ? -amt : amt);
+        });
+        return Number(l5Bal.toFixed(2));
+      }
+      const directBal = computeSingleLedgerBal(parentLdg);
+      const childrenTotal = myChildren.reduce((s, c) => s + computeSingleLedgerBal(c), 0);
+      return Number((directBal + childrenTotal).toFixed(2));
+    };
+
+    // Totals by Type (computed from parent control ledgers so child CBA-* opening balances are never double-counted)
     const sumByType = { Expense: 0, Income: 0, Asset: 0, Liability: 0 };
-    ledgers.forEach(l => {
-      const t = l.accountType || 'Expense';
-      if (sumByType[t] !== undefined) sumByType[t] += Number(l.openingBalance || 0);
-    });
-    entries.forEach(e => {
-      const t = e.accountType || 'Expense';
-      const amt = Number(e.amount || 0);
-      if (t === 'Expense') sumByType.Expense += (e.entrySide === 'Cr' ? -amt : amt);
-      else if (t === 'Income') sumByType.Income += (e.entrySide === 'Dr' ? -amt : amt);
-      else if (t === 'Asset') sumByType.Asset += (e.entrySide === 'Cr' ? -amt : amt);
-      else if (t === 'Liability') sumByType.Liability += (e.entrySide === 'Dr' ? -amt : amt);
+    parentLedgersOnly.forEach(p => {
+      const t = p.accountType || 'Expense';
+      if (sumByType[t] !== undefined) {
+        sumByType[t] = Number((sumByType[t] + computeParentRolledUpBal(p)).toFixed(2));
+      }
     });
 
     document.getElementById('acc-summary-cards').innerHTML = `
@@ -854,24 +917,9 @@
     `;
 
     // Ledger Balances List (Bold Parent Ledgers + Indented Child Sub-Ledgers underneath)
-    const riderSubLedgers = computeRiderCodSubLedgers();
-    const parentLedgersOnly = ledgers.filter(isParentControlLedger);
-    const childLedgersOnly = ledgers.filter(l => !isParentControlLedger(l));
-    const computeSingleLedgerBal = (ldg) => {
-      let b = Number(ldg.openingBalance || 0);
-      entries.filter(e => String(e.ledgerId) === String(ldg.id)).forEach(e => {
-        const amt = Number(e.amount || 0);
-        if (ldg.accountType === 'Expense' || ldg.accountType === 'Asset') b += (e.entrySide === 'Cr' ? -amt : amt);
-        else b += (e.entrySide === 'Dr' ? -amt : amt);
-      });
-      return Number(b.toFixed(2));
-    };
-
     document.getElementById('acc-ledger-balances').innerHTML = parentLedgersOnly.map(l => {
-      const directBal = computeSingleLedgerBal(l);
       const myChildren = childLedgersOnly.filter(c => String(c.parentLedgerId || '').trim() === String(l.id || '').trim());
-      const childrenTotal = myChildren.reduce((s, c) => s + computeSingleLedgerBal(c), 0);
-      const bal = Number((directBal + childrenTotal).toFixed(2));
+      const bal = computeParentRolledUpBal(l);
 
       let subHtml = '';
       if (String(l.id) === 'LDG-7' && Array.isArray(st.suppliers) && st.suppliers.length > 0) {
@@ -1009,11 +1057,12 @@
           btns.push(`<button type="button" onclick="setRecentEntriesPage(${p})" class="px-2 py-0.5 rounded font-mono font-bold ${p === recentEntriesPage ? 'bg-stone-900 text-white' : 'bg-stone-100 hover:bg-stone-200 text-stone-700'}">${p}</button>`);
         }
         pagEl.innerHTML = `
-          <div class="flex items-center gap-1">
-            <button type="button" onclick="setRecentEntriesPage(${recentEntriesPage - 1})" ${recentEntriesPage <= 1 ? 'disabled' : ''} class="px-2 py-0.5 rounded bg-stone-100 hover:bg-stone-200 disabled:opacity-40 font-mono font-bold">&lt;--</button>
+          <div class="flex flex-wrap items-center gap-1">
+            <button type="button" onclick="setRecentEntriesPage(1)" ${recentEntriesPage <= 1 ? 'disabled' : ''} class="px-2 py-0.5 rounded bg-stone-100 hover:bg-stone-200 disabled:opacity-40 font-mono font-bold">« First</button>
+            <button type="button" onclick="setRecentEntriesPage(${recentEntriesPage - 1})" ${recentEntriesPage <= 1 ? 'disabled' : ''} class="px-2 py-0.5 rounded bg-stone-100 hover:bg-stone-200 disabled:opacity-40 font-mono font-bold">‹ Prev</button>
             ${btns.join('')}
-            <button type="button" onclick="setRecentEntriesPage(${recentEntriesPage + 1})" ${recentEntriesPage >= totalPages ? 'disabled' : ''} class="px-2 py-0.5 rounded bg-stone-100 hover:bg-stone-200 disabled:opacity-40 font-mono font-bold">Next</button>
-            <button type="button" onclick="setRecentEntriesPage(${totalPages})" ${recentEntriesPage >= totalPages ? 'disabled' : ''} class="px-2 py-0.5 rounded bg-stone-100 hover:bg-stone-200 disabled:opacity-40 font-mono font-bold">Last --&gt;</button>
+            <button type="button" onclick="setRecentEntriesPage(${recentEntriesPage + 1})" ${recentEntriesPage >= totalPages ? 'disabled' : ''} class="px-2 py-0.5 rounded bg-stone-100 hover:bg-stone-200 disabled:opacity-40 font-mono font-bold">Next ›</button>
+            <button type="button" onclick="setRecentEntriesPage(${totalPages})" ${recentEntriesPage >= totalPages ? 'disabled' : ''} class="px-2 py-0.5 rounded bg-stone-100 hover:bg-stone-200 disabled:opacity-40 font-mono font-bold">Last »</button>
           </div>
           <span class="text-stone-500 font-mono">Page ${recentEntriesPage}/${totalPages} (${list.length})</span>
         `;
@@ -1076,11 +1125,12 @@
     }
 
     el.innerHTML = `
-      <div class="flex items-center gap-1">
-        <button type="button" onclick="setDaybookPage('${side}', ${safePage - 1})" ${safePage <= 1 ? 'disabled' : ''} class="px-2 py-0.5 rounded bg-stone-200/70 hover:bg-stone-300 disabled:opacity-40 font-mono font-bold">&lt;--</button>
+      <div class="flex flex-wrap items-center gap-1">
+        <button type="button" onclick="setDaybookPage('${side}', 1)" ${safePage <= 1 ? 'disabled' : ''} class="px-2 py-0.5 rounded bg-stone-200/70 hover:bg-stone-300 disabled:opacity-40 font-mono font-bold">« First</button>
+        <button type="button" onclick="setDaybookPage('${side}', ${safePage - 1})" ${safePage <= 1 ? 'disabled' : ''} class="px-2 py-0.5 rounded bg-stone-200/70 hover:bg-stone-300 disabled:opacity-40 font-mono font-bold">‹ Prev</button>
         ${nums.join('')}
-        <button type="button" onclick="setDaybookPage('${side}', ${safePage + 1})" ${safePage >= totalPages ? 'disabled' : ''} class="px-2 py-0.5 rounded bg-stone-200/70 hover:bg-stone-300 disabled:opacity-40 font-mono font-bold">Next</button>
-        <button type="button" onclick="setDaybookPage('${side}', ${totalPages})" ${safePage >= totalPages ? 'disabled' : ''} class="px-2 py-0.5 rounded bg-stone-200/70 hover:bg-stone-300 disabled:opacity-40 font-mono font-bold">Last --&gt;</button>
+        <button type="button" onclick="setDaybookPage('${side}', ${safePage + 1})" ${safePage >= totalPages ? 'disabled' : ''} class="px-2 py-0.5 rounded bg-stone-200/70 hover:bg-stone-300 disabled:opacity-40 font-mono font-bold">Next ›</button>
+        <button type="button" onclick="setDaybookPage('${side}', ${totalPages})" ${safePage >= totalPages ? 'disabled' : ''} class="px-2 py-0.5 rounded bg-stone-200/70 hover:bg-stone-300 disabled:opacity-40 font-mono font-bold">Last »</button>
       </div>
       <span class="text-stone-500 font-mono">Page ${safePage}/${totalPages}</span>
     `;
@@ -1270,17 +1320,46 @@
     win.print();
   };
 
-  function getFilteredAccountingEntries() {
-    const fromDate = document.getElementById('acc-from-date').value;
-    const toDate = document.getElementById('acc-to-date').value;
-    const typeF = document.getElementById('acc-type-filter').value;
-    const ldgF = document.getElementById('acc-ledger-filter').value;
+  function entryMatchesSelectedLedgerHierarchy(e, ldgId, st) {
+    const target = String(ldgId || 'all').trim();
+    if (!target || target === 'all') return true;
+    const eLdgId = String(e.ledgerId || '').trim();
+    const eSubId = String(e.subAccountId || '').trim();
+    if (eLdgId === target) return true;
 
-    return (API.getState().accountingEntries || []).filter(e => {
+    const ledgers = Array.isArray(st.ledgers) ? st.ledgers : [];
+    const targetObj = ledgers.find(l => String(l.id || '').trim() === target);
+    const isCbaChild = target.startsWith('CBA-') || (targetObj && String(targetObj.parentLedgerId || '').trim() === 'LDG-5');
+    if (isCbaChild) {
+      if (eSubId && eSubId === target) return true;
+      const cbAcc = getCashBankAccountsList().find(a => String(a.id || '').trim() === target) ||
+        (targetObj ? { id: target, name: targetObj.name, subType: target === 'CBA-CASH-DEFAULT' ? 'Cash' : 'Bank' } : null);
+      if (cbAcc) return entryMatchesCashBankAccount(e, cbAcc, st.orders || []);
+      return false;
+    }
+
+    // Parent control ledger: also include entries posted to any of its child sub-ledgers
+    const childIds = new Set(
+      ledgers
+        .filter(c => String(c.parentLedgerId || '').trim() === target)
+        .map(c => String(c.id || '').trim())
+    );
+    if (childIds.size > 0 && childIds.has(eLdgId)) return true;
+    return false;
+  }
+
+  function getFilteredAccountingEntries() {
+    const st = API.getState();
+    const fromDate = document.getElementById('acc-from-date')?.value || '';
+    const toDate = document.getElementById('acc-to-date')?.value || '';
+    const typeF = document.getElementById('acc-type-filter')?.value || 'All';
+    const ldgF = document.getElementById('acc-ledger-filter')?.value || 'all';
+
+    return (st.accountingEntries || []).filter(e => {
       if (fromDate && e.date < fromDate) return false;
       if (toDate && e.date > toDate) return false;
-      if (typeF !== 'All' && e.accountType !== typeF) return false;
-      if (ldgF !== 'all' && String(e.ledgerId) !== String(ldgF)) return false;
+      if (typeF !== 'All' && String(e.accountType || '').trim() !== typeF) return false;
+      if (!entryMatchesSelectedLedgerHierarchy(e, ldgF, st)) return false;
       return true;
     });
   }
@@ -1610,7 +1689,7 @@
       }
       return normRow === normTarget || rowType === targetMode;
     }
-    return String(e.ledgerId) === String(ldgId);
+    return entryMatchesSelectedLedgerHierarchy(e, ldgId, st);
   }
 
   function computeMultiLedgerReportData() {
@@ -1629,7 +1708,10 @@
       if (acc) baseOpening = Number(acc.openingBalance || 0);
     } else if (ldgVal && ldgVal !== 'all' && !String(ldgVal).startsWith('mode:')) {
       const lObj = (st.ledgers || []).find(l => String(l.id) === String(ldgVal));
-      if (lObj) baseOpening = Number(lObj.openingBalance || 0);
+      const cbMatch = String(ldgVal).startsWith('CBA-') ? getCashBankAccountsList().find(a => String(a.id) === String(ldgVal)) : null;
+      if (lObj && Number(lObj.openingBalance || 0) !== 0) baseOpening = Number(lObj.openingBalance || 0);
+      else if (cbMatch) baseOpening = Number(cbMatch.openingBalance || 0);
+      else if (lObj) baseOpening = Number(lObj.openingBalance || 0);
     }
 
     const matchingAll = entries
@@ -2083,12 +2165,15 @@
     const cafeName = st.settings?.header_cms?.cafeName || 'DAILY2KART';
     const allEntries = Array.isArray(st.accountingEntries) ? [...st.accountingEntries] : [];
     const ldgObj = (ldgVal && ldgVal !== 'all') ? (st.ledgers || []).find(l => String(l.id) === String(ldgVal)) : null;
-    const baseOpen = ldgObj ? Number(ldgObj.openingBalance || 0) : 0;
-    const isPassbookCr = String(ldgVal || '').trim() === 'LDG-5';
-    const isAssetDr = ['LDG-6', 'LDG-8'].includes(String(ldgVal || '').trim());
+    const isCbaPdf = Boolean(ldgVal && (String(ldgVal).startsWith('CBA-') || (ldgObj && String(ldgObj.parentLedgerId || '').trim() === 'LDG-5')));
+    const cbPdfObj = isCbaPdf ? getCashBankAccountsList().find(a => String(a.id || '').trim() === String(ldgVal).trim()) : null;
+    const baseOpen = isCbaPdf
+      ? Number((ldgObj && Number(ldgObj.openingBalance || 0) !== 0) ? ldgObj.openingBalance : (cbPdfObj ? cbPdfObj.openingBalance : 0))
+      : (ldgObj ? Number(ldgObj.openingBalance || 0) : 0);
+    const isAssetDr = ['LDG-5', 'LDG-6', 'LDG-8'].includes(String(ldgVal || '').trim()) || isCbaPdf;
 
     const matchingAll = allEntries
-      .filter(r => ldgVal === 'all' || String(r.ledgerId || '').trim() === String(ldgVal).trim())
+      .filter(r => entryMatchesSelectedLedgerHierarchy(r, ldgVal, st))
       .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
 
     const pdfLdgType = String((ldgObj && ldgObj.accountType) || '').trim();
@@ -2140,8 +2225,8 @@
       return Object.assign({}, r, { drAmt: sides.drAmt, crAmt: sides.crAmt, runBal });
     });
 
-    const drTotal = rows.filter(r => r.entrySide === 'Dr').reduce((s, r) => s + Number(r.amount || 0), 0);
-    const crTotal = rows.filter(r => r.entrySide === 'Cr').reduce((s, r) => s + Number(r.amount || 0), 0);
+    const drTotal = Number(enriched.reduce((s, r) => s + Number(r.drAmt || 0), 0).toFixed(2));
+    const crTotal = Number(enriched.reduce((s, r) => s + Number(r.crAmt || 0), 0).toFixed(2));
     const closingBal = enriched.length ? enriched[enriched.length - 1].runBal : openingBal;
 
     const totalPages = Math.max(1, Math.ceil(enriched.length / LEDGER_MODAL_PAGE_SIZE));
@@ -2209,11 +2294,12 @@
           btns.push(`<button type="button" onclick="setLedgerModalPage(${p})" class="px-2 py-0.5 rounded font-mono font-bold ${p === ledgerModalPage ? 'bg-stone-900 text-white' : 'bg-stone-100 hover:bg-stone-200 text-stone-700'}">${p}</button>`);
         }
         pagEl.innerHTML = `
-          <div class="flex items-center gap-1">
-            <button type="button" onclick="setLedgerModalPage(${ledgerModalPage - 1})" ${ledgerModalPage <= 1 ? 'disabled' : ''} class="px-2 py-0.5 rounded bg-stone-100 hover:bg-stone-200 disabled:opacity-40 font-mono font-bold">&lt;--</button>
+          <div class="flex flex-wrap items-center gap-1">
+            <button type="button" onclick="setLedgerModalPage(1)" ${ledgerModalPage <= 1 ? 'disabled' : ''} class="px-2 py-0.5 rounded bg-stone-100 hover:bg-stone-200 disabled:opacity-40 font-mono font-bold">« First</button>
+            <button type="button" onclick="setLedgerModalPage(${ledgerModalPage - 1})" ${ledgerModalPage <= 1 ? 'disabled' : ''} class="px-2 py-0.5 rounded bg-stone-100 hover:bg-stone-200 disabled:opacity-40 font-mono font-bold">‹ Prev</button>
             ${btns.join('')}
-            <button type="button" onclick="setLedgerModalPage(${ledgerModalPage + 1})" ${ledgerModalPage >= totalPages ? 'disabled' : ''} class="px-2 py-0.5 rounded bg-stone-100 hover:bg-stone-200 disabled:opacity-40 font-mono font-bold">Next</button>
-            <button type="button" onclick="setLedgerModalPage(${totalPages})" ${ledgerModalPage >= totalPages ? 'disabled' : ''} class="px-2 py-0.5 rounded bg-stone-100 hover:bg-stone-200 disabled:opacity-40 font-mono font-bold">Last --&gt;</button>
+            <button type="button" onclick="setLedgerModalPage(${ledgerModalPage + 1})" ${ledgerModalPage >= totalPages ? 'disabled' : ''} class="px-2 py-0.5 rounded bg-stone-100 hover:bg-stone-200 disabled:opacity-40 font-mono font-bold">Next ›</button>
+            <button type="button" onclick="setLedgerModalPage(${totalPages})" ${ledgerModalPage >= totalPages ? 'disabled' : ''} class="px-2 py-0.5 rounded bg-stone-100 hover:bg-stone-200 disabled:opacity-40 font-mono font-bold">Last »</button>
           </div>
           <span class="text-stone-500 font-mono">Page ${ledgerModalPage}/${totalPages}</span>
         `;
@@ -4884,11 +4970,12 @@
     }
 
     bar.innerHTML = `
-      <div class="flex items-center gap-1">
-        <button type="button" onclick="setSuppliersPage(${suppliersPage - 1})" ${suppliersPage <= 1 ? 'disabled' : ''} class="px-2 py-0.5 rounded-lg bg-stone-100 hover:bg-stone-200 disabled:opacity-40 font-mono font-bold">&lt;--</button>
+      <div class="flex flex-wrap items-center gap-1">
+        <button type="button" onclick="setSuppliersPage(1)" ${suppliersPage <= 1 ? 'disabled' : ''} class="px-2 py-0.5 rounded-lg bg-stone-100 hover:bg-stone-200 disabled:opacity-40 font-mono font-bold">« First</button>
+        <button type="button" onclick="setSuppliersPage(${suppliersPage - 1})" ${suppliersPage <= 1 ? 'disabled' : ''} class="px-2 py-0.5 rounded-lg bg-stone-100 hover:bg-stone-200 disabled:opacity-40 font-mono font-bold">‹ Prev</button>
         ${pageNums.join('')}
-        <button type="button" onclick="setSuppliersPage(${suppliersPage + 1})" ${suppliersPage >= totalPages ? 'disabled' : ''} class="px-2 py-0.5 rounded-lg bg-stone-100 hover:bg-stone-200 disabled:opacity-40 font-mono font-bold">Next</button>
-        <button type="button" onclick="setSuppliersPage(${totalPages})" ${suppliersPage >= totalPages ? 'disabled' : ''} class="px-2 py-0.5 rounded-lg bg-stone-100 hover:bg-stone-200 disabled:opacity-40 font-mono font-bold">Last --&gt;</button>
+        <button type="button" onclick="setSuppliersPage(${suppliersPage + 1})" ${suppliersPage >= totalPages ? 'disabled' : ''} class="px-2 py-0.5 rounded-lg bg-stone-100 hover:bg-stone-200 disabled:opacity-40 font-mono font-bold">Next ›</button>
+        <button type="button" onclick="setSuppliersPage(${totalPages})" ${suppliersPage >= totalPages ? 'disabled' : ''} class="px-2 py-0.5 rounded-lg bg-stone-100 hover:bg-stone-200 disabled:opacity-40 font-mono font-bold">Last »</button>
       </div>
       <span class="text-stone-500 font-mono">Page ${suppliersPage}/${totalPages}</span>
     `;

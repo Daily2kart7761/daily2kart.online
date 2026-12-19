@@ -1,12 +1,55 @@
 /**
  * ============================================================================
- * modules/delivery/delivery.js — DEDICATED DELIVERY BOY PORTAL (/delivery) (V6.20.88)
+ * modules/delivery/delivery.js — DEDICATED DELIVERY BOY PORTAL (/delivery) (V6.20.89)
  * ============================================================================
  */
 (function () {
   const CFG = window.POS_CONFIG;
   const K = CFG.STORAGE_KEYS;
   const API = window.POS_API;
+  let delOrdersPage = 1;
+  let delOrdersPageSize = 6;
+
+  function formatCleanDelDate(rawDate) {
+    const s = String(rawDate || '').trim();
+    if (!s) return '';
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
+      const p = s.split('-');
+      return `${p[2]}-${p[1]}-${p[0]}`;
+    }
+    const d = new Date(s);
+    if (!isNaN(d.getTime())) {
+      const dd = String(d.getDate()).padStart(2, '0');
+      const mm = String(d.getMonth() + 1).padStart(2, '0');
+      const yy = d.getFullYear();
+      return `${dd}-${mm}-${yy}`;
+    }
+    return s;
+  }
+
+  function formatCleanDelTime(rawTime) {
+    const s = String(rawTime || '').trim();
+    if (!s) return '';
+    const m1899 = s.match(/(\d{1,2}:\d{2})(?::\d{2})?/);
+    if (s.includes('1899') && m1899) return m1899[1];
+    if (/^\d{1,2}:\d{2}(\s?(AM|PM))?$/i.test(s)) return s;
+    const d = new Date(s);
+    if (!isNaN(d.getTime())) {
+      return d.toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false });
+    }
+    return m1899 ? m1899[1] : s;
+  }
+
+  window.setDeliveryOrdersPage = function (p) {
+    delOrdersPage = Math.max(1, Number(p) || 1);
+    renderDeliveryPortal(true);
+  };
+
+  window.setDeliveryOrdersPageSize = function (sz) {
+    delOrdersPageSize = Math.max(1, Number(sz) || 6);
+    delOrdersPage = 1;
+    renderDeliveryPortal(true);
+  };
 
   let activeRiderPhone = sessionStorage.getItem(K.ACTIVE_DELIVERY_RIDER) || '';
   let supervisorMode = sessionStorage.getItem('cc_del_supervisor_mode') === '1';
@@ -530,7 +573,7 @@ Delivery Stage = Delivered & ETA = Done auto-update hoga.`,
               return `
                 <tr>
                   <td style="font-family: monospace; font-weight: 700;">${idx + 1}</td>
-                  <td style="font-family: monospace;">${API.escapeHTML(o.date || '')}<br/><span style="color:#475569;">${API.escapeHTML(o.time || '')}</span></td>
+                  <td style="font-family: monospace;">${API.escapeHTML(formatCleanDelDate(o.date))}<br/><span style="color:#475569;">${API.escapeHTML(formatCleanDelTime(o.time))}</span></td>
                   <td style="font-family: monospace; font-weight: 800; font-size: 12px;">#${o.token}</td>
                   <td><strong>${API.escapeHTML(o.buyerName || 'Customer')}</strong><br/><span style="font-family: monospace;">${API.escapeHTML(o.buyerPhone || '')}</span></td>
                   <td>
@@ -697,6 +740,7 @@ Delivery Stage = Delivered & ETA = Done auto-update hoga.`,
     // Skip redundant DOM rewrite during 3s poll if state & filters are identical (prevents tap/click loss!)
     const sig = JSON.stringify({
       selRider, selRoute, selPay, fromDate, toDate, selStage, activeRiderPhone, supervisorMode,
+      delOrdersPage, delOrdersPageSize,
       orders: filtered.map(o => [o.id, o.status, o.deliveryStage, o.deliveryEta, o.deliveryBoyName, o.routeName, o.totalAmount, o.paymentMethod])
     });
     if (!forceRebuild && sig === lastRenderSignature) {
@@ -777,15 +821,45 @@ Delivery Stage = Delivered & ETA = Done auto-update hoga.`,
     }
 
     const gridEl = document.getElementById('del-portal-orders-grid');
+    const pagBarEl = document.getElementById('del-portal-orders-pagination');
     if (!gridEl) return;
     if (!filtered.length) {
       gridEl.innerHTML = `<div class="md:col-span-2 lg:col-span-3 bg-white rounded-2xl border border-stone-200 p-10 text-center text-xs text-stone-500">No delivery orders found for the selected filter.</div>`;
+      if (pagBarEl) pagBarEl.innerHTML = `<span class="text-stone-400 font-mono">Showing 0 orders</span>`;
       return;
+    }
+
+    const totalDelPages = Math.max(1, Math.ceil(filtered.length / delOrdersPageSize));
+    if (delOrdersPage > totalDelPages) delOrdersPage = totalDelPages;
+    const dStart = (delOrdersPage - 1) * delOrdersPageSize;
+    const pagedFiltered = filtered.slice(dStart, dStart + delOrdersPageSize);
+
+    if (pagBarEl) {
+      const pNums = [];
+      for (let p = 1; p <= totalDelPages; p++) {
+        pNums.push(`<button type="button" onclick="setDeliveryOrdersPage(${p})" class="px-2.5 py-1 rounded-lg font-mono font-bold ${p === delOrdersPage ? 'bg-sky-800 text-white' : 'bg-stone-100 hover:bg-stone-200 text-stone-700'}">${p}</button>`);
+      }
+      pagBarEl.innerHTML = `
+        <div class="flex flex-wrap items-center gap-1">
+          <button type="button" onclick="setDeliveryOrdersPage(1)" ${delOrdersPage <= 1 ? 'disabled' : ''} class="px-2 py-1 rounded-lg bg-stone-100 hover:bg-stone-200 disabled:opacity-40 font-mono font-bold">« First</button>
+          <button type="button" onclick="setDeliveryOrdersPage(${delOrdersPage - 1})" ${delOrdersPage <= 1 ? 'disabled' : ''} class="px-2 py-1 rounded-lg bg-stone-100 hover:bg-stone-200 disabled:opacity-40 font-mono font-bold">‹ Prev</button>
+          ${pNums.join('')}
+          <button type="button" onclick="setDeliveryOrdersPage(${delOrdersPage + 1})" ${delOrdersPage >= totalDelPages ? 'disabled' : ''} class="px-2 py-1 rounded-lg bg-stone-100 hover:bg-stone-200 disabled:opacity-40 font-mono font-bold">Next ›</button>
+          <button type="button" onclick="setDeliveryOrdersPage(${totalDelPages})" ${delOrdersPage >= totalDelPages ? 'disabled' : ''} class="px-2 py-1 rounded-lg bg-stone-100 hover:bg-stone-200 disabled:opacity-40 font-mono font-bold">Last »</button>
+        </div>
+        <div class="flex items-center gap-2 font-mono text-stone-600">
+          <label class="text-[11px]">Rows:</label>
+          <select onchange="setDeliveryOrdersPageSize(this.value)" class="px-2 py-1 rounded-lg border border-stone-300 bg-white font-bold text-xs">
+            ${[6, 12, 24, 50].map(sz => `<option value="${sz}" ${delOrdersPageSize === sz ? 'selected' : ''}>${sz}</option>`).join('')}
+          </select>
+          <span>Page ${delOrdersPage}/${totalDelPages} (${filtered.length})</span>
+        </div>
+      `;
     }
 
     const stages = ['Pickup Done', 'On the Way', 'Nearby Your Location', 'Delivered'];
 
-    gridEl.innerHTML = filtered.map(o => {
+    gridEl.innerHTML = pagedFiltered.map(o => {
       const isCod = String(o.paymentMethod || '').toUpperCase() === 'CASH';
       const isDelivered = isOrderDeliveredState(o);
       const cleanBuyerPhone = String(o.buyerPhone || '').replace(/[^\d+]/g, '');
@@ -803,7 +877,7 @@ Delivery Stage = Delivered & ETA = Done auto-update hoga.`,
                     ${isCod ? '💵 COD COLLECT' : '📱 ONLINE PAID'}
                   </span>
                 </div>
-                <div class="text-[11px] text-stone-500 mt-0.5">${API.escapeHTML(o.date || '')} • ${API.escapeHTML(o.time || '')} • Rider: <strong>${API.escapeHTML(o.deliveryBoyName || 'Unassigned')}</strong></div>
+                <div class="text-[11px] text-stone-500 mt-0.5">${API.escapeHTML(formatCleanDelDate(o.date))} • ${API.escapeHTML(formatCleanDelTime(o.time))} • Rider: <strong>${API.escapeHTML(o.deliveryBoyName || 'Unassigned')}</strong></div>
               </div>
               <div class="text-right font-mono">
                 <div class="text-base font-extrabold ${isCod ? 'text-amber-800' : 'text-emerald-700'}">₹${Number(o.totalAmount || 0).toFixed(2)}</div>

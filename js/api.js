@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.88 - LIVE)
+ * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.89 - LIVE)
  * ============================================================================
  */
 
@@ -1837,20 +1837,84 @@
   function recalculateAllLedgerClosingBalancesLocal(st) {
     if (!st || !Array.isArray(st.ledgers)) return [];
     const entries = Array.isArray(st.accountingEntries) ? st.accountingEntries : [];
+    const allOrders = Array.isArray(st.orders) ? st.orders : [];
+    let cbList = [];
+    try {
+      const rawCb = st.settings && st.settings.cash_bank_accounts;
+      const parsed = typeof rawCb === 'string' ? JSON.parse(rawCb) : rawCb;
+      if (Array.isArray(parsed)) cbList = parsed;
+    } catch (_) {}
+    const cbById = {};
+    cbList.forEach(a => {
+      const cid = String((a && a.id) || '').trim();
+      if (cid) cbById[cid] = a;
+    });
+
+    function matchCbLocal(e, cbAcc) {
+      const eLdgId = String(e.ledgerId || '').trim();
+      const accId = String(cbAcc.id || '').trim();
+      if (eLdgId === accId) return true;
+      if (eLdgId && eLdgId !== 'LDG-5') return false;
+      const accNameLow = String(cbAcc.name || cbAcc.accountName || '').trim().toLowerCase();
+      const accSubLow = String(cbAcc.subType || cbAcc.accountType || '').trim().toLowerCase();
+      const isDefCash = accId === 'CBA-CASH-DEFAULT' || accSubLow === 'cash';
+      const eSubId = String(e.subAccountId || '').trim();
+      const eModeLow = String(e.paymentMode || '').trim().toLowerCase();
+      const eLdgNameLow = String(e.ledgerName || '').trim().toLowerCase();
+      const vch = String(e.voucherNo || '').trim();
+      if (eSubId && accId && eSubId === accId) return true;
+      if (eSubId && accId && eSubId !== accId && eSubId.startsWith('CBA-')) return false;
+      if (isDefCash) {
+        if (vch.startsWith('SALE-#')) {
+          const tokNum = Number(vch.replace('SALE-#', '').trim());
+          const linkedOrd = allOrders.find(o => Number(o.token) === tokNum);
+          if (linkedOrd && String(linkedOrd.mode || '').trim() === 'Delivery' && String(linkedOrd.paymentMethod || '').toUpperCase() === 'CASH') return false;
+        }
+        return eModeLow === 'cash' || eModeLow === 'cash in hand' || eLdgNameLow === 'cash in hand';
+      }
+      if (accNameLow && (eModeLow === accNameLow || eLdgNameLow === accNameLow)) return true;
+      return false;
+    }
+
     const directMap = {};
+    const openMap = {};
+    const matchedLdg5Idx = new Set();
+
     st.ledgers.forEach(l => {
       const id = String(l.id || '').trim();
       const accType = String(l.accountType || 'Expense').trim();
-      const openBal = Number(l.openingBalance || 0);
+      const pId = String(l.parentLedgerId || '').trim() || '-';
+      const isCbaChild = id.startsWith('CBA-') || pId === 'LDG-5';
+      let openBal = Number(l.openingBalance || 0);
+      if (isCbaChild && openBal === 0 && cbById[id]) {
+        openBal = Number(cbById[id].openingBalance || 0);
+      }
+      openMap[id] = openBal;
       const isDrNature = (accType === 'Expense' || accType === 'Asset');
       let net = 0;
-      entries.forEach(e => {
-        if (String(e.ledgerId || '').trim() !== id) return;
-        const amt = Number(e.amount || 0);
-        if (isDrNature) net += (e.entrySide === 'Cr' ? -amt : amt);
-        else net += (e.entrySide === 'Dr' ? -amt : amt);
-      });
+      if (isCbaChild) {
+        const cbRef = cbById[id] || { id, name: l.name, subType: id === 'CBA-CASH-DEFAULT' ? 'Cash' : 'Bank' };
+        entries.forEach((e, idx) => {
+          if (!matchCbLocal(e, cbRef)) return;
+          if (String(e.ledgerId || '').trim() === 'LDG-5') matchedLdg5Idx.add(idx);
+          const amt = Number(e.amount || 0);
+          net += (e.entrySide === 'Cr' ? -amt : amt);
+        });
+      } else {
+        entries.forEach(e => {
+          if (String(e.ledgerId || '').trim() !== id) return;
+          const amt = Number(e.amount || 0);
+          if (isDrNature) net += (e.entrySide === 'Cr' ? -amt : amt);
+          else net += (e.entrySide === 'Dr' ? -amt : amt);
+        });
+      }
       directMap[id] = Number((openBal + net).toFixed(2));
+    });
+
+    const cbaKids = st.ledgers.filter(l => {
+      const id = String(l.id || '').trim();
+      const pId = String(l.parentLedgerId || '').trim();
+      return id.startsWith('CBA-') || pId === 'LDG-5';
     });
 
     st.ledgers = st.ledgers.map(l => {
@@ -1858,7 +1922,18 @@
       const pId = String(l.parentLedgerId || '').trim() || '-';
       const isParent = pId === '-' || pId === '';
       let finalClosing = directMap[id] !== undefined ? directMap[id] : Number(l.openingBalance || 0);
-      if (isParent) {
+      if (id === 'LDG-5' && cbaKids.length > 0) {
+        const childOpenSum = cbaKids.reduce((s, c) => s + Number(openMap[String(c.id || '').trim()] || 0), 0);
+        const childCloseSum = cbaKids.reduce((s, c) => s + Number(directMap[String(c.id || '').trim()] || 0), 0);
+        const unallocOpen = Number((Number(l.openingBalance || 0) - childOpenSum).toFixed(2));
+        let orphanDelta = 0;
+        entries.forEach((e, idx) => {
+          if (String(e.ledgerId || '').trim() !== 'LDG-5' || matchedLdg5Idx.has(idx)) return;
+          const amt = Number(e.amount || 0);
+          orphanDelta += (e.entrySide === 'Cr' ? -amt : amt);
+        });
+        finalClosing = Number((childCloseSum + unallocOpen + orphanDelta).toFixed(2));
+      } else if (isParent) {
         const childSum = st.ledgers
           .filter(c => {
             const cp = String(c.parentLedgerId || '').trim();
@@ -1868,6 +1943,7 @@
         finalClosing = Number((finalClosing + childSum).toFixed(2));
       }
       return Object.assign({}, l, {
+        openingBalance: openMap[id] !== undefined ? openMap[id] : Number(l.openingBalance || 0),
         parentLedgerId: pId,
         closingBalance: finalClosing
       });
