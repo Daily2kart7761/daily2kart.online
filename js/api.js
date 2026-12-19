@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.89 - LIVE)
+ * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.90 - LIVE)
  * ============================================================================
  */
 
@@ -84,7 +84,13 @@
         { id: 'LDG-5', name: 'Cash & Bank Balance', accountType: 'Asset', openingBalance: 5000, createdAt: now, updatedAt: now },
         { id: 'LDG-6', name: 'Kitchen Equipment', accountType: 'Asset', openingBalance: 25000, createdAt: now, updatedAt: now },
         { id: 'LDG-7', name: 'Vendor Payables & Dues', accountType: 'Liability', openingBalance: 0, createdAt: now, updatedAt: now },
-        { id: 'LDG-8', name: 'Sundry Debtors (COD Receivable)', accountType: 'Asset', openingBalance: 0, createdAt: now, updatedAt: now }
+        { id: 'LDG-8', name: 'Sundry Debtors (COD Receivable)', accountType: 'Asset', openingBalance: 0, createdAt: now, updatedAt: now },
+        { id: 'LDG-9', name: 'Staff Salary Paid', accountType: 'Expense', openingBalance: 0, createdAt: now, updatedAt: now },
+        { id: 'LDG-10', name: 'Others Income', accountType: 'Income', openingBalance: 0, createdAt: now, updatedAt: now },
+        { id: 'LDG-11', name: 'Others Expenses', accountType: 'Expense', openingBalance: 0, createdAt: now, updatedAt: now },
+        { id: 'LDG-12', name: 'Input GST (CGST/SGST/IGST)', accountType: 'Asset', openingBalance: 0, createdAt: now, updatedAt: now },
+        { id: 'LDG-13', name: 'Owner Capital A/c', accountType: 'Capital', openingBalance: 0, createdAt: now, updatedAt: now },
+        { id: 'LDG-14', name: 'Output GST Payable', accountType: 'Liability', openingBalance: 0, createdAt: now, updatedAt: now }
       ]));
     }
 
@@ -833,76 +839,75 @@
       const isDeliveryCod = String(orderObj.mode || '').trim() === 'Delivery' && String(orderObj.paymentMethod || '').toUpperCase() === 'CASH';
       const isUpiOrder = !isDeliveryCod && String(orderObj.paymentMethod || '').toUpperCase() === 'UPI';
       const riderTag = String(orderObj.deliveryBoyName || '').trim() || 'Unassigned';
-      let upiAcc = null;
-      if (isUpiOrder) {
+      let cbAcc = null;
+      if (!isDeliveryCod) {
         try {
           const rawCb = st.settings && st.settings.cash_bank_accounts;
           const parsedCb = typeof rawCb === 'string' ? JSON.parse(rawCb) : rawCb;
           if (Array.isArray(parsedCb)) {
-            upiAcc = parsedCb.find(a => {
-              const t = String(a.subType || a.accountType || '').trim().toLowerCase();
-              return t.includes('upi') || t.includes('wallet');
-            }) || null;
+            if (isUpiOrder) {
+              cbAcc = parsedCb.find(a => {
+                const t = String(a.subType || a.accountType || '').trim().toLowerCase();
+                return t.includes('upi') || t.includes('wallet');
+              }) || null;
+            } else {
+              cbAcc = parsedCb.find(a => String(a.id || '').trim() === 'CBA-CASH-DEFAULT' || String(a.subType || a.accountType || '').trim().toLowerCase() === 'cash') || null;
+            }
           }
         } catch (_) {}
       }
-      const upiLedgerLabel = upiAcc ? String(upiAcc.name || upiAcc.accountName || 'Online ~Inhouse Sales UPI Gateway').trim() : 'Online ~Inhouse Sales UPI Gateway';
-      const upiSubId = upiAcc ? String(upiAcc.id || '').trim() : '';
+      const modeLbl = isDeliveryCod ? 'COD Receivable' : (cbAcc ? String(cbAcc.name || cbAcc.accountName || 'Cash in Hand').trim() : (isUpiOrder ? 'UPI' : 'Cash in Hand'));
+      const subId = isDeliveryCod ? '' : (cbAcc ? String(cbAcc.id || 'CBA-CASH-DEFAULT').trim() : 'CBA-CASH-DEFAULT');
+      const revVchNo = 'REV-#' + (orderObj.token || '');
 
       st.accountingEntries.unshift({
         id: revId,
         date: now.slice(0, 10),
-        voucherNo: 'REV-#' + (orderObj.token || ''),
+        voucherNo: revVchNo,
         ledgerId: 'LDG-4',
         ledgerName: 'Counter & B2B Sales Income',
         accountType: 'Income',
         entrySide: 'Dr',
         amount: amt,
-        paymentMode: isDeliveryCod ? 'COD Receivable' : (isUpiOrder ? upiLedgerLabel : (orderObj.paymentMethod || 'Cash')),
-        narration: `Auto-reversal for ${status} Order #${orderObj.token} (${orderObj.buyerName || 'Guest'})`,
+        paymentMode: modeLbl,
+        narration: `Auto-reversal (${status}) Order #${orderObj.token} (${orderObj.buyerName || 'Guest'})`,
         createdBy: orderObj.processedBy || 'Auto-POS',
         updatedAt: now,
-        subAccountId: isUpiOrder ? upiSubId : ''
+        subAccountId: ''
       });
 
-      if (isUpiOrder) {
-        const upiRevId = 'VCH-UPIREV-' + String(orderObj.id).trim();
-        if (!st.accountingEntries.some(e => String(e.id).trim() === upiRevId)) {
-          st.accountingEntries.unshift({
-            id: upiRevId,
-            date: now.slice(0, 10),
-            voucherNo: 'REV-#' + (orderObj.token || ''),
-            ledgerId: 'LDG-5',
-            ledgerName: upiLedgerLabel,
-            accountType: 'Asset',
-            entrySide: 'Dr',
-            amount: amt,
-            paymentMode: upiLedgerLabel,
-            narration: `UPI / Cashfree Refund Reversal (${status}) Order #${orderObj.token} (${orderObj.buyerName || 'Guest'})`,
-            createdBy: orderObj.processedBy || 'Auto-POS',
-            updatedAt: now,
-            subAccountId: upiSubId
-          });
-        }
-      }
       if (isDeliveryCod) {
-        const codRevId = 'VCH-CODREV-' + String(orderObj.id).trim();
-        if (!st.accountingEntries.some(e => String(e.id).trim() === codRevId)) {
-          st.accountingEntries.unshift({
-            id: codRevId,
-            date: now.slice(0, 10),
-            voucherNo: 'REV-#' + (orderObj.token || ''),
-            ledgerId: 'LDG-8',
-            ledgerName: 'Sundry Debtors (COD Receivable)',
-            accountType: 'Asset',
-            entrySide: 'Cr',
-            amount: amt,
-            paymentMode: 'COD Receivable',
-            narration: `COD Receivable Reversal (${status}) Order #${orderObj.token} • Rider: ${riderTag}`,
-            createdBy: orderObj.processedBy || 'Auto-POS',
-            updatedAt: now
-          });
-        }
+        st.accountingEntries.unshift({
+          id: 'VCH-CODREV-' + String(orderObj.id).trim(),
+          date: now.slice(0, 10),
+          voucherNo: revVchNo,
+          ledgerId: 'LDG-8',
+          ledgerName: 'Sundry Debtors (COD Receivable)',
+          accountType: 'Asset',
+          entrySide: 'Cr',
+          amount: amt,
+          paymentMode: 'COD Receivable',
+          narration: `COD Receivable Reversal (${status}) Order #${orderObj.token} • Rider: ${riderTag}`,
+          createdBy: orderObj.processedBy || 'Auto-POS',
+          updatedAt: now,
+          subAccountId: ''
+        });
+      } else {
+        st.accountingEntries.unshift({
+          id: 'VCH-ASTREV-' + String(orderObj.id).trim(),
+          date: now.slice(0, 10),
+          voucherNo: revVchNo,
+          ledgerId: 'LDG-5',
+          ledgerName: 'Cash & Bank Balance',
+          accountType: 'Asset',
+          entrySide: 'Cr',
+          amount: amt,
+          paymentMode: modeLbl,
+          narration: `${modeLbl} Refund Reversal (${status}) Order #${orderObj.token} (${orderObj.buyerName || 'Guest'})`,
+          createdBy: orderObj.processedBy || 'Auto-POS',
+          updatedAt: now,
+          subAccountId: subId
+        });
       }
       localStorage.setItem(K.ACCOUNTING_ENTRIES, JSON.stringify(st.accountingEntries));
     }
@@ -991,6 +996,24 @@
         createdBy: orderObj.processedBy || 'Auto-POS',
         updatedAt: now,
         subAccountId: ''
+      });
+    } else {
+      const assetDrId = 'VCH-SALECB-' + String(orderObj.id).trim();
+      st.accountingEntries = st.accountingEntries.filter(e => String(e.id) !== assetDrId);
+      st.accountingEntries.unshift({
+        id: assetDrId,
+        date: orderObj.date || getLocalISODate(0),
+        voucherNo: 'SALE-#' + (orderObj.token || ''),
+        ledgerId: 'LDG-5',
+        ledgerName: 'Cash & Bank Balance',
+        accountType: 'Asset',
+        entrySide: 'Dr',
+        amount: amt,
+        paymentMode: effectivePayMode,
+        narration: `${sourceLabel} Sale Receipt (${effectivePayMode}) Order #${orderObj.token} (${orderObj.buyerName || 'Guest'})`,
+        createdBy: orderObj.processedBy || 'Auto-POS',
+        updatedAt: now,
+        subAccountId: resolvedSubId || 'CBA-CASH-DEFAULT'
       });
     }
     localStorage.setItem(K.ACCOUNTING_ENTRIES, JSON.stringify(st.accountingEntries));
@@ -1228,10 +1251,39 @@
       return ent;
     }
 
-    if (action === 'deleteAccountingEntry') {
-      st.accountingEntries = st.accountingEntries.filter(e => String(e.id) !== String(payload.entryId));
+    if (action === 'reverseAccountingVoucher' || action === 'deleteAccountingEntry') {
+      const targetId = String(payload.entryId || '').trim();
+      let targetVch = String(payload.voucherNo || '').trim();
+      if (!targetVch && targetId) {
+        const found = st.accountingEntries.find(e => String(e.id || '').trim() === targetId);
+        if (found) targetVch = String(found.voucherNo || '').trim();
+      }
+      if (!targetVch || targetVch.startsWith('REV-')) return { reversed: false };
+      const revVchNo = 'REV-' + targetVch;
+      if (st.accountingEntries.some(e => String(e.voucherNo || '').trim() === revVchNo)) return { reversed: false };
+      const matched = st.accountingEntries.filter(e => String(e.voucherNo || '').trim() === targetVch);
+      const toRev = matched.length ? matched : st.accountingEntries.filter(e => String(e.id || '').trim() === targetId);
+      const revDate = getLocalISODate(0);
+      toRev.forEach((ln, idx) => {
+        st.accountingEntries.unshift({
+          id: 'VCH-REV-' + Date.now().toString().slice(-6) + '-' + (idx + 1),
+          date: revDate,
+          voucherNo: revVchNo,
+          ledgerId: ln.ledgerId || '',
+          ledgerName: ln.ledgerName || '',
+          accountType: ln.accountType || 'Expense',
+          entrySide: ln.entrySide === 'Dr' ? 'Cr' : 'Dr',
+          amount: Number(ln.amount || 0),
+          paymentMode: ln.paymentMode || 'Cash in Hand',
+          narration: `[REVERSAL of ${targetVch}] ${ln.narration || ''}`,
+          createdBy: payload.createdBy || 'Owner',
+          updatedAt: now,
+          subAccountId: String(ln.subAccountId || '').trim()
+        });
+      });
       localStorage.setItem(K.ACCOUNTING_ENTRIES, JSON.stringify(st.accountingEntries));
-      return { deleted: payload.entryId };
+      recalculateAllLedgerClosingBalancesLocal(st);
+      return { reversed: true, reversalVoucher: revVchNo };
     }
 
     if (action === 'saveInventoryItem') {
@@ -1290,9 +1342,10 @@
       const idx = st.suppliers.findIndex(s => String(s.id) === String(payload.supplierId));
       const supName = idx !== -1 ? st.suppliers[idx].name : (payload.supplierName || 'Vendor');
       const isCreditTx = payload.txType === 'CreditPurchase';
+      const isRefundTx = payload.txType === 'VendorRefund';
       if (idx !== -1) {
         const cur = Number(st.suppliers[idx].balanceDue || 0);
-        st.suppliers[idx].balanceDue = isCreditTx ? (cur + amt) : Math.max(0, cur - amt);
+        st.suppliers[idx].balanceDue = (isCreditTx || isRefundTx) ? (cur + amt) : Math.max(0, cur - amt);
         st.suppliers[idx].updatedAt = now;
         localStorage.setItem(K.SUPPLIERS, JSON.stringify(st.suppliers));
       }
@@ -1305,15 +1358,31 @@
         ledgerId: 'LDG-7',
         ledgerName: 'Vendor Payables & Dues',
         accountType: 'Liability',
-        entrySide: isCreditTx ? 'Cr' : 'Dr',
+        entrySide: (isCreditTx || isRefundTx) ? 'Cr' : 'Dr',
         amount: amt,
         paymentMode: isCreditTx ? 'Credit' : (payload.paymentMode || 'Cash in Hand'),
-        narration: `${isCreditTx ? 'Credit Purchase from' : 'Paid Vendor'} ${supName}${!isCreditTx && payload.paymentMode ? ' via ' + payload.paymentMode : ''}${payload.notes ? ' — ' + payload.notes : ''}`,
+        narration: `${isCreditTx ? 'Credit Purchase from' : (isRefundTx ? 'Vendor Refund / Receipt from' : 'Paid Vendor')} ${supName}${!isCreditTx && payload.paymentMode ? ' via ' + payload.paymentMode : ''}${payload.notes ? ' — ' + payload.notes : ''}`,
         createdBy: payload.createdBy || 'Owner',
         updatedAt: now,
         subAccountId: String(payload.supplierId || '').trim()
       });
-      if (!isCreditTx) {
+      if (isCreditTx) {
+        st.accountingEntries.unshift({
+          id: 'VCH-SUPDR-' + Date.now().toString().slice(-6),
+          date: vDate,
+          voucherNo: vchCode,
+          ledgerId: 'LDG-1',
+          ledgerName: 'Milk, Tea & Raw Materials',
+          accountType: 'Expense',
+          entrySide: 'Dr',
+          amount: amt,
+          paymentMode: 'Credit',
+          narration: `Credit Purchase (${supName})${payload.notes ? ' — ' + payload.notes : ''}`,
+          createdBy: payload.createdBy || 'Owner',
+          updatedAt: now,
+          subAccountId: String(payload.supplierId || '').trim()
+        });
+      } else {
         st.accountingEntries.unshift({
           id: 'VCH-SUPCB-' + Date.now().toString().slice(-6),
           date: vDate,
@@ -1321,10 +1390,10 @@
           ledgerId: 'LDG-5',
           ledgerName: 'Cash & Bank Balance',
           accountType: 'Asset',
-          entrySide: 'Cr',
+          entrySide: isRefundTx ? 'Dr' : 'Cr',
           amount: amt,
           paymentMode: payload.paymentMode || 'Cash in Hand',
-          narration: `Vendor Payment to ${supName} (${payload.paymentMode || 'Cash in Hand'})${payload.notes ? ' — ' + payload.notes : ''}`,
+          narration: `${isRefundTx ? 'Vendor Refund Received from' : 'Vendor Payment to'} ${supName} (${payload.paymentMode || 'Cash in Hand'})${payload.notes ? ' — ' + payload.notes : ''}`,
           createdBy: payload.createdBy || 'Owner',
           updatedAt: now,
           subAccountId: String(payload.subAccountId || 'CBA-CASH-DEFAULT').trim()
@@ -1389,6 +1458,7 @@
       const vchNo = payload.billNo ? ('PUR-' + payload.billNo) : ('PUR-' + Date.now().toString().slice(-5));
       const vDate = payload.date || getLocalISODate(0);
       const payLabel = vType === 'Credit' ? 'Credit' : (payload.paymentMode || 'Cash in Hand');
+      const purExpAmtLocal = totalGst > 0 ? Number((grandTotal - totalGst).toFixed(2)) : grandTotal;
       st.accountingEntries.unshift({
         id: 'VCH-PUR-' + Date.now().toString().slice(-6),
         date: vDate,
@@ -1397,13 +1467,30 @@
         ledgerName: 'Milk, Tea & Raw Materials',
         accountType: 'Expense',
         entrySide: 'Dr',
-        amount: grandTotal,
+        amount: purExpAmtLocal,
         paymentMode: payLabel,
         narration: `Purchase [${vType} • ${summaryParts.length} items]: ${summaryParts.join(', ')} + GST ₹${totalGst.toFixed(2)} | Vendor: ${supName}${payload.billNo ? ' | Bill: ' + payload.billNo : ''}${payload.narration ? ' — ' + payload.narration : ''}`,
         createdBy: payload.createdBy || 'Owner',
         updatedAt: now,
         subAccountId: String(payload.supplierId || '').trim()
       });
+      if (totalGst > 0) {
+        st.accountingEntries.unshift({
+          id: 'VCH-PURGST-' + Date.now().toString().slice(-6),
+          date: vDate,
+          voucherNo: vchNo,
+          ledgerId: 'LDG-12',
+          ledgerName: 'Input GST (CGST/SGST/IGST)',
+          accountType: 'Asset',
+          entrySide: 'Dr',
+          amount: totalGst,
+          paymentMode: payLabel,
+          narration: `Input ${gstMode === 'IGST' ? 'IGST' : 'CGST+SGST'} on Purchase from ${supName}${payload.billNo ? ' • Bill #' + payload.billNo : ''}`,
+          createdBy: payload.createdBy || 'Owner',
+          updatedAt: now,
+          subAccountId: String(payload.supplierId || '').trim()
+        });
+      }
       if (vType === 'Credit') {
         st.accountingEntries.unshift({
           id: 'VCH-PURCR-' + Date.now().toString().slice(-6),
@@ -1827,7 +1914,7 @@
       return recalculateAllLedgerClosingBalancesLocal(st);
     }
 
-    if (['createOrder', 'updateOrderStatus', 'saveLedger', 'deleteLedger', 'addAccountingEntry', 'deleteAccountingEntry', 'recordSupplierTransaction', 'recordPurchaseVoucher', 'saveDailyCashClosing', 'syncDeliveryDispatch'].includes(action)) {
+    if (['createOrder', 'updateOrderStatus', 'saveLedger', 'deleteLedger', 'addAccountingEntry', 'reverseAccountingVoucher', 'deleteAccountingEntry', 'recordSupplierTransaction', 'recordPurchaseVoucher', 'saveDailyCashClosing', 'syncDeliveryDispatch'].includes(action)) {
       recalculateAllLedgerClosingBalancesLocal(st);
     }
 

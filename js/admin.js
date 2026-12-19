@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.89 - LIVE)
+ * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.90 - LIVE)
  * ============================================================================
  */
 
@@ -205,7 +205,7 @@
 
 
   window.backupDatabaseJson = function () {
-    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.89', state: API.getState() };
+    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.90', state: API.getState() };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -889,7 +889,7 @@
     };
 
     // Totals by Type (computed from parent control ledgers so child CBA-* opening balances are never double-counted)
-    const sumByType = { Expense: 0, Income: 0, Asset: 0, Liability: 0 };
+    const sumByType = { Expense: 0, Income: 0, Asset: 0, Liability: 0, Capital: 0 };
     parentLedgersOnly.forEach(p => {
       const t = p.accountType || 'Expense';
       if (sumByType[t] !== undefined) {
@@ -911,8 +911,9 @@
         <div class="text-xl font-mono font-extrabold text-sky-800 mt-0.5">₹${sumByType.Asset.toFixed(2)}</div>
       </div>
       <div class="bg-white rounded-2xl border border-amber-200 p-3.5 shadow-sm">
-        <div class="text-[10px] font-bold uppercase text-amber-800">Liabilities</div>
+        <div class="text-[10px] font-bold uppercase text-amber-800">Liabilities${sumByType.Capital !== 0 ? ' &amp; Capital' : ''}</div>
         <div class="text-xl font-mono font-extrabold text-amber-900 mt-0.5">₹${sumByType.Liability.toFixed(2)}</div>
+        ${sumByType.Capital !== 0 ? `<div class="text-[10px] font-mono font-bold text-purple-700 mt-0.5">Capital: ₹${sumByType.Capital.toFixed(2)}</div>` : ''}
       </div>
     `;
 
@@ -1042,7 +1043,9 @@
           <td class="py-2.5 px-3 text-right font-mono font-bold text-rose-700">${e.entrySide === 'Dr' ? `₹${Number(e.amount).toFixed(2)}` : '—'}</td>
           <td class="py-2.5 px-3 text-right font-mono font-bold text-emerald-700">${e.entrySide === 'Cr' ? `₹${Number(e.amount).toFixed(2)}` : '—'}</td>
           <td class="py-2.5 px-3 text-center">
-            <button type="button" onclick="deleteAccountingEntryAction('${API.escapeHTML(e.id)}')" class="px-2 py-1 rounded bg-rose-50 hover:bg-rose-100 text-rose-700 text-[10px] font-bold">✕</button>
+            ${String(e.voucherNo || '').startsWith('REV-')
+              ? `<span class="px-1.5 py-0.5 rounded bg-stone-100 text-stone-400 text-[9px] font-bold">REV</span>`
+              : `<button type="button" title="Reverse Voucher (Audit Trail)" onclick="deleteAccountingEntryAction('${API.escapeHTML(e.id)}', '${API.escapeHTML(e.voucherNo || '')}')" class="px-2 py-1 rounded bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-[10px] font-bold">↩️</button>`}
           </td>
         </tr>
       `).join('');
@@ -1527,8 +1530,10 @@
 
     if (!alreadyRecorded && receiveAmt > 0) {
       const codVchNo = 'COD-' + Date.now().toString().slice(-5);
+      const codAmt = Number(receiveAmt.toFixed(2));
       await API.pushMutation('addAccountingEntry', {
         entry: {
+          id: 'VCH-CODDR-' + Date.now().toString().slice(-6),
           date: todayStr,
           voucherNo: codVchNo,
           ledgerId: 'LDG-5',
@@ -1536,25 +1541,21 @@
           ledgerName: 'Cash & Bank Balance',
           accountType: 'Asset',
           entrySide: 'Dr',
-          amount: Number(receiveAmt.toFixed(2)),
+          amount: codAmt,
           paymentMode: 'Cash in Hand',
           narration: expectedNarration,
-          createdBy: admin ? admin.name : 'Owner'
-        }
-      });
-      await API.pushMutation('addAccountingEntry', {
-        entry: {
-          date: todayStr,
-          voucherNo: codVchNo,
-          ledgerId: 'LDG-8',
-          subAccountId: '',
-          ledgerName: 'Sundry Debtors (COD Receivable)',
-          accountType: 'Asset',
-          entrySide: 'Cr',
-          amount: Number(receiveAmt.toFixed(2)),
-          paymentMode: 'COD Receivable',
-          narration: `COD Receivable Settled from ${riderLabel} • Tokens: ${tokenList}`,
-          createdBy: admin ? admin.name : 'Owner'
+          createdBy: admin ? admin.name : 'Owner',
+          pairedOffset: {
+            id: 'VCH-CODCR-' + Date.now().toString().slice(-6),
+            ledgerId: 'LDG-8',
+            subAccountId: '',
+            ledgerName: 'Sundry Debtors (COD Receivable)',
+            accountType: 'Asset',
+            entrySide: 'Cr',
+            amount: codAmt,
+            paymentMode: 'COD Receivable',
+            narration: `COD Receivable Settled from ${riderLabel} • Tokens: ${tokenList}`
+          }
         }
       });
     }
@@ -1888,15 +1889,100 @@
     `;
   };
 
-  window.downloadMultiLedgerPdf = function () {
-    renderMultiLedgerReportView();
-    const content = document.getElementById('mlr-printable-body')?.innerHTML || '';
-    const target = document.getElementById('ledger-report-printable');
-    if (target) {
-      target.innerHTML = content;
-      openModal('modal-ledger-pdf');
-      setTimeout(() => window.print(), 120);
+  function openCleanA4PrintWindow(docTitle, bodyHtml) {
+    const win = window.open('', '_blank');
+    if (!win) {
+      showToast('Please allow pop-ups in browser to print/save clean single-copy PDF', 'error');
+      return;
     }
+    win.document.write(`<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>${API.escapeHTML(docTitle)}</title>
+  <style>
+    @page { size: A4 portrait; margin: 12mm; }
+    * { box-sizing: border-box; }
+    body { font-family: 'Inter', 'Segoe UI', Arial, sans-serif; color: #1c1917; font-size: 11px; margin: 0; padding: 0; background: #fff; }
+    .header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #292524; padding-bottom: 8px; margin-bottom: 10px; }
+    .title { font-size: 15px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.3px; }
+    .meta { font-size: 10.5px; color: #57534e; margin-top: 2px; }
+    .meta-right { text-align: right; font-family: 'Consolas', 'Courier New', monospace; font-size: 10.5px; }
+    table { width: 100%; border-collapse: collapse; margin-top: 6px; font-size: 10.5px; }
+    thead { display: table-header-group; }
+    tfoot { display: table-row-group; }
+    tr { page-break-inside: avoid; break-inside: avoid; }
+    th, td { border: 1px solid #d6d3d1; padding: 5px 6px; text-align: left; vertical-align: top; }
+    th { background: #f5f5f4; font-size: 9.5px; text-transform: uppercase; font-weight: 800; color: #44403c; }
+    .num { text-align: right; font-family: 'Consolas', 'Courier New', monospace; white-space: nowrap; }
+    .dr { color: #be123c; font-weight: 700; }
+    .cr { color: #047857; font-weight: 700; }
+    .bold { font-weight: 800; }
+    .tot-row { background: #f5f5f4; font-weight: 800; }
+    .badge-ok { display: inline-block; padding: 4px 8px; border-radius: 6px; background: #dcfce7; color: #166534; font-weight: 800; margin-bottom: 8px; }
+    .badge-warn { display: inline-block; padding: 4px 8px; border-radius: 6px; background: #fee2e2; color: #991b1b; font-weight: 800; margin-bottom: 8px; }
+  </style>
+</head>
+<body>${bodyHtml}</body>
+</html>`);
+    win.document.close();
+    win.focus();
+    setTimeout(() => { win.print(); }, 180);
+  }
+
+  window.downloadMultiLedgerPdf = function () {
+    const rep = computeMultiLedgerReportData();
+    const st = API.getState();
+    const cafeName = st.settings?.header_cms?.cafeName || 'DAILY2KART';
+    const rowsHtml = rep.rows.length
+      ? rep.rows.map(r => `
+          <tr>
+            <td style="white-space:nowrap;font-family:monospace;">${API.escapeHTML(formatIsoToDmy(r.date || ''))}</td>
+            <td style="font-family:monospace;">${API.escapeHTML(r.voucherNo || '')}</td>
+            <td class="bold">${API.escapeHTML(r.ledgerName || '')}</td>
+            <td>${API.escapeHTML(r.narration || r.paymentMode || '')}</td>
+            <td class="num dr">${r.drAmount.toFixed(2)}</td>
+            <td class="num cr">${r.crAmount.toFixed(2)}</td>
+            <td class="num bold">&#8377;${r.netBalance.toFixed(2)}</td>
+          </tr>
+        `).join('')
+      : `<tr><td colspan="7" style="text-align:center;padding:18px;color:#78716c;">No ledger entries in selected date range.</td></tr>`;
+
+    const html = `
+      <div class="header">
+        <div>
+          <div class="title">${API.escapeHTML(cafeName)} — MULTI-LEDGER STATEMENT</div>
+          <div class="meta">Ledger: <strong>${API.escapeHTML(rep.ledgerName)}</strong> &bull; Period: <strong>${API.escapeHTML(formatIsoToDmy(rep.fromD))}</strong> to <strong>${API.escapeHTML(formatIsoToDmy(rep.toD))}</strong></div>
+        </div>
+        <div class="meta-right">
+          <div>Opening Bal (B/F): <strong>&#8377;${rep.effectiveOpening.toFixed(2)}</strong></div>
+          <div>Generated: ${API.escapeHTML(formatIsoToDmy(API.getLocalISODate(0)))}</div>
+        </div>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>Date</th>
+            <th>Voucher</th>
+            <th>Ledger Name</th>
+            <th>Narration</th>
+            <th class="num">DR (&#8377;)</th>
+            <th class="num">CR (&#8377;)</th>
+            <th class="num">NET BAL (&#8377;)</th>
+          </tr>
+        </thead>
+        <tbody>${rowsHtml}</tbody>
+        <tfoot>
+          <tr class="tot-row">
+            <td colspan="4" class="num">TOTAL (${rep.rows.length} entries) &bull; CLOSING BALANCE: &#8377;${rep.closingBal.toFixed(2)}</td>
+            <td class="num dr">&#8377;${rep.drSum.toFixed(2)}</td>
+            <td class="num cr">&#8377;${rep.crSum.toFixed(2)}</td>
+            <td class="num">&#8377;${rep.closingBal.toFixed(2)}</td>
+          </tr>
+        </tfoot>
+      </table>
+    `;
+    openCleanA4PrintWindow(`${cafeName} — ${rep.ledgerName}`, html);
   };
 
   window.downloadMultiLedgerExcel = function () {
@@ -2039,11 +2125,29 @@
     const st = API.getState();
     const ledgers = st.ledgers || [];
 
-    if (typeVal === 'receipt_cr') {
+    const hierAll = buildHierarchicalLedgersList(ledgers);
+    const renderHierOpts = (list) => list.map(item => {
+      const l = item.ledger;
+      if (item.isChild) {
+        return `<option value="${API.escapeHTML(String(l.id))}" style="font-weight:400;">&nbsp;&nbsp;&nbsp;↳ ${API.escapeHTML(l.name)} (${API.escapeHTML(l.accountType)})</option>`;
+      }
+      return `<option value="${API.escapeHTML(String(l.id))}" style="font-weight:800;">${API.escapeHTML(l.name)} [${API.escapeHTML(String(l.id))} • ${API.escapeHTML(l.accountType)}]</option>`;
+    }).join('');
+
+    if (typeVal === 'capital_cr') {
+      primaryLbl.textContent = 'Owner Capital Ledger (Cr.)';
+      modeLbl.textContent = 'Deposited Into (Cash / Bank / UPI)';
+      if (ldgSel) {
+        const capLedgers = hierAll.filter(i => String(i.ledger.accountType || '').trim() === 'Capital');
+        ldgSel.innerHTML = renderHierOpts(capLedgers.length ? capLedgers : hierAll);
+        const capDef = ledgers.find(l => String(l.id) === 'LDG-13' || String(l.accountType) === 'Capital');
+        if (capDef) ldgSel.value = capDef.id;
+      }
+    } else if (typeVal === 'receipt_cr') {
       primaryLbl.textContent = 'Income / Ledger Head (Cr.)';
       modeLbl.textContent = 'Received In (Cash / Bank / UPI / Card)';
       if (ldgSel) {
-        ldgSel.innerHTML = ledgers.map(l => `<option value="${API.escapeHTML(String(l.id))}">${API.escapeHTML(l.name)} (${API.escapeHTML(l.accountType)})</option>`).join('');
+        ldgSel.innerHTML = renderHierOpts(hierAll);
       }
     } else if (typeVal === 'contra') {
       primaryLbl.textContent = 'To Account (Deposit Into)';
@@ -2075,7 +2179,7 @@
     const noteText = (document.getElementById('acc-entry-narration')?.value || '').trim();
     const admin = getActiveAdmin();
     const createdByName = admin ? admin.name : 'Owner';
-    const prefix = entryType === 'receipt_cr' ? 'RCP-' : (entryType === 'contra' ? 'CNT-' : 'EXP-');
+    const prefix = entryType === 'capital_cr' ? 'CAP-' : (entryType === 'receipt_cr' ? 'RCP-' : (entryType === 'contra' ? 'CNT-' : 'EXP-'));
     const stampShort = Date.now().toString().slice(-6);
     const vchNo = prefix + stampShort.slice(-5);
     const partyTag = partyRef ? `[${partyRef}]` : '';
@@ -2087,11 +2191,11 @@
       if (String(toAcc.name).trim().toLowerCase() === String(paymentMode).trim().toLowerCase()) { showToast('To Account and From Account cannot be the same', 'error'); return; }
       const fromAcc = cbAccounts.find(a => String(a.name).trim().toLowerCase() === String(paymentMode).trim().toLowerCase());
       await API.pushMutation('addAccountingEntry', { entry: { id: 'VCH-' + stampShort, date, voucherNo: vchNo, ledgerId: 'LDG-5', subAccountId: toAcc.id, ledgerName: toAcc.name, accountType: 'Asset', entrySide: 'Dr', amount, paymentMode: toAcc.name, narration: `Contra Deposit Into ${toAcc.name} from ${paymentMode}${baseNarration ? ' — ' + baseNarration : ''}`, createdBy: createdByName, pairedOffset: { id: 'VCH-' + stampShort + '-CR', ledgerId: 'LDG-5', subAccountId: fromAcc ? fromAcc.id : 'CBA-CASH-DEFAULT', ledgerName: paymentMode, accountType: 'Asset', entrySide: 'Cr', narration: `Contra Transfer Out (${paymentMode}) to ${toAcc.name}${baseNarration ? ' — ' + baseNarration : ''}` } } });
-    } else if (entryType === 'receipt_cr') {
+    } else if (entryType === 'receipt_cr' || entryType === 'capital_cr') {
       if (!ledger || !amount || amount <= 0) { showToast('Select a valid ledger and positive amount', 'error'); return; }
       const matchedSub = getCashBankAccountsList().find(a => String(a.name).trim().toLowerCase() === String(paymentMode).trim().toLowerCase());
-      const fullNarration = [`Received In ${paymentMode}`, baseNarration].filter(Boolean).join(' • ');
-      await API.pushMutation('addAccountingEntry', { entry: { id: 'VCH-' + stampShort, date, voucherNo: vchNo, ledgerId: 'LDG-5', subAccountId: matchedSub ? matchedSub.id : 'CBA-CASH-DEFAULT', ledgerName: 'Cash & Bank Balance', accountType: 'Asset', entrySide: 'Dr', amount, paymentMode, narration: fullNarration, createdBy: createdByName, pairedOffset: { id: 'VCH-' + stampShort + '-CR', ledgerId: ledger.id, subAccountId: String(ledger.id || '').trim(), ledgerName: ledger.name, accountType: ledger.accountType || 'Income', entrySide: 'Cr', narration: fullNarration } } });
+      const fullNarration = [entryType === 'capital_cr' ? `Owner Capital Introduced (${paymentMode})` : `Received In ${paymentMode}`, baseNarration].filter(Boolean).join(' • ');
+      await API.pushMutation('addAccountingEntry', { entry: { id: 'VCH-' + stampShort, date, voucherNo: vchNo, ledgerId: 'LDG-5', subAccountId: matchedSub ? matchedSub.id : 'CBA-CASH-DEFAULT', ledgerName: 'Cash & Bank Balance', accountType: 'Asset', entrySide: 'Dr', amount, paymentMode, narration: fullNarration, createdBy: createdByName, pairedOffset: { id: 'VCH-' + stampShort + '-CR', ledgerId: ledger.id, subAccountId: String(ledger.id || '').trim(), ledgerName: ledger.name, accountType: ledger.accountType || (entryType === 'capital_cr' ? 'Capital' : 'Income'), entrySide: 'Cr', narration: fullNarration } } });
     } else {
       if (!ledger || !amount || amount <= 0) { showToast('Select a valid ledger and positive amount', 'error'); return; }
       const matchedSub = getCashBankAccountsList().find(a => String(a.name).trim().toLowerCase() === String(paymentMode).trim().toLowerCase());
@@ -2107,10 +2211,24 @@
     showSuccessOkPopup('Successful ✔', `Double-Entry (${vchNo}) saved to AccountingEntries & synced!`);
   };
 
-  window.deleteAccountingEntryAction = async function (entryId) {
-    await API.pushMutation('deleteAccountingEntry', { entryId });
-    renderAccountingModule();
-    showToast('Accounting entry deleted', 'info');
+  window.deleteAccountingEntryAction = async function (entryId, voucherNo) {
+    const vLabel = voucherNo || entryId;
+    if (!confirm(`Pass a balanced Reversal Entry (REV-${vLabel}) for audit trail?\n\nOriginal entry stays preserved and Dr/Cr will be reversed cleanly.`)) return;
+    const admin = getActiveAdmin();
+    const res = await API.pushMutation('reverseAccountingVoucher', {
+      entryId,
+      voucherNo: voucherNo || '',
+      createdBy: admin ? admin.name : 'Owner'
+    });
+    if (res && res.ok === false && res.error) {
+      showToast(res.error, 'error');
+      return;
+    }
+    if (API.hasCloudEndpoint() && API.isAutoSyncEnabled()) {
+      await API.pullFromCloud('syncAdmin');
+    }
+    renderAllModules();
+    showSuccessOkPopup('Reversed ✔', `Balanced Reversal Voucher (REV-${vLabel}) posted with full audit trail!`);
   };
 
   let ledgerModalPage = 1;
@@ -2229,6 +2347,18 @@
     const crTotal = Number(enriched.reduce((s, r) => s + Number(r.crAmt || 0), 0).toFixed(2));
     const closingBal = enriched.length ? enriched[enriched.length - 1].runBal : openingBal;
 
+    window.__lastLedgerPdfStatementData = {
+      cafeName,
+      fromD,
+      toD,
+      ldgLabel,
+      openingBal,
+      drTotal,
+      crTotal,
+      closingBal,
+      enriched
+    };
+
     const totalPages = Math.max(1, Math.ceil(enriched.length / LEDGER_MODAL_PAGE_SIZE));
     if (ledgerModalPage > totalPages) ledgerModalPage = totalPages;
     const start = (ledgerModalPage - 1) * LEDGER_MODAL_PAGE_SIZE;
@@ -2308,6 +2438,317 @@
   };
 
 
+
+  window.printFullLedgerStatementPdf = function () {
+    renderLedgerStatementModalContent();
+    const d = window.__lastLedgerPdfStatementData;
+    if (!d) { showToast('Nothing to print', 'error'); return; }
+    const rowsHtml = d.enriched.length
+      ? d.enriched.map(r => `
+          <tr>
+            <td style="white-space:nowrap;font-family:monospace;">${API.escapeHTML(formatIsoToDmy(r.date))}</td>
+            <td style="font-family:monospace;">${API.escapeHTML(r.voucherNo || '')}</td>
+            <td class="bold">${API.escapeHTML(r.ledgerName || '')}</td>
+            <td>${API.escapeHTML(r.accountType || '')}</td>
+            <td>${API.escapeHTML(r.narration || r.paymentMode || '')}</td>
+            <td class="num dr">${Number(r.drAmt || 0).toFixed(2)}</td>
+            <td class="num cr">${Number(r.crAmt || 0).toFixed(2)}</td>
+            <td class="num bold">&#8377;${Number(r.runBal || 0).toFixed(2)}</td>
+          </tr>
+        `).join('')
+      : `<tr><td colspan="8" style="text-align:center;padding:18px;color:#78716c;">No entries for selected period/ledger.</td></tr>`;
+
+    const html = `
+      <div class="header">
+        <div>
+          <div class="title">${API.escapeHTML(d.cafeName)} — LEDGER STATEMENT</div>
+          <div class="meta">Period: <strong>${API.escapeHTML(formatIsoToDmy(d.fromD))}</strong> to <strong>${API.escapeHTML(formatIsoToDmy(d.toD))}</strong> &bull; Ledger: <strong>${API.escapeHTML(d.ldgLabel)}</strong></div>
+        </div>
+        <div class="meta-right">
+          <div>Opening Bal (B/F): <strong>&#8377;${d.openingBal.toFixed(2)}</strong></div>
+          <div>Generated: ${API.escapeHTML(formatIsoToDmy(API.getLocalISODate(0)))}</div>
+        </div>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>Date</th>
+            <th>Vch No</th>
+            <th>Ledger</th>
+            <th>Type</th>
+            <th>Particulars</th>
+            <th class="num">DR. (&#8377;)</th>
+            <th class="num">CR. (&#8377;)</th>
+            <th class="num">BALANCE (&#8377;)</th>
+          </tr>
+        </thead>
+        <tbody>${rowsHtml}</tbody>
+        <tfoot>
+          <tr class="tot-row">
+            <td colspan="5" class="num">TOTAL DR. / CR. (${d.enriched.length} ENTRIES) &bull; CLOSING: &#8377;${d.closingBal.toFixed(2)}</td>
+            <td class="num dr">&#8377;${d.drTotal.toFixed(2)}</td>
+            <td class="num cr">&#8377;${d.crTotal.toFixed(2)}</td>
+            <td class="num">&#8377;${d.closingBal.toFixed(2)}</td>
+          </tr>
+        </tfoot>
+      </table>
+    `;
+    openCleanA4PrintWindow(`${d.cafeName} — Ledger Statement (${d.ldgLabel})`, html);
+  };
+
+  function computeTrialBalanceSnapshot() {
+    const st = API.getState();
+    const ledgers = Array.isArray(st.ledgers) ? st.ledgers : [];
+    const entries = Array.isArray(st.accountingEntries) ? st.accountingEntries : [];
+    const parentLedgers = ledgers.filter(isParentControlLedger);
+    const childLedgers = ledgers.filter(l => !isParentControlLedger(l));
+    const cbMap = Object.fromEntries(getCashBankAccountsList().map(a => [String(a.id).trim(), a]));
+
+    // 1. Voucher-level Golden Check audit (detects any legacy single-leg / unbalanced vouchers)
+    const vchMap = {};
+    let totalVoucherDr = 0;
+    let totalVoucherCr = 0;
+    entries.forEach(e => {
+      const amt = Number(e.amount || 0);
+      const side = String(e.entrySide || '').trim();
+      const vKey = String(e.voucherNo || e.id || 'UNKNOWN').trim();
+      if (!vchMap[vKey]) vchMap[vKey] = { voucherNo: vKey, date: e.date || '', dr: 0, cr: 0, count: 0 };
+      vchMap[vKey].count += 1;
+      if (side === 'Dr') {
+        vchMap[vKey].dr = Number((vchMap[vKey].dr + amt).toFixed(2));
+        totalVoucherDr = Number((totalVoucherDr + amt).toFixed(2));
+      } else {
+        vchMap[vKey].cr = Number((vchMap[vKey].cr + amt).toFixed(2));
+        totalVoucherCr = Number((totalVoucherCr + amt).toFixed(2));
+      }
+    });
+    const unbalancedVouchers = Object.values(vchMap).filter(v => Math.abs(v.dr - v.cr) > 0.01);
+
+    // 2. Ledger-level Trial Balance rows (Parent control ledgers, avoiding double-counting child CBA-*)
+    const rows = parentLedgers.map(p => {
+      const pid = String(p.id || '').trim();
+      const accType = String(p.accountType || 'Expense').trim();
+      const isDrNature = (accType === 'Asset' || accType === 'Expense');
+      const myKids = childLedgers.filter(c => String(c.parentLedgerId || '').trim() === pid);
+      const kidIds = new Set(myKids.map(c => String(c.id || '').trim()));
+
+      let opening = Number(p.openingBalance || 0);
+      if (pid !== 'LDG-5') {
+        myKids.forEach(c => { opening = Number((opening + Number(c.openingBalance || 0)).toFixed(2)); });
+      }
+
+      let drSum = 0;
+      let crSum = 0;
+      entries.forEach(e => {
+        const eid = String(e.ledgerId || '').trim();
+        if (eid !== pid && !kidIds.has(eid)) return;
+        const amt = Number(e.amount || 0);
+        if (String(e.entrySide || '').trim() === 'Dr') drSum = Number((drSum + amt).toFixed(2));
+        else crSum = Number((crSum + amt).toFixed(2));
+      });
+
+      const signedNet = isDrNature
+        ? Number((opening + drSum - crSum).toFixed(2))
+        : Number((opening + crSum - drSum).toFixed(2));
+
+      let closeDr = 0;
+      let closeCr = 0;
+      if (isDrNature) {
+        if (signedNet >= 0) closeDr = signedNet;
+        else closeCr = Math.abs(signedNet);
+      } else {
+        if (signedNet >= 0) closeCr = signedNet;
+        else closeDr = Math.abs(signedNet);
+      }
+
+      return {
+        id: pid,
+        name: p.name,
+        accountType: accType,
+        opening,
+        drSum,
+        crSum,
+        closeDr,
+        closeCr,
+        children: myKids.map(c => {
+          const cid = String(c.id || '').trim();
+          const isCba = cid.startsWith('CBA-') || pid === 'LDG-5';
+          const cOpen = isCba && cbMap[cid] ? Number(cbMap[cid].openingBalance || c.openingBalance || 0) : Number(c.openingBalance || 0);
+          let cDr = 0;
+          let cCr = 0;
+          if (isCba) {
+            const cbRef = cbMap[cid] || { id: cid, name: c.name, subType: cid === 'CBA-CASH-DEFAULT' ? 'Cash' : 'Bank' };
+            entries.forEach(e => {
+              if (!entryMatchesCashBankAccount(e, cbRef, st.orders || [])) return;
+              const a = Number(e.amount || 0);
+              if (e.entrySide === 'Dr') cDr = Number((cDr + a).toFixed(2));
+              else cCr = Number((cCr + a).toFixed(2));
+            });
+          } else {
+            entries.forEach(e => {
+              if (String(e.ledgerId || '').trim() !== cid) return;
+              const a = Number(e.amount || 0);
+              if (e.entrySide === 'Dr') cDr = Number((cDr + a).toFixed(2));
+              else cCr = Number((cCr + a).toFixed(2));
+            });
+          }
+          const cNet = isDrNature ? Number((cOpen + cDr - cCr).toFixed(2)) : Number((cOpen + cCr - cDr).toFixed(2));
+          return { id: cid, name: c.name, opening: cOpen, drSum: cDr, crSum: cCr, net: cNet };
+        })
+      };
+    });
+
+    const grandCloseDr = Number(rows.reduce((s, r) => s + r.closeDr, 0).toFixed(2));
+    const grandCloseCr = Number(rows.reduce((s, r) => s + r.closeCr, 0).toFixed(2));
+    const voucherDiff = Number(Math.abs(totalVoucherDr - totalVoucherCr).toFixed(2));
+    const closeDiff = Number(Math.abs(grandCloseDr - grandCloseCr).toFixed(2));
+
+    return {
+      rows,
+      totalVoucherDr,
+      totalVoucherCr,
+      voucherDiff,
+      grandCloseDr,
+      grandCloseCr,
+      closeDiff,
+      unbalancedVouchers
+    };
+  }
+
+  window.openTrialBalanceModal = function () {
+    renderTrialBalanceModal();
+    openModal('modal-trial-balance');
+  };
+
+  window.renderTrialBalanceModal = function () {
+    const tb = computeTrialBalanceSnapshot();
+    const banner = document.getElementById('trial-balance-golden-banner');
+    const body = document.getElementById('trial-balance-body');
+    if (!banner || !body) return;
+
+    const isMatched = tb.voucherDiff <= 0.01;
+    banner.className = isMatched
+      ? 'p-3 rounded-2xl border border-emerald-300 bg-emerald-50 text-emerald-900 text-xs font-extrabold flex flex-wrap items-center justify-between gap-2'
+      : 'p-3 rounded-2xl border border-amber-300 bg-amber-50 text-amber-950 text-xs font-extrabold flex flex-wrap items-center justify-between gap-2';
+    banner.innerHTML = isMatched
+      ? `<span>✅ GOLDEN CHECK PASSED: Voucher Total Dr (₹${tb.totalVoucherDr.toFixed(2)}) == Total Cr (₹${tb.totalVoucherCr.toFixed(2)})</span><span class="font-mono">Closing Dr: ₹${tb.grandCloseDr.toFixed(2)} | Cr: ₹${tb.grandCloseCr.toFixed(2)}</span>`
+      : `<span>⚠️ LEGACY UNBALANCED VOUCHERS FOUND (${tb.unbalancedVouchers.length}): Voucher Dr ₹${tb.totalVoucherDr.toFixed(2)} vs Cr ₹${tb.totalVoucherCr.toFixed(2)} (Diff: ₹${tb.voucherDiff.toFixed(2)})</span><span class="font-mono text-[11px]">New V6.20.90 vouchers enforce Dr == Cr</span>`;
+
+    body.innerHTML = `
+      <div class="overflow-x-auto border border-stone-200 rounded-xl">
+        <table class="w-full text-left border-collapse text-xs">
+          <thead class="bg-stone-100 text-[10px] uppercase text-stone-600 sticky top-0">
+            <tr>
+              <th class="border border-stone-200 py-2 px-2.5">Ledger Head</th>
+              <th class="border border-stone-200 py-2 px-2.5">Group</th>
+              <th class="border border-stone-200 py-2 px-2.5 text-right">Opening (₹)</th>
+              <th class="border border-stone-200 py-2 px-2.5 text-right">Total Dr (₹)</th>
+              <th class="border border-stone-200 py-2 px-2.5 text-right">Total Cr (₹)</th>
+              <th class="border border-stone-200 py-2 px-2.5 text-right">Closing Dr (₹)</th>
+              <th class="border border-stone-200 py-2 px-2.5 text-right">Closing Cr (₹)</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${tb.rows.map(r => `
+              <tr class="bg-white font-bold">
+                <td class="border border-stone-200 py-2 px-2.5">${API.escapeHTML(r.name)} <span class="font-mono text-[10px] text-stone-400">[${API.escapeHTML(r.id)}]</span></td>
+                <td class="border border-stone-200 py-2 px-2.5"><span class="px-1.5 py-0.5 rounded bg-stone-100 text-[10px]">${API.escapeHTML(r.accountType)}</span></td>
+                <td class="border border-stone-200 py-2 px-2.5 text-right font-mono">${r.opening.toFixed(2)}</td>
+                <td class="border border-stone-200 py-2 px-2.5 text-right font-mono text-rose-700">${r.drSum.toFixed(2)}</td>
+                <td class="border border-stone-200 py-2 px-2.5 text-right font-mono text-emerald-700">${r.crSum.toFixed(2)}</td>
+                <td class="border border-stone-200 py-2 px-2.5 text-right font-mono text-rose-800">${r.closeDr > 0 ? r.closeDr.toFixed(2) : '—'}</td>
+                <td class="border border-stone-200 py-2 px-2.5 text-right font-mono text-emerald-800">${r.closeCr > 0 ? r.closeCr.toFixed(2) : '—'}</td>
+              </tr>
+              ${r.children.map(c => `
+                <tr class="bg-stone-50/60 text-stone-600 text-[11px]">
+                  <td class="border border-stone-200 py-1.5 pl-6 pr-2.5">↳ ${API.escapeHTML(c.name)} <span class="font-mono text-[9px] text-stone-400">[${API.escapeHTML(c.id)}]</span></td>
+                  <td class="border border-stone-200 py-1.5 px-2.5 text-[10px]">Sub-Ledger</td>
+                  <td class="border border-stone-200 py-1.5 px-2.5 text-right font-mono">${c.opening.toFixed(2)}</td>
+                  <td class="border border-stone-200 py-1.5 px-2.5 text-right font-mono">${c.drSum.toFixed(2)}</td>
+                  <td class="border border-stone-200 py-1.5 px-2.5 text-right font-mono">${c.crSum.toFixed(2)}</td>
+                  <td colspan="2" class="border border-stone-200 py-1.5 px-2.5 text-right font-mono">Net: ₹${c.net.toFixed(2)}</td>
+                </tr>
+              `).join('')}
+            `).join('')}
+          </tbody>
+          <tfoot class="bg-stone-100 font-extrabold font-mono">
+            <tr>
+              <td colspan="3" class="border border-stone-200 py-2.5 px-2.5 text-right uppercase">GRAND TOTAL</td>
+              <td class="border border-stone-200 py-2.5 px-2.5 text-right text-rose-700">₹${tb.totalVoucherDr.toFixed(2)}</td>
+              <td class="border border-stone-200 py-2.5 px-2.5 text-right text-emerald-700">₹${tb.totalVoucherCr.toFixed(2)}</td>
+              <td class="border border-stone-200 py-2.5 px-2.5 text-right text-rose-900">₹${tb.grandCloseDr.toFixed(2)}</td>
+              <td class="border border-stone-200 py-2.5 px-2.5 text-right text-emerald-900">₹${tb.grandCloseCr.toFixed(2)}</td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+      ${tb.unbalancedVouchers.length ? `
+        <div class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-[11px] space-y-1">
+          <div class="font-extrabold text-amber-950">Historical Single-Leg / Unbalanced Vouchers (Pre-V6.20.90):</div>
+          <div class="font-mono text-stone-700 max-h-28 overflow-y-auto">
+            ${tb.unbalancedVouchers.slice(0, 20).map(v => `<div>${API.escapeHTML(v.date)} • <strong>${API.escapeHTML(v.voucherNo)}</strong> — Dr: ₹${v.dr.toFixed(2)} | Cr: ₹${v.cr.toFixed(2)}</div>`).join('')}
+          </div>
+        </div>
+      ` : ''}
+    `;
+  };
+
+  window.printTrialBalancePdf = function () {
+    const tb = computeTrialBalanceSnapshot();
+    const cafeName = API.getState().settings?.header_cms?.cafeName || 'DAILY2KART';
+    const isMatched = tb.voucherDiff <= 0.01;
+    const html = `
+      <div class="header">
+        <div>
+          <div class="title">${API.escapeHTML(cafeName)} — TRIAL BALANCE</div>
+          <div class="meta">Double-Entry Accounting Verification &bull; As on <strong>${API.escapeHTML(formatIsoToDmy(API.getLocalISODate(0)))}</strong></div>
+        </div>
+        <div class="meta-right">
+          <div>Voucher Dr: <strong>&#8377;${tb.totalVoucherDr.toFixed(2)}</strong></div>
+          <div>Voucher Cr: <strong>&#8377;${tb.totalVoucherCr.toFixed(2)}</strong></div>
+        </div>
+      </div>
+      <div class="${isMatched ? 'badge-ok' : 'badge-warn'}">
+        ${isMatched ? 'GOLDEN CHECK PASSED: Total Dr == Total Cr' : `LEGACY MISMATCH: Diff &#8377;${tb.voucherDiff.toFixed(2)} (${tb.unbalancedVouchers.length} pre-V6.20.90 vouchers)`}
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>Ledger Head</th>
+            <th>Group</th>
+            <th class="num">Opening (&#8377;)</th>
+            <th class="num">Total Dr (&#8377;)</th>
+            <th class="num">Total Cr (&#8377;)</th>
+            <th class="num">Closing Dr (&#8377;)</th>
+            <th class="num">Closing Cr (&#8377;)</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${tb.rows.map(r => `
+            <tr>
+              <td class="bold">${API.escapeHTML(r.name)} [${API.escapeHTML(r.id)}]</td>
+              <td>${API.escapeHTML(r.accountType)}</td>
+              <td class="num">${r.opening.toFixed(2)}</td>
+              <td class="num dr">${r.drSum.toFixed(2)}</td>
+              <td class="num cr">${r.crSum.toFixed(2)}</td>
+              <td class="num dr">${r.closeDr > 0 ? r.closeDr.toFixed(2) : '—'}</td>
+              <td class="num cr">${r.closeCr > 0 ? r.closeCr.toFixed(2) : '—'}</td>
+            </tr>
+          `).join('')}
+        </tbody>
+        <tfoot>
+          <tr class="tot-row">
+            <td colspan="3" class="num">GRAND TOTAL</td>
+            <td class="num dr">&#8377;${tb.totalVoucherDr.toFixed(2)}</td>
+            <td class="num cr">&#8377;${tb.totalVoucherCr.toFixed(2)}</td>
+            <td class="num dr">&#8377;${tb.grandCloseDr.toFixed(2)}</td>
+            <td class="num cr">&#8377;${tb.grandCloseCr.toFixed(2)}</td>
+          </tr>
+        </tfoot>
+      </table>
+    `;
+    openCleanA4PrintWindow(`${cafeName} — Trial Balance`, html);
+  };
 
   function formatCleanOrderDate(rawDate) {
     const s = String(rawDate || '').trim();
@@ -5166,11 +5607,11 @@
       await API.pushMutation('recordSupplierTransaction', {
         supplierId: sup.id,
         supplierName: sup.name,
-        txType: 'CreditPurchase',
+        txType: 'VendorRefund',
         amount,
         paymentMode: cbAcc ? cbAcc.name : 'Cash in Hand',
         subAccountId: cbAcc ? cbAcc.id : 'CBA-CASH-DEFAULT',
-        notes: 'Purchase Return' + (notes ? ' — ' + notes : ''),
+        notes: 'Vendor Refund / Return' + (notes ? ' — ' + notes : ''),
         date: API.getLocalISODate(0),
         createdBy: admin ? admin.name : 'Owner'
       });
@@ -5397,20 +5838,66 @@
     });
     if (Math.abs(diffAmt) > 0) {
       const isShort = diffAmt < 0;
-      await API.pushMutation('addAccountingEntry', {
-        entry: {
-          date,
-          voucherNo: 'CLS-' + Date.now().toString().slice(-5),
-          ledgerId: isShort ? 'LDG-2' : 'LDG-4',
-          ledgerName: isShort ? 'Shop Rent & Electricity' : 'Counter & B2B Sales Income',
-          accountType: isShort ? 'Expense' : 'Income',
-          entrySide: isShort ? 'Dr' : 'Cr',
-          amount: Math.abs(diffAmt),
-          paymentMode: 'Cash',
-          narration: `Cash Closing ${isShort ? 'Short' : 'Excess'} (${shift}) on ${date}${notes ? ' — ' + notes : ''}`,
-          createdBy: admin ? admin.name : 'Owner'
-        }
-      });
+      const absDiff = Number(Math.abs(diffAmt).toFixed(2));
+      const clsVchNo = 'CLS-' + Date.now().toString().slice(-5);
+      const clsNar = `Cash Closing ${isShort ? 'Short' : 'Excess'} (${shift}) on ${date}${notes ? ' — ' + notes : ''}`;
+      if (isShort) {
+        // Cash Short: Dr Others Expenses (LDG-11) | Cr Cash in Hand (LDG-5 / CBA-CASH-DEFAULT)
+        await API.pushMutation('addAccountingEntry', {
+          entry: {
+            id: 'VCH-CLSS-' + Date.now().toString().slice(-6),
+            date,
+            voucherNo: clsVchNo,
+            ledgerId: 'LDG-11',
+            ledgerName: 'Others Expenses',
+            accountType: 'Expense',
+            entrySide: 'Dr',
+            amount: absDiff,
+            paymentMode: 'Cash in Hand',
+            narration: clsNar,
+            createdBy: admin ? admin.name : 'Owner',
+            pairedOffset: {
+              id: 'VCH-CLSS-CR-' + Date.now().toString().slice(-6),
+              ledgerId: 'LDG-5',
+              subAccountId: 'CBA-CASH-DEFAULT',
+              ledgerName: 'Cash & Bank Balance',
+              accountType: 'Asset',
+              entrySide: 'Cr',
+              amount: absDiff,
+              paymentMode: 'Cash in Hand',
+              narration: clsNar
+            }
+          }
+        });
+      } else {
+        // Cash Excess: Dr Cash in Hand (LDG-5 / CBA-CASH-DEFAULT) | Cr Others Income (LDG-10)
+        await API.pushMutation('addAccountingEntry', {
+          entry: {
+            id: 'VCH-CLSE-' + Date.now().toString().slice(-6),
+            date,
+            voucherNo: clsVchNo,
+            ledgerId: 'LDG-5',
+            subAccountId: 'CBA-CASH-DEFAULT',
+            ledgerName: 'Cash & Bank Balance',
+            accountType: 'Asset',
+            entrySide: 'Dr',
+            amount: absDiff,
+            paymentMode: 'Cash in Hand',
+            narration: clsNar,
+            createdBy: admin ? admin.name : 'Owner',
+            pairedOffset: {
+              id: 'VCH-CLSE-CR-' + Date.now().toString().slice(-6),
+              ledgerId: 'LDG-10',
+              ledgerName: 'Others Income',
+              accountType: 'Income',
+              entrySide: 'Cr',
+              amount: absDiff,
+              paymentMode: 'Cash in Hand',
+              narration: clsNar
+            }
+          }
+        });
+      }
     }
     unlockActualCashFromDenomination();
     draftDenomCounts = {};

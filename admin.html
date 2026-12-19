@@ -26,7 +26,7 @@
         <div class="w-14 h-14 rounded-2xl bg-gradient-to-br from-amber-400 to-orange-600 text-white flex items-center justify-center text-2xl mx-auto shadow-lg">🔐</div>
         <h1 class="text-xl font-extrabold text-stone-900">Admin ERP Portal</h1>
         <p class="text-xs text-stone-500">Enter 4-digit Admin Passcode to unlock</p>
-        <p class="text-[10px] font-mono text-amber-700 font-bold">Build: V6.20.89 • DAILY2KART ERP</p>
+        <p class="text-[10px] font-mono text-amber-700 font-bold">Build: V6.20.90 • DAILY2KART ERP</p>
       </div>
 
       <div class="space-y-2">
@@ -68,7 +68,7 @@
           <div class="flex items-center gap-2">
             <span id="admin-header-title" class="font-extrabold text-sm sm:text-base tracking-tight truncate">DAILY2KART ERP</span>
             <span id="active-admin-badge" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">Owner</span>
-            <span id="admin-version-badge" class="px-2 py-0.5 rounded-full text-[10px] font-mono font-extrabold bg-amber-400/20 text-amber-200 border border-amber-300/30">V6.20.89</span>
+            <span id="admin-version-badge" class="px-2 py-0.5 rounded-full text-[10px] font-mono font-extrabold bg-amber-400/20 text-amber-200 border border-amber-300/30">V6.20.90</span>
           </div>
           <div class="text-[11px] text-amber-200/80">3s Real-Time Cloud Sync Active</div>
         </div>
@@ -958,6 +958,9 @@
           <button type="button" onclick="focusJournalEntryForm()" class="px-3.5 py-2 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white text-xs font-extrabold shadow-sm">
             📝 Journal Entry
           </button>
+          <button type="button" onclick="openTrialBalanceModal()" class="px-3.5 py-2 rounded-xl bg-purple-700 hover:bg-purple-800 text-white text-xs font-extrabold shadow-sm">
+            ⚖️ Trial Balance
+          </button>
           <button type="button" onclick="openLedgerPdfReportModal()" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-sm">
             🖨️ Custom Date Ledger PDF
           </button>
@@ -1000,6 +1003,7 @@
                 <option value="expense_dr">💸 1. Expense / Payment (Dr.)</option>
                 <option value="receipt_cr">💰 2. Receipt / Income (Cr.)</option>
                 <option value="contra">🔄 3. Contra / Transfer</option>
+                <option value="capital_cr">💎 4. Owner Capital (Cr.)</option>
               </select>
             </div>
           </div>
@@ -1065,6 +1069,7 @@
                 <option value="Income">Income (Cr.)</option>
                 <option value="Asset">Assets</option>
                 <option value="Liability">Liabilities</option>
+                <option value="Capital">Capital</option>
               </select>
             </div>
             <div>
@@ -1083,7 +1088,7 @@
                   <th class="py-2.5 px-3">Narration</th>
                   <th class="py-2.5 px-3 text-right">Dr. (₹)</th>
                   <th class="py-2.5 px-3 text-right">Cr. (₹)</th>
-                  <th class="py-2.5 px-3 text-center">Del</th>
+                  <th class="py-2.5 px-3 text-center" title="Reverse Voucher (Audit Trail)">Rev</th>
                 </tr>
               </thead>
               <tbody id="acc-entries-tbody" class="divide-y divide-stone-100"></tbody>
@@ -1672,6 +1677,7 @@
             <option value="Income">Income (Cr.)</option>
             <option value="Asset">Asset</option>
             <option value="Liability">Liability</option>
+            <option value="Capital">Capital (Owner Equity)</option>
           </select>
         </div>
         <div>
@@ -1719,8 +1725,28 @@
       <div id="ledger-report-printable" class="space-y-3 text-xs text-stone-900"></div>
       <div id="ledger-modal-pagination" class="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] no-print"></div>
       <div class="flex justify-end gap-2 no-print pt-2 border-t border-stone-100">
-        <button type="button" onclick="window.print()" class="px-4 py-2.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-extrabold">🖨️ Print / Save Ledger PDF</button>
+        <button type="button" onclick="printFullLedgerStatementPdf()" class="px-4 py-2.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-extrabold">🖨️ Print / Save Ledger PDF</button>
         <button type="button" onclick="closeModal('modal-ledger-pdf')" class="px-4 py-2.5 rounded-xl border border-stone-300 text-xs font-bold">Close</button>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- MODAL: LIVE TRIAL BALANCE (DOUBLE-ENTRY GOLDEN CHECK: TOTAL DR == TOTAL CR) -->
+  <div id="modal-trial-balance" class="fixed inset-0 z-50 hidden bg-stone-950/70 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+    <div class="bg-white rounded-3xl max-w-5xl w-full p-6 shadow-2xl border border-purple-200 space-y-4 my-auto">
+      <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-stone-100">
+        <div>
+          <h3 class="text-base sm:text-lg font-extrabold text-stone-900">⚖️ Trial Balance (Double-Entry Verification)</h3>
+          <p class="text-xs text-stone-500">Golden Check: Assets &amp; Expenses (Dr) vs Liabilities, Income &amp; Capital (Cr)</p>
+        </div>
+        <button type="button" onclick="closeModal('modal-trial-balance')" class="w-8 h-8 rounded-full hover:bg-stone-100 text-stone-500 font-bold">✕</button>
+      </div>
+      <div id="trial-balance-golden-banner" class="p-3 rounded-2xl border text-xs font-extrabold"></div>
+      <div id="trial-balance-body" class="space-y-3 text-xs text-stone-900 max-h-[60vh] overflow-y-auto"></div>
+      <div class="flex flex-wrap justify-end gap-2 pt-2 border-t border-stone-100">
+        <button type="button" onclick="printTrialBalancePdf()" class="px-4 py-2.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-extrabold">🖨️ Print / Save Trial Balance PDF</button>
+        <button type="button" onclick="closeModal('modal-trial-balance')" class="px-4 py-2.5 rounded-xl border border-stone-300 text-xs font-bold">Close</button>
       </div>
     </div>
   </div>
