@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/config.js — CENTRAL CONFIGURATION FOR BUYER & ADMIN PORTALS (V6.20.87 - LIVE)
+ * js/config.js — CENTRAL CONFIGURATION FOR BUYER & ADMIN PORTALS (V6.20.88 - LIVE)
  * ============================================================================
  */
 window.POS_CONFIG = {
@@ -18,7 +18,7 @@ window.POS_CONFIG = {
   DEFAULT_OWNER_PIN: '2026',
 
   // Deployed Google Apps Script Web App URL
-  DEFAULT_GAS_URL: 'https://script.google.com/macros/s/AKfycbwFUGTxjcA7twC3Gfh22bbxJZGNL_gXP80Tr7K23VoOU70sAfkrWy019klJVNJ6Lc1F/exec',
+  DEFAULT_GAS_URL: 'https://script.google.com/macros/s/AKfycby8KnPZ8okzbRGSSOhDsWKAxTNTQwQJsbNrV4gzQPwO8EaYFp-fOGCuUF9-Fm7rvpkN/exec',
 
   // Optional direct Google Sheet URL for quick-open button
   DEFAULT_SHEET_URL: 'https://docs.google.com/spreadsheets/d/17qZTXGvpJeq73e_a0KMsFYdJyxcuyM6qcEt77CDBWLg/edit',

@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.87 - LIVE)
+ * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.88 - LIVE)
  * ============================================================================
  */
 
@@ -205,7 +205,7 @@
 
 
   window.backupDatabaseJson = function () {
-    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.87', state: API.getState() };
+    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.88', state: API.getState() };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -526,7 +526,7 @@
       else drTotal += amt;
     });
 
-    return Number((opening + crTotal - drTotal).toFixed(2));
+    return Number((opening + drTotal - crTotal).toFixed(2));
   }
 
   function populateDynamicAccountDropdowns() {
@@ -1456,7 +1456,7 @@
           subAccountId: 'CBA-CASH-DEFAULT',
           ledgerName: 'Cash & Bank Balance',
           accountType: 'Asset',
-          entrySide: 'Cr',
+          entrySide: 'Dr',
           amount: Number(receiveAmt.toFixed(2)),
           paymentMode: 'Cash in Hand',
           narration: expectedNarration,
@@ -1672,10 +1672,8 @@
     const isExpenseHeadView = (accCat === 'Expense');
 
     function computeSignedDelta(drAmt, crAmt) {
-      if (isCashAssetView || isExpenseHeadView) {
-        return Number((crAmt - drAmt).toFixed(2));
-      }
-      return isDrNormalAccount
+      // Standard Double-Entry: Asset/Expense -> +DR -CR; Liability/Capital/Income -> +CR -DR
+      return (isDrNormalAccount || isCashAssetView || isExpenseHeadView)
         ? Number((drAmt - crAmt).toFixed(2))
         : Number((crAmt - drAmt).toFixed(2));
     }
@@ -2017,7 +2015,7 @@
       const matchedSub = getCashBankAccountsList().find(a => String(a.name).trim().toLowerCase() === String(paymentMode).trim().toLowerCase());
       const cashSubId = matchedSub ? matchedSub.id : 'CBA-CASH-DEFAULT';
       const fullNarration = [`Paid From ${paymentMode}`, baseNarration].filter(Boolean).join(' • ');
-      await API.pushMutation('addAccountingEntry', { entry: { id: 'VCH-' + stampShort, date, voucherNo: vchNo, ledgerId: ledger.id, subAccountId: String(ledger.id || '').trim(), ledgerName: ledger.name, accountType: ledger.accountType || 'Expense', entrySide: 'Cr', amount, paymentMode, narration: fullNarration, createdBy: createdByName, pairedOffset: { id: 'VCH-' + stampShort + '-DR', ledgerId: 'LDG-5', subAccountId: cashSubId, ledgerName: 'Cash & Bank Balance', accountType: 'Asset', entrySide: 'Dr', narration: fullNarration } } });
+      await API.pushMutation('addAccountingEntry', { entry: { id: 'VCH-' + stampShort, date, voucherNo: vchNo, ledgerId: ledger.id, subAccountId: String(ledger.id || '').trim(), ledgerName: ledger.name, accountType: ledger.accountType || 'Expense', entrySide: 'Dr', amount, paymentMode, narration: fullNarration, createdBy: createdByName, pairedOffset: { id: 'VCH-' + stampShort + '-CR', ledgerId: 'LDG-5', subAccountId: cashSubId, ledgerName: 'Cash & Bank Balance', accountType: 'Asset', entrySide: 'Cr', narration: fullNarration } } });
     }
     document.getElementById('acc-entry-amount').value = '';
     if (document.getElementById('acc-entry-party')) document.getElementById('acc-entry-party').value = '';
@@ -2112,12 +2110,9 @@
         if (vC.startsWith('COD-') && narLow.includes('received')) crAmt = amt;
         else drAmt = amt;
       }
-      const isPdfCashOrExp = (String(ldgVal || '').trim() === 'LDG-5') || (pdfLdgType === 'Expense');
-      const delta = isPdfCashOrExp
-        ? Number((crAmt - drAmt).toFixed(2))
-        : (isDrPlusPdf
-            ? Number((drAmt - crAmt).toFixed(2))
-            : Number((crAmt - drAmt).toFixed(2)));
+      const delta = isDrPlusPdf
+        ? Number((drAmt - crAmt).toFixed(2))
+        : Number((crAmt - drAmt).toFixed(2));
       return { drAmt, crAmt, delta };
     }
 
@@ -2245,12 +2240,14 @@
   function formatCleanOrderTime(rawTime) {
     const s = String(rawTime || '').trim();
     if (!s) return '';
+    const m1899 = s.match(/(\d{1,2}:\d{2})(?::\d{2})?/);
+    if (s.includes('1899') && m1899) return m1899[1];
     if (/^\d{1,2}:\d{2}(\s?(AM|PM))?$/i.test(s)) return s;
     const d = new Date(s);
     if (!isNaN(d.getTime())) {
-      return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true });
+      return d.toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false });
     }
-    return s;
+    return m1899 ? m1899[1] : s;
   }
 
   function renderOrderDeliveryDispatchBlock(o, st) {
@@ -2918,10 +2915,11 @@
 
     el.innerHTML = `
       <div class="flex flex-wrap items-center gap-1">
-        <button type="button" onclick="${onPageFnName}(${safePage - 1})" ${safePage <= 1 ? 'disabled' : ''} class="px-2.5 py-1 rounded-lg bg-stone-100 hover:bg-stone-200 disabled:opacity-40 font-mono font-bold">&lt;--</button>
+        <button type="button" onclick="${onPageFnName}(1)" ${safePage <= 1 ? 'disabled' : ''} class="px-2 py-1 rounded-lg bg-stone-100 hover:bg-stone-200 disabled:opacity-40 font-mono font-bold">« First</button>
+        <button type="button" onclick="${onPageFnName}(${safePage - 1})" ${safePage <= 1 ? 'disabled' : ''} class="px-2 py-1 rounded-lg bg-stone-100 hover:bg-stone-200 disabled:opacity-40 font-mono font-bold">‹ Prev</button>
         ${nums.join('')}
-        <button type="button" onclick="${onPageFnName}(${safePage + 1})" ${safePage >= totalPages ? 'disabled' : ''} class="px-2.5 py-1 rounded-lg bg-stone-100 hover:bg-stone-200 disabled:opacity-40 font-mono font-bold">Next</button>
-        <button type="button" onclick="${onPageFnName}(${totalPages})" ${safePage >= totalPages ? 'disabled' : ''} class="px-2.5 py-1 rounded-lg bg-stone-100 hover:bg-stone-200 disabled:opacity-40 font-mono font-bold">Last --&gt;</button>
+        <button type="button" onclick="${onPageFnName}(${safePage + 1})" ${safePage >= totalPages ? 'disabled' : ''} class="px-2 py-1 rounded-lg bg-stone-100 hover:bg-stone-200 disabled:opacity-40 font-mono font-bold">Next ›</button>
+        <button type="button" onclick="${onPageFnName}(${totalPages})" ${safePage >= totalPages ? 'disabled' : ''} class="px-2 py-1 rounded-lg bg-stone-100 hover:bg-stone-200 disabled:opacity-40 font-mono font-bold">Last »</button>
       </div>
       <span class="text-stone-500 font-mono">Page ${safePage}/${totalPages} (${totalItems})</span>
     `;

@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * DAILY2KART ERP & POS BACKEND (GOOGLE APPS SCRIPT V6.20.80 - LIVE ONLY)
+ * DAILY2KART ERP & POS BACKEND (GOOGLE APPS SCRIPT V6.20.88 - LIVE ONLY)
  * Includes:
  * 1. Auto-Posting Completed/Delivered Sales -> AccountingEntries (Cr.)
  * 2. Native Formula Tabs: ProfitLoss_Live & B2B_GST_Register (Orders!A1:AF)
@@ -71,7 +71,7 @@ const SHEET_SCHEMA = {
   StaffMembers: [
     'id', 'name', 'phone', 'role', 'pin', 'monthlySalary',
     'pfEnabled', 'pfPercent', 'esiEnabled', 'esiPercent',
-    'ledgerId', 'active', 'joinedDate', 'updatedAt'
+    'ledgerId', 'subLedgerId', 'active', 'joinedDate', 'updatedAt'
   ],
   StaffAttendance: [
     'id', 'date', 'staffId', 'staffName', 'status', 'checkInTime',
@@ -774,6 +774,7 @@ function ensureInitialized() {
     }
   }
 
+  try { ensureAllStaffSubLedgersInSheet(ss); } catch (_) {}
   try { recalculateAllLedgerClosingBalances(ss); } catch (_) {}
 
   // Ensure Admins tab has default Owner PIN (2026) & Cashier PIN (1111)
@@ -1252,6 +1253,7 @@ function buildSyncPayload(action) {
     esiEnabled: s.esiEnabled === true || String(s.esiEnabled).toLowerCase() === 'true',
     esiPercent: Number(s.esiPercent ?? 0.75),
     ledgerId: String(s.ledgerId || 'LDG-9').trim() || 'LDG-9',
+    subLedgerId: String(s.subLedgerId || '').trim(),
     active: s.active !== false && String(s.active).toLowerCase() !== 'false'
   }));
 
@@ -2028,42 +2030,69 @@ function handleSaveLedger(ledger, now) {
 }
 
 function handleAddAccountingEntry(entry, now) {
+  const safeEntry = (entry && typeof entry === 'object') ? entry : {};
+  const ts = now || new Date().toISOString();
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const sheet = ss.getSheetByName('AccountingEntries');
-  const entryDate = entry.date || now.slice(0, 10);
-  const entryAmt = Number(entry.amount) || 0;
-  const entryNar = String(entry.narration || '').trim();
+  const entryDate = safeEntry.date || ts.slice(0, 10);
+  const entryAmt = Number(safeEntry.amount) || 0;
+  const entryNar = String(safeEntry.narration || '').trim();
+  const vchNo = safeEntry.voucherNo || ('JV-' + Date.now().toString().slice(-5));
+  const primaryId = safeEntry.id || ('VCH-' + Date.now().toString().slice(-6));
+
+  const existingRows = readSheetObjects(sheet);
   if (entryNar.indexOf('COD Cash Received from ') === 0 && entryAmt > 0) {
-    const existingRows = readSheetObjects(sheet);
-    const dup = existingRows.some(r =>
+    const dup = existingRows.find(r =>
       String(r.date || '').trim() === String(entryDate).trim() &&
       Number(r.amount || 0).toFixed(2) === entryAmt.toFixed(2) &&
       String(r.narration || '').trim() === entryNar
     );
-    if (dup) {
-      return existingRows.find(r =>
-        String(r.date || '').trim() === String(entryDate).trim() &&
-        Number(r.amount || 0).toFixed(2) === entryAmt.toFixed(2) &&
-        String(r.narration || '').trim() === entryNar
-      );
+    if (dup) return dup;
+  }
+
+  const rowObj = {
+    id: primaryId,
+    date: entryDate,
+    voucherNo: vchNo,
+    ledgerId: safeEntry.ledgerId || '',
+    ledgerName: safeEntry.ledgerName || '',
+    accountType: safeEntry.accountType || 'Expense',
+    entrySide: safeEntry.entrySide === 'Cr' ? 'Cr' : 'Dr',
+    amount: entryAmt,
+    paymentMode: safeEntry.paymentMode || 'Cash',
+    narration: safeEntry.narration || '',
+    createdBy: safeEntry.createdBy || 'Owner',
+    updatedAt: ts,
+    subAccountId: String(safeEntry.subAccountId || '').trim()
+  };
+
+  if (!existingRows.some(r => String(r.id || '').trim() === String(rowObj.id).trim())) {
+    appendObjectRow(sheet, SHEET_SCHEMA.AccountingEntries, rowObj);
+  }
+
+  if (safeEntry.pairedOffset && typeof safeEntry.pairedOffset === 'object' && entryAmt > 0) {
+    const off = safeEntry.pairedOffset;
+    const offId = String(off.id || (primaryId + '-OFFSET')).trim();
+    const offObj = {
+      id: offId,
+      date: entryDate,
+      voucherNo: vchNo,
+      ledgerId: off.ledgerId || 'LDG-5',
+      ledgerName: off.ledgerName || 'Cash & Bank Balance',
+      accountType: off.accountType || 'Asset',
+      entrySide: off.entrySide === 'Dr' ? 'Dr' : 'Cr',
+      amount: entryAmt,
+      paymentMode: safeEntry.paymentMode || 'Cash in Hand',
+      narration: off.narration || safeEntry.narration || '',
+      createdBy: safeEntry.createdBy || 'Owner',
+      updatedAt: ts,
+      subAccountId: String(off.subAccountId || 'CBA-CASH-DEFAULT').trim()
+    };
+    if (!existingRows.some(r => String(r.id || '').trim() === offId)) {
+      appendObjectRow(sheet, SHEET_SCHEMA.AccountingEntries, offObj);
     }
   }
-  const rowObj = {
-    id: entry.id || ('VCH-' + Date.now().toString().slice(-6)),
-    date: entry.date || now.slice(0, 10),
-    voucherNo: entry.voucherNo || ('JV-' + Date.now().toString().slice(-5)),
-    ledgerId: entry.ledgerId || '',
-    ledgerName: entry.ledgerName || '',
-    accountType: entry.accountType || 'Expense',
-    entrySide: entry.entrySide || 'Dr',
-    amount: Number(entry.amount) || 0,
-    paymentMode: entry.paymentMode || 'Cash',
-    narration: entry.narration || '',
-    createdBy: entry.createdBy || 'Owner',
-    updatedAt: now,
-    subAccountId: String(entry.subAccountId || '').trim()
-  };
-  appendObjectRow(sheet, SHEET_SCHEMA.AccountingEntries, rowObj);
+
   recalculateAllLedgerClosingBalances(ss);
   return rowObj;
 }
@@ -2712,8 +2741,8 @@ function readSheetObjects(sheet) {
       if (val instanceof Date && !isNaN(val.getTime())) {
         if (String(h) === 'date') {
           val = Utilities.formatDate(val, tz, 'yyyy-MM-dd');
-        } else if (String(h) === 'time') {
-          val = Utilities.formatDate(val, tz, 'hh:mm a');
+        } else if (String(h) === 'time' || String(h) === 'checkInTime') {
+          val = Utilities.formatDate(val, tz, 'HH:mm');
         }
       }
       obj[h] = val;
@@ -3284,7 +3313,7 @@ function handleGetGatewaySecretStatus(body) {
 
 
 // ============================================================================
-// 2-WAY BUYER <-> ADMIN SUPPORT HELPDESK + GOOGLE DRIVE JPG AUTO-UPLOAD (V6.20.80)
+// 2-WAY BUYER <-> ADMIN SUPPORT HELPDESK + GOOGLE DRIVE JPG AUTO-UPLOAD (V6.20.88)
 // ============================================================================
 
 const SUPPORT_AUTOCLOSE_HOURS = 12;
@@ -3567,6 +3596,122 @@ function computeHaversineDistanceMeters(lat1, lon1, lat2, lon2) {
   return Math.round(R * c);
 }
 
+function nextAvailableChildLedgerId(ss) {
+  const ldgSheet = ss.getSheetByName('AccountingLedgers');
+  const ledgers = ldgSheet ? readSheetObjects(ldgSheet) : [];
+  let maxNum = 26247;
+  ledgers.forEach(l => {
+    const m = String(l.id || '').trim().match(/^LDG-(\d+)$/i);
+    if (m) {
+      const n = Number(m[1]);
+      if (Number.isFinite(n) && n > maxNum) maxNum = n;
+    }
+  });
+  return 'LDG-' + String(maxNum + 1);
+}
+
+function ensureStaffChildSubLedger(ss, staffObj, now) {
+  ss = ss || SpreadsheetApp.getActiveSpreadsheet();
+  const ts = now || new Date().toISOString();
+  const ldgSheet = ss.getSheetByName('AccountingLedgers');
+  if (!ldgSheet) return '';
+  const ledgers = readSheetObjects(ldgSheet);
+  const childrenOfLdg9 = ledgers.filter(l => String(l.parentLedgerId || '').trim().toUpperCase() === 'LDG-9');
+
+  const sid = String(staffObj.id || '').trim().toUpperCase();
+  const sname = String(staffObj.name || '').trim();
+  const srole = String(staffObj.role || 'Staff').trim();
+  const explicitSub = String(staffObj.subLedgerId || '').trim();
+  const desiredLedgerTitle = sname
+    ? `${sname}${srole ? ' ' + srole : ''} Salary Paid`
+    : `${sid} Salary Paid`;
+
+  // 1. Check explicit subLedgerId if it exists under LDG-9 and isn't Nirmal's ledger for another person
+  if (explicitSub && explicitSub !== 'LDG-9') {
+    const foundExp = childrenOfLdg9.find(c => String(c.id || '').trim() === explicitSub);
+    const isNirmal = sid === 'STF-101' || sname.toLowerCase().includes('nirmal');
+    if (foundExp && (explicitSub !== 'LDG-26244' || isNirmal)) {
+      if (sname && String(foundExp.name || '').trim() !== desiredLedgerTitle && !isNirmal) {
+        upsertObjectRow(ldgSheet, SHEET_SCHEMA.AccountingLedgers, {
+          id: foundExp.id,
+          name: desiredLedgerTitle,
+          accountType: 'Expense',
+          openingBalance: Number(foundExp.openingBalance || 0),
+          closingBalance: Number(foundExp.closingBalance || 0),
+          createdAt: foundExp.createdAt || ts,
+          updatedAt: ts,
+          parentLedgerId: 'LDG-9',
+          isDefault: false
+        });
+      }
+      return String(foundExp.id).trim();
+    }
+  }
+
+  // 2. Match Nirmal to LDG-26244 if present
+  if (sid === 'STF-101' || sname.toLowerCase().includes('nirmal')) {
+    const nirmalLdg = childrenOfLdg9.find(c => String(c.id || '').trim() === 'LDG-26244') ||
+                      childrenOfLdg9.find(c => String(c.name || '').toLowerCase().includes('nirmal'));
+    if (nirmalLdg) return String(nirmalLdg.id).trim();
+  }
+
+  // 3. Match existing child ledger under LDG-9 by exact staff full name
+  const snameLow = sname.toLowerCase();
+  if (snameLow) {
+    const byName = childrenOfLdg9.find(c => {
+      const cLow = String(c.name || '').trim().toLowerCase();
+      return cLow.startsWith(snameLow + ' ') || cLow === snameLow;
+    });
+    if (byName) return String(byName.id).trim();
+  }
+
+  // 4. Create brand-new dedicated child sub-ledger under parentLedgerId: 'LDG-9'
+  const newSubId = nextAvailableChildLedgerId(ss);
+  upsertObjectRow(ldgSheet, SHEET_SCHEMA.AccountingLedgers, {
+    id: newSubId,
+    name: desiredLedgerTitle,
+    accountType: 'Expense',
+    openingBalance: 0,
+    closingBalance: 0,
+    createdAt: ts,
+    updatedAt: ts,
+    parentLedgerId: 'LDG-9',
+    isDefault: false
+  });
+  return newSubId;
+}
+
+function ensureAllStaffSubLedgersInSheet(ss) {
+  ss = ss || SpreadsheetApp.getActiveSpreadsheet();
+  const stfSheet = ss.getSheetByName('StaffMembers');
+  if (!stfSheet || stfSheet.getLastRow() <= 1) return { updated: 0 };
+  const headers = resolveSheetWriteHeaders(stfSheet, SHEET_SCHEMA.StaffMembers);
+  const rows = readSheetObjects(stfSheet);
+  const ts = new Date().toISOString();
+  let updated = 0;
+
+  const updatedRows = rows.map(r => {
+    const sid = String(r.id || '').trim();
+    const sname = String(r.name || '').trim();
+    if (!sid && !sname) return r;
+    const isNirmal = sid.toUpperCase() === 'STF-101' || sname.toLowerCase().includes('nirmal');
+    const curSub = String(r.subLedgerId || '').trim();
+    if (!curSub || (!isNirmal && curSub === 'LDG-26244')) {
+      const assignedSub = ensureStaffChildSubLedger(ss, { ...r, subLedgerId: isNirmal ? curSub : '' }, ts);
+      if (assignedSub && assignedSub !== curSub) {
+        updated++;
+        return { ...r, ledgerId: 'LDG-9', subLedgerId: assignedSub, updatedAt: ts };
+      }
+    }
+    return r;
+  });
+
+  if (updated > 0) {
+    overwriteSheetRows(stfSheet, headers, updatedRows);
+  }
+  return { updated: updated };
+}
+
 function handleSaveStaffMember(staff, now) {
   const s = (staff && typeof staff === 'object') ? staff : {};
   const ts = now || new Date().toISOString();
@@ -3579,23 +3724,37 @@ function handleSaveStaffMember(staff, now) {
     throw new Error('Staff PIN must be a valid 4-digit number.');
   }
 
+  const staffId = String(s.id || ('STF-' + Date.now().toString().slice(-4))).trim();
+  const staffName = String(s.name || '').trim();
+  const staffRole = String(s.role || 'Staff').trim();
+
+  // Auto-create / sync dedicated child ledger under parentLedgerId: 'LDG-9' in AccountingLedgers
+  const assignedSubLedgerId = ensureStaffChildSubLedger(ss, {
+    id: staffId,
+    name: staffName,
+    role: staffRole,
+    subLedgerId: s.subLedgerId || ''
+  }, ts);
+
   const rowObj = {
-    id: String(s.id || ('STF-' + Date.now().toString().slice(-4))).trim(),
-    name: String(s.name || '').trim(),
+    id: staffId,
+    name: staffName,
     phone: String(s.phone || '').replace(/\D/g, '').slice(-10) || String(s.phone || '').trim(),
-    role: String(s.role || 'Staff').trim(),
+    role: staffRole,
     pin: cleanPin,
     monthlySalary: Number(s.monthlySalary) || 0,
     pfEnabled: Boolean(s.pfEnabled),
     pfPercent: Number(s.pfPercent ?? 12),
     esiEnabled: Boolean(s.esiEnabled),
     esiPercent: Number(s.esiPercent ?? 0.75),
-    ledgerId: String(s.ledgerId || 'LDG-9').trim() || 'LDG-9',
+    ledgerId: 'LDG-9',
+    subLedgerId: assignedSubLedgerId,
     active: s.active !== false,
     joinedDate: String(s.joinedDate || ts.slice(0, 10)).trim(),
     updatedAt: ts
   };
   upsertObjectRow(sheet, SHEET_SCHEMA.StaffMembers, rowObj);
+  recalculateAllLedgerClosingBalances(ss);
   return rowObj;
 }
 
@@ -3670,24 +3829,11 @@ function handleBulkMarkStaffAttendance(records, now) {
 
 
 function resolveStaffChildSubLedgerId(ss, staffId, staffName, explicitSubLedgerId) {
-  const exp = String(explicitSubLedgerId || '').trim();
-  if (exp) return exp;
-  const sid = String(staffId || '').trim().toUpperCase();
-  const sname = String(staffName || '').trim().toLowerCase();
-  const ldgSheet = ss.getSheetByName('AccountingLedgers');
-  const ledgers = ldgSheet ? readSheetObjects(ldgSheet) : [];
-  const children = ledgers.filter(l => {
-    const p = String(l.parentLedgerId || '').trim().toUpperCase();
-    return p === 'LDG-9';
-  });
-  const byNameOrId = children.find(c => {
-    const cname = String(c.name || '').trim().toLowerCase();
-    return (sname && sname.split(' ')[0] && cname.includes(sname.split(' ')[0])) ||
-           (sid && String(c.id || '').trim().toUpperCase().includes(sid));
-  });
-  if (byNameOrId) return String(byNameOrId.id || '').trim();
-  if (sid === 'STF-101' || sname.includes('nirmal')) return 'LDG-26244';
-  return children.length ? String(children[0].id || '').trim() : 'LDG-26244';
+  return ensureStaffChildSubLedger(ss, {
+    id: staffId,
+    name: staffName,
+    subLedgerId: explicitSubLedgerId
+  }, new Date().toISOString());
 }
 
 function handleSaveStaffPayroll(pay, now) {
@@ -3768,7 +3914,7 @@ function handlePayStaffPayroll(body, now) {
     const childLdgObj = allLedgersRef.find(l => String(l.id || '').trim() === childSubLdgId);
     const childLdgName = childLdgObj ? String(childLdgObj.name || 'Nirmal Salary Accountant Paid').trim() : 'Nirmal Salary Accountant Paid';
 
-    // Cross-verified Salary Sub-Ledger entry under parentLedgerId: LDG-9 (Cr. increases sub-ledger)
+    // Standard Double-Entry: Salary Expense sub-ledger under LDG-9 increases on Dr side
     appendObjectRow(accSheet, SHEET_SCHEMA.AccountingEntries, {
       id: expEntryId,
       date: savedPay.paidDate || ts.slice(0, 10),
@@ -3776,7 +3922,7 @@ function handlePayStaffPayroll(body, now) {
       ledgerId: childSubLdgId,
       ledgerName: childLdgName,
       accountType: 'Expense',
-      entrySide: 'Cr',
+      entrySide: 'Dr',
       amount: netAmt,
       paymentMode: resolvedCb.paymentMode,
       narration: `${nar} | Parent: LDG-9 • SubLedger: ${childSubLdgId} • ModeSubAcc: ${resolvedCb.subAccountId}`,
@@ -3785,7 +3931,7 @@ function handlePayStaffPayroll(body, now) {
       subAccountId: resolvedCb.subAccountId || 'CBA-CASH-DEFAULT'
     });
 
-    // Cross-verified Cash/Bank payment mode leg (subAccountId = CBA-CASH-DEFAULT, Dr. lesses cash)
+    // Standard Double-Entry: Cash/Bank asset outflow posted on Cr side under same voucherNo (cash decreases)
     appendObjectRow(accSheet, SHEET_SCHEMA.AccountingEntries, {
       id: 'VCH-SALCB-' + savedPay.id,
       date: savedPay.paidDate || ts.slice(0, 10),
@@ -3793,7 +3939,7 @@ function handlePayStaffPayroll(body, now) {
       ledgerId: 'LDG-5',
       ledgerName: 'Cash & Bank Balance',
       accountType: 'Asset',
-      entrySide: 'Dr',
+      entrySide: 'Cr',
       amount: netAmt,
       paymentMode: resolvedCb.paymentMode,
       narration: `Salary Payout (${savedPay.staffName} • ${savedPay.month}) via ${resolvedCb.paymentMode} [SubLedger: ${childSubLdgId} / LDG-9]`,

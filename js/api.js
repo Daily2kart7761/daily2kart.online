@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.87 - LIVE)
+ * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.88 - LIVE)
  * ============================================================================
  */
 
@@ -1794,7 +1794,7 @@
           ledgerId: p.subLedgerId || 'LDG-26244',
           ledgerName: p.staffName ? `${p.staffName} Salary Paid` : 'Staff Salary Paid',
           accountType: 'Expense',
-          entrySide: 'Cr',
+          entrySide: 'Dr',
           amount: netAmt,
           paymentMode: p.paymentMode || 'Cash in Hand',
           narration: `Salary Paid [${p.month}] to ${p.staffName} (${p.payableDays}/${p.monthDays} days)`,
@@ -1809,7 +1809,7 @@
           ledgerId: 'LDG-5',
           ledgerName: 'Cash & Bank Balance',
           accountType: 'Asset',
-          entrySide: 'Dr',
+          entrySide: 'Cr',
           amount: netAmt,
           paymentMode: p.paymentMode || 'Cash in Hand',
           narration: `Salary Payout (${p.staffName} • ${p.month})`,
