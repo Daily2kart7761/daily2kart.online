@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/buyer.js — LUXURY BUYER PORTAL + CASHFREE PG SDK CHECKOUT & REDIRECT (V6.20.91 - LIVE)
+ * js/buyer.js — LUXURY BUYER PORTAL + CASHFREE PG SDK CHECKOUT & REDIRECT (V6.20.92 - LIVE)
  * ============================================================================
  */
 
@@ -63,7 +63,48 @@
   }
 
 
+  function getBuyerContrastText(hex) {
+    const c = String(hex || '#000000').replace('#', '');
+    if (c.length !== 6) return '#ffffff';
+    const yiq = (parseInt(c.slice(0, 2), 16) * 299 + parseInt(c.slice(2, 4), 16) * 587 + parseInt(c.slice(4, 6), 16) * 114) / 1000;
+    return yiq >= 150 ? '#1c1917' : '#ffffff';
+  }
+
+  function applyBuyerThemeColors(themeObj) {
+    let t = themeObj;
+    if (!t) {
+      try { t = JSON.parse(localStorage.getItem(K.BUYER_THEME_CACHE || 'cc_erp_buyer_theme_cache_v6') || 'null'); } catch (_) {}
+    }
+    if (!t || typeof t !== 'object') return;
+    const isDefaultRoyal =
+      String(t.headerColor || '').toLowerCase() === '#24120a' &&
+      String(t.primaryColor || '').toLowerCase() === '#d97706' &&
+      String(t.accentColor || '').toLowerCase() === '#f59e0b' &&
+      String(t.bgColor || '').toLowerCase() === '#fffdf7';
+    const root = document.documentElement;
+    if (isDefaultRoyal) {
+      document.body.classList.remove('d2k-custom-theme');
+      return;
+    }
+    const hdr = t.headerColor || '#24120a';
+    const pri = t.primaryColor || '#d97706';
+    const acc = t.accentColor || '#f59e0b';
+    const bg  = t.bgColor || '#fffdf7';
+    root.style.setProperty('--d2k-header', hdr);
+    root.style.setProperty('--d2k-header-text', getBuyerContrastText(hdr));
+    root.style.setProperty('--d2k-primary', pri);
+    root.style.setProperty('--d2k-primary-text', getBuyerContrastText(pri));
+    root.style.setProperty('--d2k-accent', acc);
+    root.style.setProperty('--d2k-accent-text', getBuyerContrastText(acc));
+    root.style.setProperty('--d2k-bg', bg);
+    root.style.setProperty('--d2k-bg-text', getBuyerContrastText(bg));
+    document.body.classList.add('d2k-custom-theme');
+  }
+
   function showCafePourLoader(titleText, subText, durationMs = 3000) {
+    const lCfg = (API.getState().settings && API.getState().settings.buyer_loader) || { enabled: true, lottieUrl: '', loadingText: 'Brewing DAILY2KART...' };
+    if (lCfg.enabled === false && durationMs > 0) return;
+
     let ov = document.getElementById('d2k-cafe-pour-overlay');
     if (!ov) {
       ov = document.createElement('div');
@@ -71,7 +112,7 @@
       ov.className = 'fixed inset-0 z-[80] bg-[#fffdf7]/95 backdrop-blur-sm flex items-center justify-center p-4 transition-opacity duration-300';
       ov.innerHTML = `
         <div class="bg-white rounded-3xl border border-amber-200 shadow-2xl px-7 py-6 max-w-xs w-full text-center space-y-3">
-          <div class="relative w-24 h-24 mx-auto flex flex-col items-center justify-end">
+          <div id="d2k-loader-anim-stage" class="relative w-28 h-28 mx-auto flex flex-col items-center justify-end">
             <div class="flex gap-1.5 mb-0.5">
               <span class="w-1 h-3 rounded-full bg-amber-300 cafe-steam-line"></span>
               <span class="w-1 h-4 rounded-full bg-amber-400 cafe-steam-line" style="animation-delay:0.35s"></span>
@@ -90,15 +131,23 @@
     }
     const tEl = document.getElementById('d2k-cafe-pour-title');
     const sEl = document.getElementById('d2k-cafe-pour-sub');
-    if (tEl) tEl.textContent = titleText || 'Brewing DAILY2KART...';
+    if (tEl) tEl.textContent = titleText || lCfg.loadingText || 'Brewing DAILY2KART...';
     if (sEl) sEl.textContent = subText || 'Please wait a moment...';
     ov.classList.remove('hidden');
     ov.style.opacity = '1';
 
+    if (lCfg.lottieUrl && typeof window.lottie !== 'undefined' && typeof API.fetchLottieJson === 'function') {
+      API.fetchLottieJson(lCfg.lottieUrl).then(res => {
+        const stg = document.getElementById('d2k-loader-anim-stage');
+        if (res && res.ok && res.lottie && stg && !ov.classList.contains('hidden')) {
+          stg.innerHTML = '';
+          window.lottie.loadAnimation({ container: stg, renderer: 'svg', loop: true, autoplay: true, animationData: res.lottie });
+        }
+      }).catch(() => {});
+    }
+
     if (durationMs > 0) {
-      setTimeout(() => {
-        hideCafePourLoader();
-      }, durationMs);
+      setTimeout(() => { hideCafePourLoader(); }, durationMs);
     }
   }
 
@@ -106,9 +155,7 @@
     const ov = document.getElementById('d2k-cafe-pour-overlay');
     if (!ov) return;
     ov.style.opacity = '0';
-    setTimeout(() => {
-      ov.classList.add('hidden');
-    }, 250);
+    setTimeout(() => { ov.classList.add('hidden'); }, 250);
   }
 
   let selectedCategory = 'all';
@@ -621,7 +668,10 @@
       box.innerHTML = `<span class="text-xs text-stone-400">No token pinned yet. Place an order or click <strong>Edit Pin</strong>.</span>`;
       return;
     }
-    const order = data.token ? API.getState().orders.find(o => String(o.token) === String(data.token)) : null;
+    const pinSt = API.getState();
+    const order = data.token
+      ? ((pinSt.orders || []).find(o => String(o.token) === String(data.token)) || (pinSt.publicOrderStatus || []).find(o => String(o.token) === String(data.token)))
+      : null;
     box.innerHTML = `
       <div class="min-w-0 flex-1 space-y-1">
         <div class="flex items-center gap-2 flex-wrap">
@@ -681,8 +731,10 @@
     const box = document.getElementById('token-lookup-result');
     if (!raw) { box.classList.add('hidden'); return; }
 
-    const matches = API.getState().orders.filter(o => String(o.token) === String(raw));
-    const order = matches[matches.length - 1];
+    const curSt = API.getState();
+    const matches = (curSt.orders || []).filter(o => String(o.token) === String(raw));
+    const pubMatches = (curSt.publicOrderStatus || []).filter(o => String(o.token) === String(raw));
+    const order = matches[matches.length - 1] || pubMatches[pubMatches.length - 1];
     box.classList.remove('hidden');
 
     if (!order) {
@@ -1996,23 +2048,28 @@
     const err = document.getElementById('buyer-login-error');
     err.className = 'text-xs font-semibold text-rose-600 min-h-[16px]';
 
-    if (phone.length < 8 || !name || !/^\d{4}$/.test(pin)) {
-      err.textContent = 'Enter valid phone, name, and 4-digit PIN.';
+    if (phone.length < 8 || !/^[0-9]{4}$/.test(pin)) {
+      err.textContent = 'Enter valid 10-digit phone and 4-digit PIN.';
       return;
     }
 
-    const db = getBuyersDB();
-    let buyer = db[phone];
-    if (buyer && buyer.pin !== pin) { err.textContent = 'Incorrect PIN for this phone number.'; return; }
-    if (!buyer) {
-      buyer = { buyerId: buildBuyerId(phone), phone, email: emailInput, name, pin, accountType: 'Public', gstin: '', businessName: '', favorites: [], prefs: { mode: 'Dine-In', payment: 'UPI', address: '', note: '' } };
+    let buyer = null;
+    if (API.hasCloudEndpoint()) {
+      err.textContent = 'Verifying...';
+      const res = await API.pushMutation('buyerLogin', { phone, name, email: emailInput, pin });
+      const payload = (res && res.result) || res || {};
+      if (!res || res.ok === false || payload.ok === false || !payload.buyer) {
+        err.textContent = payload.error || res.error || 'Incorrect PIN or login failed.';
+        return;
+      }
+      if (payload.authToken) API.setAuthToken('buyer', payload.authToken);
+      buyer = payload.buyer;
     } else {
-      buyer.name = name;
-      if (emailInput) buyer.email = emailInput;
-      if (!buyer.buyerId) buyer.buyerId = buildBuyerId(phone);
-      if (!buyer.accountType) buyer.accountType = 'Public';
+      const dbLocal = getBuyersDB();
+      buyer = dbLocal[phone] || { buyerId: buildBuyerId(phone), phone, email: emailInput, name: name || 'Buyer', accountType: 'Public', gstin: '', businessName: '', favorites: [], prefs: { mode: 'Dine-In', payment: 'UPI', address: '', note: '' } };
     }
 
+    const db = getBuyersDB();
     db[phone] = buyer;
     setBuyersDB(db);
     localStorage.setItem(K.ACTIVE_BUYER, phone);
@@ -2021,13 +2078,9 @@
     restoreCartStateFromStorage(buyer);
     applyBuyerPrefsToTray(buyer);
     closeModal('modal-buyer-login');
+    await API.pullFromCloud('syncBuyer');
     syncBuyerUI();
-    showToast(`Welcome, ${buyer.name} (Public Account)!`, 'success');
-    if (typeof API.pushMutationBackground === 'function') {
-      API.pushMutationBackground('upsertBuyer', { buyer });
-    } else {
-      API.pushMutation('upsertBuyer', { buyer });
-    }
+    showToast(`Welcome, ${buyer.name} (${buyer.accountType || 'Public'})!`, 'success');
   };
 
   function applyBuyerPrefsToTray(buyer) {
@@ -2279,6 +2332,7 @@
   };
 
   window.logoutBuyer = function () {
+    API.clearAuthToken('buyer');
     localStorage.removeItem(K.ACTIVE_BUYER);
     sessionStorage.removeItem(K.ACTIVE_BUYER);
     localStorage.removeItem(K.PERSONAL_PIN);
@@ -2382,6 +2436,7 @@
   }
 
   function syncBuyerUI() {
+    applyBuyerThemeColors(API.getState().settings && API.getState().settings.buyer_theme);
     checkBuyerOrderReadyAlerts();
     syncCloudBuyersIntoLocalDb();
     renderBuyerProfileHeader();
@@ -2943,6 +2998,7 @@
   }
 
   window.addEventListener('DOMContentLoaded', () => {
+    applyBuyerThemeColors();
     checkGatewayReturnParamsOnLoad();
     try {
       const vParam = new URLSearchParams(window.location.search || '').get('view');

@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * modules/delivery/delivery.js — DEDICATED DELIVERY BOY PORTAL (/delivery) (V6.20.91)
+ * modules/delivery/delivery.js — DEDICATED DELIVERY BOY PORTAL (/delivery) (V6.20.92)
  * ============================================================================
  */
 (function () {
@@ -202,45 +202,88 @@
     });
   };
 
-  window.submitDeliveryRiderLogin = function () {
+  window.toggleDispatcherAdminBox = function () {
+    const box = document.getElementById('del-dispatcher-pin-box');
+    if (box) box.classList.toggle('hidden');
+  };
+
+  window.submitDeliveryRiderLogin = async function () {
     const raw = document.getElementById('del-login-phone')?.value || '';
+    const pin = String(document.getElementById('del-login-pin')?.value || '').trim();
     const p10 = norm10(raw);
     const errEl = document.getElementById('del-login-error');
+    const btn = document.getElementById('btn-del-rider-login');
     if (p10.length !== 10) {
       if (errEl) errEl.textContent = 'Enter a valid 10-digit registered Delivery Boy phone number.';
       return;
     }
-    const riders = API.getState().deliveryRiders || [];
-    const matched = riders.find(r => r.active !== false && norm10(r.phone) === p10);
-    if (!matched && riders.length > 0) {
-      if (errEl) errEl.textContent = 'Phone number not found in active Delivery Boys list.';
+    if (!pin || pin.length < 6) {
+      if (errEl) errEl.textContent = 'Enter your 8-char Delivery Boy Passcode (e.g. Nir@2026).';
       return;
     }
-    activeRiderPhone = p10;
-    supervisorMode = false;
-    sessionStorage.setItem(K.ACTIVE_DELIVERY_RIDER, p10);
-    sessionStorage.removeItem('cc_del_supervisor_mode');
-    document.getElementById('delivery-login-screen').classList.add('hidden');
-    renderDeliveryPortal(true);
-    showToast(`Welcome, ${matched ? matched.name : 'Delivery Partner'}!`, 'success');
+
+    if (btn) { btn.disabled = true; btn.textContent = '⏳ Verifying Rider Login...'; }
+    if (errEl) errEl.textContent = '';
+    try {
+      const res = await API.pushMutation('riderLogin', { phone: p10, pin });
+      const payload = (res && res.result) || res || {};
+      if (!res || res.ok === false || payload.ok === false || !payload.authToken || !payload.rider) {
+        if (errEl) errEl.textContent = payload.error || res.error || 'Invalid Delivery Boy Phone or Passcode.';
+        return;
+      }
+      API.setAuthToken('delivery', payload.authToken);
+      activeRiderPhone = p10;
+      supervisorMode = false;
+      sessionStorage.setItem(K.ACTIVE_DELIVERY_RIDER, p10);
+      sessionStorage.removeItem('cc_del_supervisor_mode');
+      document.getElementById('del-login-pin').value = '';
+      document.getElementById('delivery-login-screen').classList.add('hidden');
+      await API.pullFromCloud('syncDelivery');
+      renderDeliveryPortal(true);
+      showToast(`Welcome, ${payload.rider.name || 'Delivery Partner'}!`, 'success');
+    } catch (err) {
+      if (errEl) errEl.textContent = err.message || 'Login failed.';
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = '🔐 Verify & Open My Delivery Route →'; }
+    }
   };
 
-  window.enterDeliverySupervisorMode = function () {
+  window.enterDeliverySupervisorMode = async function () {
+    const pin = String(document.getElementById('del-dispatcher-pin')?.value || '').trim();
+    const errEl = document.getElementById('del-login-error');
+    if (!pin) {
+      if (errEl) errEl.textContent = 'Enter Owner or Manager Passcode for Dispatcher View.';
+      return;
+    }
+    if (errEl) errEl.textContent = 'Verifying Admin Passcode...';
+    const res = await API.pushMutation('adminLogin', { pin });
+    const payload = (res && res.result) || res || {};
+    if (!res || res.ok === false || payload.ok === false || !payload.authToken || !['Owner', 'Manager'].includes(payload.admin && payload.admin.role)) {
+      if (errEl) errEl.textContent = payload.error || 'Owner or Manager passcode required for Dispatcher View.';
+      return;
+    }
+    API.setAuthToken('delivery', payload.authToken);
     activeRiderPhone = '';
     supervisorMode = true;
     sessionStorage.removeItem(K.ACTIVE_DELIVERY_RIDER);
     sessionStorage.setItem('cc_del_supervisor_mode', '1');
+    document.getElementById('del-dispatcher-pin').value = '';
+    if (errEl) errEl.textContent = '';
     document.getElementById('delivery-login-screen').classList.add('hidden');
+    await API.pullFromCloud('syncDelivery');
     renderDeliveryPortal(true);
+    showToast(`Dispatcher View unlocked (${payload.admin.name})`, 'success');
   };
 
   window.logoutDeliveryPortal = function () {
     activeRiderPhone = '';
     supervisorMode = false;
+    API.clearAuthToken('delivery');
     sessionStorage.removeItem(K.ACTIVE_DELIVERY_RIDER);
     sessionStorage.removeItem('cc_del_supervisor_mode');
-    document.getElementById('del-login-phone').value = '';
-    document.getElementById('del-login-error').textContent = '';
+    if (document.getElementById('del-login-phone')) document.getElementById('del-login-phone').value = '';
+    if (document.getElementById('del-login-pin')) document.getElementById('del-login-pin').value = '';
+    if (document.getElementById('del-login-error')) document.getElementById('del-login-error').textContent = '';
     document.getElementById('delivery-login-screen').classList.remove('hidden');
   };
 
@@ -973,13 +1016,21 @@ Delivery Stage = Delivered & ETA = Done auto-update hoga.`,
   };
 
   window.addEventListener('DOMContentLoaded', () => {
-    if (activeRiderPhone || supervisorMode) {
+    if ((activeRiderPhone || supervisorMode) && API.getAuthToken('delivery')) {
       document.getElementById('delivery-login-screen').classList.add('hidden');
+    } else {
+      activeRiderPhone = '';
+      supervisorMode = false;
+      sessionStorage.removeItem(K.ACTIVE_DELIVERY_RIDER);
+      sessionStorage.removeItem('cc_del_supervisor_mode');
     }
     API.startAutoSync({
       role: 'syncDelivery',
       intervalMs: CFG.ADMIN_SYNC_INTERVAL_MS || 3000,
-      onUpdate: () => renderDeliveryPortal(false),
+      onUpdate: (_st, meta) => {
+        if (meta && meta.source === 'auth_required') { logoutDeliveryPortal(); return; }
+        renderDeliveryPortal(false);
+      },
       onStatusChange: (status, detail) => {
         const icon = document.getElementById('del-sync-icon');
         const label = document.getElementById('del-sync-label');

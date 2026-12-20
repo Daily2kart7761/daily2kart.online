@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.91 - LIVE)
+ * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.92 - LIVE)
  * ============================================================================
  */
 
@@ -12,6 +12,70 @@
   let isSyncing = false;
   let onStateUpdatedCallback = null;
   let onSyncStatusChangeCallback = null;
+  let currentSyncRole = 'syncAll';
+
+  function getAuthTokenKeyForPortal(portal) {
+    const p = String(portal || '').toLowerCase();
+    if (p === 'admin' || p === 'syncadmin' || p === 'syncall') return K.AUTH_TOKEN_ADMIN || 'cc_erp_auth_token_admin_v6';
+    if (p === 'delivery' || p === 'syncdelivery' || p === 'rider') return K.AUTH_TOKEN_DELIVERY || 'cc_erp_auth_token_delivery_v6';
+    if (p === 'staff' || p === 'syncstaff') return K.AUTH_TOKEN_STAFF || 'cc_erp_auth_token_staff_v6';
+    if (p === 'buyer' || p === 'syncbuyer') return K.AUTH_TOKEN_BUYER || 'cc_erp_auth_token_buyer_v6';
+    return K.AUTH_TOKEN_ADMIN || 'cc_erp_auth_token_admin_v6';
+  }
+
+  function setAuthToken(portal, token) {
+    const k = getAuthTokenKeyForPortal(portal);
+    if (token) sessionStorage.setItem(k, String(token).trim());
+    else sessionStorage.removeItem(k);
+  }
+
+  function getAuthToken(portal) {
+    const k = getAuthTokenKeyForPortal(portal || currentSyncRole);
+    return String(sessionStorage.getItem(k) || '').trim();
+  }
+
+  function clearAuthToken(portal) {
+    sessionStorage.removeItem(getAuthTokenKeyForPortal(portal || currentSyncRole));
+  }
+
+  function getActiveAuthTokenForPost(action) {
+    if (['adminLogin', 'riderLogin', 'staffLogin', 'buyerLogin', 'getLottieJson'].includes(action)) return '';
+    // Priority: current portal token, falling back to admin token if present
+    const curTok = getAuthToken(currentSyncRole);
+    if (curTok) return curTok;
+    return getAuthToken('admin') || getAuthToken('delivery') || getAuthToken('staff') || getAuthToken('buyer') || '';
+  }
+
+  async function fetchLottieJson(rawUrl) {
+    const clean = String(rawUrl || '').trim();
+    if (!clean) return { ok: false, error: 'Empty Lottie URL' };
+    const cacheKey = (K.LOTTIE_CACHE || 'cc_erp_lottie_json_cache_v6') + '_' + clean.slice(-36);
+    try {
+      const cachedRaw = localStorage.getItem(cacheKey);
+      if (cachedRaw) {
+        const cObj = JSON.parse(cachedRaw);
+        if (cObj && cObj.lottie && (Date.now() - Number(cObj.savedAt || 0)) < 6 * 60 * 60 * 1000) {
+          return { ok: true, lottie: cObj.lottie, cached: true };
+        }
+      }
+    } catch (_) {}
+
+    if (hasCloudEndpoint()) {
+      try {
+        const u = `${getGasUrl()}?action=getLottieJson&url=${encodeURIComponent(clean)}&_t=${Date.now()}`;
+        const res = await fetch(u, { method: 'GET', cache: 'no-store' });
+        const json = await res.json();
+        if (json && json.ok && json.lottie) {
+          try { localStorage.setItem(cacheKey, JSON.stringify({ savedAt: Date.now(), lottie: json.lottie })); } catch (_) {}
+          return { ok: true, lottie: json.lottie };
+        }
+        return { ok: false, error: (json && json.error) || 'Could not load Drive Lottie JSON' };
+      } catch (err) {
+        return { ok: false, error: err.message };
+      }
+    }
+    return { ok: false, error: 'Google Apps Script URL required for Drive Lottie proxy' };
+  }
 
   function getGasUrl() {
     const defUrl = (CFG.DEFAULT_GAS_URL || '').trim();
@@ -48,8 +112,8 @@
 
     if (!localStorage.getItem(K.ADMINS)) {
       localStorage.setItem(K.ADMINS, JSON.stringify([
-        { id: 'ADM-1', name: 'Main Owner', role: 'Owner', pin: CFG.DEFAULT_OWNER_PIN || '2026', active: true, updatedAt: now },
-        { id: 'ADM-2', name: 'Counter Staff', role: 'Cashier', pin: '1111', active: true, updatedAt: now }
+        { id: 'ADM-1', name: 'Main Owner', role: 'Owner', hasPin: true, active: true, updatedAt: now },
+        { id: 'ADM-2', name: 'Counter Staff', role: 'Cashier', hasPin: true, active: true, updatedAt: now }
       ]));
     }
 
@@ -377,12 +441,13 @@
       categories: JSON.parse(localStorage.getItem(K.CATEGORIES) || '[]'),
       items: JSON.parse(localStorage.getItem(K.ITEMS) || '[]'),
       orders: expireStaleAwaitingOrdersLocal(JSON.parse(localStorage.getItem(K.ORDERS) || '[]')),
+      publicOrderStatus: JSON.parse(localStorage.getItem(K.PUBLIC_ORDER_STATUS || 'cc_erp_public_order_status_v6') || '[]'),
       admins: (() => {
         try {
           const parsed = JSON.parse(localStorage.getItem(K.ADMINS) || '[]');
           if (Array.isArray(parsed) && parsed.length > 0) return parsed;
         } catch (_) {}
-        return [{ id: 'ADM-1', name: 'Main Owner', role: 'Owner', pin: String(CFG.DEFAULT_OWNER_PIN || '2026'), active: true }];
+        return [{ id: 'ADM-1', name: 'Main Owner', role: 'Owner', hasPin: true, active: true }];
       })(),
       ledgers: (() => {
         const rawL = JSON.parse(localStorage.getItem(K.LEDGERS) || '[]');
@@ -447,6 +512,19 @@
           variants: Array.isArray(vars) ? vars : []
         };
       })));
+    }
+    if (Array.isArray(partial.publicOrderStatus)) {
+      try { localStorage.setItem(K.PUBLIC_ORDER_STATUS || 'cc_erp_public_order_status_v6', JSON.stringify(partial.publicOrderStatus)); } catch (_) {}
+    }
+    if (partial.buyerProfile && typeof partial.buyerProfile === 'object') {
+      try {
+        const db = JSON.parse(localStorage.getItem(K.BUYERS_DB) || '{}');
+        const p10 = String(partial.buyerProfile.phone || '').replace(/\D/g, '').slice(-10);
+        if (p10) {
+          db[p10] = Object.assign({}, db[p10] || {}, partial.buyerProfile);
+          localStorage.setItem(K.BUYERS_DB, JSON.stringify(db));
+        }
+      } catch (_) {}
     }
     if (Array.isArray(partial.orders)) {
       let existingLocalOrders = [];
@@ -569,6 +647,9 @@
         mergedSettings.cash_bank_accounts = partial.cashBankAccounts;
       }
       localStorage.setItem(K.SETTINGS, JSON.stringify(mergedSettings));
+      if (mergedSettings.buyer_theme) {
+        try { localStorage.setItem(K.BUYER_THEME_CACHE || 'cc_erp_buyer_theme_cache_v6', JSON.stringify(mergedSettings.buyer_theme)); } catch (_) {}
+      }
     } else if (Array.isArray(partial.cashBankAccounts) && partial.cashBankAccounts.length > 0) {
       const currentSettings = JSON.parse(localStorage.getItem(K.SETTINGS) || '{}');
       currentSettings.cash_bank_accounts = partial.cashBankAccounts;
@@ -601,7 +682,7 @@
   }
 
   function enqueueOfflineMutation(action, payload) {
-    if (!action || ['createPaymentSession', 'verifyPaymentSession', 'testCashfreeConnection', 'sendBuyerResetOtp', 'verifyBuyerResetOtp', 'cleanupLegacyCodDuplicates'].includes(action)) {
+    if (!action || ['createPaymentSession', 'verifyPaymentSession', 'testCashfreeConnection', 'sendBuyerResetOtp', 'verifyBuyerResetOtp', 'cleanupLegacyCodDuplicates', 'adminLogin', 'riderLogin', 'staffLogin', 'buyerLogin', 'getLottieJson', 'generateOrderBillPdf', 'testTelegramAlert'].includes(action)) {
       return;
     }
     const q = getOfflineOutbox();
@@ -628,7 +709,7 @@
           const res = await fetch(getGasUrl(), {
             method: 'POST',
             headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-            body: JSON.stringify({ action: item.action, ...(item.payload || {}) })
+            body: JSON.stringify({ action: item.action, authToken: getActiveAuthTokenForPost(item.action), ...(item.payload || {}) })
           });
           const json = await res.json();
           if (!json || !json.ok) {
@@ -675,10 +756,23 @@
 
     try {
       const prevOrders = getState().orders;
-      const url = `${getGasUrl()}?action=${encodeURIComponent(role)}&_t=${Date.now()}`;
+      const tok = getAuthToken(role);
+      if ((role === 'syncAdmin' || role === 'syncAll' || role === 'syncDelivery') && !tok) {
+        emitSyncStatus('locked', 'Login Required');
+        return getState();
+      }
+      const url = `${getGasUrl()}?action=${encodeURIComponent(role)}${tok ? '&token=' + encodeURIComponent(tok) : ''}&_t=${Date.now()}`;
       const res = await fetch(url, { method: 'GET', cache: 'no-store' });
       const json = await res.json();
 
+      if (json && json.authRequired) {
+        clearAuthToken(role);
+        emitSyncStatus('auth_required', 'Session Expired');
+        if (typeof onStateUpdatedCallback === 'function') {
+          onStateUpdatedCallback(getState(), { source: 'auth_required', role });
+        }
+        return getState();
+      }
       if (!json.ok) throw new Error(json.error || 'Pull failed');
 
       const beforeSnap = JSON.stringify(getState());
@@ -726,7 +820,7 @@
       const res = await fetch(getGasUrl(), {
         method: 'POST',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({ action, ...payload })
+        body: JSON.stringify({ action, authToken: getActiveAuthTokenForPost(action), ...payload })
       });
       const json = await res.json();
       if (!json.ok) throw new Error(json.error || 'Push failed');
@@ -800,10 +894,16 @@
         emitSyncStatus('synced', 'Sheet Synced');
         return { ok: true, queuedRetry: true, result: localResult };
       }
+      const isAuthOrValidation = ['adminLogin', 'riderLogin', 'staffLogin', 'buyerLogin', 'generateOrderBillPdf', 'testTelegramAlert', 'cleanupLegacyCodDuplicates', 'reverseAccountingVoucher', 'saveAdmin', 'saveDeliveryRider'].includes(action) ||
+        msgLower.includes('unauthorized') || msgLower.includes('duplicate utr') || msgLower.includes('golden check') || msgLower.includes('locked') || msgLower.includes('invalid') || msgLower.includes('passcode');
+      if (isAuthOrValidation) {
+        emitSyncStatus('synced', 'Sheet Synced');
+        return { ok: false, error: err.message || 'Request rejected by server', result: localResult };
+      }
       enqueueOfflineMutation(action, payload);
       console.warn('[POS Push Queued Offline]:', err.message);
       emitSyncStatus('offline', 'Queued Offline');
-      return { ok: false, offline: true, queuedOutbox: true, result: localResult };
+      return { ok: false, offline: true, queuedOutbox: true, error: err.message, result: localResult };
     }
   }
 
@@ -834,7 +934,7 @@
       const res = await fetch(getGasUrl(), {
         method: 'POST',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({ action: 'pushAll', state: st })
+        body: JSON.stringify({ action: 'pushAll', authToken: getAuthToken('admin'), state: st })
       });
       const json = await res.json();
       if (!json.ok) throw new Error(json.error || 'Push All failed');
@@ -1157,9 +1257,10 @@
 
     if (action === 'saveAdmin') {
       const adm = {
-        ...payload.admin,
         id: String(payload.admin.id || ('ADM-' + Date.now().toString().slice(-4))).trim(),
-        pin: String(payload.admin.pin).trim().slice(0, 4),
+        name: String(payload.admin.name || '').trim(),
+        role: payload.admin.role || 'Cashier',
+        hasPin: true,
         active: payload.admin.active !== false,
         updatedAt: now
       };
@@ -2073,6 +2174,7 @@
   }
 
   function startAutoSync({ role = 'syncAll', intervalMs = 3000, onUpdate, onStatusChange }) {
+    currentSyncRole = role || 'syncAll';
     onStateUpdatedCallback = onUpdate;
     onSyncStatusChangeCallback = onStatusChange;
 
@@ -2186,6 +2288,10 @@
     hasCloudEndpoint,
     getOfflineOutboxCount,
     flushOfflineOutbox,
+    setAuthToken,
+    getAuthToken,
+    clearAuthToken,
+    fetchLottieJson,
     normalizeGPhotoUrl,
     parseItemPhotos,
     isImageUrl,

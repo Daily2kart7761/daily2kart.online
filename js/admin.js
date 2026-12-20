@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.91 - LIVE)
+ * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.92 - LIVE)
  * ============================================================================
  */
 
@@ -24,93 +24,91 @@
     catch (_) { return null; }
   }
 
-  window.appendLockDigit = function (d) {
-    const inp = document.getElementById('lock-pin-input');
-    if (inp.value.length < 4) { inp.value += d; document.getElementById('lock-pin-error').textContent = ''; }
-  };
-  window.backspaceLockDigit = function () {
-    const inp = document.getElementById('lock-pin-input');
-    inp.value = inp.value.slice(0, -1);
-  };
-  window.clearLockDigits = function () {
-    document.getElementById('lock-pin-input').value = '';
-    document.getElementById('lock-pin-error').textContent = '';
+  let adminInactivityTimer = null;
+  const ADMIN_IDLE_LOCK_MS = 30 * 60 * 1000;
+
+  function resetAdminInactivityTimer() {
+    if (adminInactivityTimer) clearTimeout(adminInactivityTimer);
+    if (!getActiveAdmin()) return;
+    adminInactivityTimer = setTimeout(() => {
+      if (getActiveAdmin()) {
+        lockAdminPortal();
+        showToast('🔒 Auto-locked after 30 minutes of inactivity', 'info');
+      }
+    }, ADMIN_IDLE_LOCK_MS);
+  }
+  ['mousemove', 'keydown', 'click', 'touchstart'].forEach(ev => {
+    window.addEventListener(ev, () => resetAdminInactivityTimer(), { passive: true });
+  });
+
+  window.togglePasscodeVisibility = function (inputId, btnEl) {
+    const inp = document.getElementById(inputId);
+    if (!inp) return;
+    const show = inp.type === 'password';
+    inp.type = show ? 'text' : 'password';
+    if (btnEl) btnEl.textContent = show ? '🙈' : '👁️';
   };
 
-  window.unlockAdminPortal = function () {
+  window.unlockAdminPortal = async function () {
     const pinInp = document.getElementById('lock-pin-input');
     const errEl = document.getElementById('lock-pin-error');
-    const pin = String(pinInp ? pinInp.value : '').replace(/\D/g, '').trim();
-    if (!/^\d{4}$/.test(pin)) {
-      if (errEl) errEl.textContent = 'Enter 4-digit PIN (Sheet PIN or Default Owner PIN: 2026).';
+    const btn = document.getElementById('btn-unlock-admin');
+    const pin = String(pinInp ? pinInp.value : '').trim();
+    if (!pin || pin.length < 4) {
+      if (errEl) errEl.textContent = 'Enter your Admin Passcode (e.g. Nir@2026).';
       return;
     }
 
-    let st = { admins: [] };
-    try {
-      if (typeof API !== 'undefined' && API && typeof API.getState === 'function') {
-        st = API.getState() || { admins: [] };
-      }
-    } catch (_) {}
-
-    let adminsList = Array.isArray(st.admins) ? st.admins : [];
-    if (!adminsList.length) {
-      try {
-        const lsRaw = JSON.parse(localStorage.getItem(K.ADMINS) || '[]');
-        if (Array.isArray(lsRaw) && lsRaw.length) adminsList = lsRaw;
-      } catch (_) {}
-    }
-
-    const isAdminActive = a => {
-      if (!a) return false;
-      if (a.active === false || a.active === 0) return false;
-      const s = String(a.active ?? 'true').trim().toLowerCase();
-      return s === 'true' || s === '1' || s === 'yes' || s === 'active' || a.active === true;
-    };
-
-    let matched = adminsList.find(a =>
-      isAdminActive(a) && String(a.pin ?? '').replace(/\.0$/, '').trim() === pin
-    );
-
-    const defaultMasterPin = String((CFG && CFG.DEFAULT_OWNER_PIN) || '2026').trim();
-    if (!matched && pin === defaultMasterPin) {
-      const sheetOwner = adminsList.find(a => isAdminActive(a) && String(a.role || '').trim() === 'Owner');
-      matched = sheetOwner
-        ? Object.assign({}, sheetOwner, { pin: defaultMasterPin, active: true })
-        : { id: 'ADM-1', name: 'Main Owner', role: 'Owner', pin: defaultMasterPin, active: true };
-    }
-
-    if (!matched) {
-      if (errEl) errEl.textContent = 'Invalid passcode. Enter active PIN from Admins tab or 2026.';
-      if (pinInp) pinInp.value = '';
-      return;
-    }
-
-    const cleanSessionAdmin = {
-      id: String(matched.id || 'ADM-1').trim(),
-      name: String(matched.name || 'Main Owner').trim(),
-      role: String(matched.role || 'Owner').trim(),
-      active: true
-    };
-
-    try {
-      sessionStorage.setItem(K.ACTIVE_ADMIN_SESSION, JSON.stringify(cleanSessionAdmin));
-    } catch (_) {}
-
-    const lockScreen = document.getElementById('admin-lock-screen');
-    if (lockScreen) lockScreen.classList.add('hidden');
-    if (pinInp) pinInp.value = '';
+    if (btn) { btn.disabled = true; btn.textContent = '⏳ Verifying Passcode...'; }
     if (errEl) errEl.textContent = '';
 
-    try { applyAdminRolePermissions(cleanSessionAdmin); } catch (_) {}
-    try { renderAllModules(); } catch (_) {}
-    try { showToast(`Unlocked as ${cleanSessionAdmin.name} (${cleanSessionAdmin.role})`, 'success'); } catch (_) {}
+    try {
+      if (!API.hasCloudEndpoint()) {
+        if (errEl) errEl.textContent = 'Configure Google Apps Script URL first to verify Admin login.';
+        return;
+      }
+      const res = await API.pushMutation('adminLogin', { pin });
+      const payload = (res && res.result) || res || {};
+      if (!res || res.ok === false || payload.ok === false || !payload.authToken || !payload.admin) {
+        if (errEl) errEl.textContent = payload.error || res.error || 'Invalid Admin passcode.';
+        if (pinInp) pinInp.value = '';
+        return;
+      }
+
+      const cleanSessionAdmin = {
+        id: String(payload.admin.id || 'ADM-1').trim(),
+        name: String(payload.admin.name || 'Main Owner').trim(),
+        role: String(payload.admin.role || 'Owner').trim(),
+        active: true
+      };
+      API.setAuthToken('admin', payload.authToken);
+      sessionStorage.setItem(K.ACTIVE_ADMIN_SESSION, JSON.stringify(cleanSessionAdmin));
+
+      const lockScreen = document.getElementById('admin-lock-screen');
+      if (lockScreen) lockScreen.classList.add('hidden');
+      if (pinInp) pinInp.value = '';
+      if (errEl) errEl.textContent = '';
+
+      applyAdminRolePermissions(cleanSessionAdmin);
+      resetAdminInactivityTimer();
+      await API.pullFromCloud('syncAdmin');
+      renderAllModules();
+      showToast(`Unlocked as ${cleanSessionAdmin.name} (${cleanSessionAdmin.role})`, 'success');
+    } catch (err) {
+      if (errEl) errEl.textContent = err.message || 'Login verification failed.';
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = '🔐 Verify & Unlock Admin ERP →'; }
+    }
   };
 
   window.lockAdminPortal = function () {
     sessionStorage.removeItem(K.ACTIVE_ADMIN_SESSION);
-    document.getElementById('lock-pin-input').value = '';
-    document.getElementById('lock-pin-error').textContent = '';
+    API.clearAuthToken('admin');
+    if (adminInactivityTimer) clearTimeout(adminInactivityTimer);
+    const pinInp = document.getElementById('lock-pin-input');
+    const errEl = document.getElementById('lock-pin-error');
+    if (pinInp) { pinInp.value = ''; pinInp.type = 'password'; }
+    if (errEl) errEl.textContent = '';
     document.getElementById('admin-lock-screen').classList.remove('hidden');
   };
 
@@ -205,7 +203,7 @@
 
 
   window.backupDatabaseJson = function () {
-    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.91', state: API.getState() };
+    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.92', state: API.getState() };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -2894,7 +2892,7 @@
       : 'p-3 rounded-2xl border border-amber-300 bg-amber-50 text-amber-950 text-xs font-extrabold flex flex-wrap items-center justify-between gap-2';
     banner.innerHTML = isMatched
       ? `<span>✅ GOLDEN CHECK PASSED: Voucher Total Dr (₹${tb.totalVoucherDr.toFixed(2)}) == Total Cr (₹${tb.totalVoucherCr.toFixed(2)})</span><span class="font-mono">Closing Dr: ₹${tb.grandCloseDr.toFixed(2)} | Cr: ₹${tb.grandCloseCr.toFixed(2)}</span>`
-      : `<span>⚠️ LEGACY UNBALANCED VOUCHERS FOUND (${tb.unbalancedVouchers.length}): Voucher Dr ₹${tb.totalVoucherDr.toFixed(2)} vs Cr ₹${tb.totalVoucherCr.toFixed(2)} (Diff: ₹${tb.voucherDiff.toFixed(2)})</span><span class="font-mono text-[11px]">New V6.20.91 vouchers enforce Dr == Cr</span>`;
+      : `<span>⚠️ LEGACY UNBALANCED VOUCHERS FOUND (${tb.unbalancedVouchers.length}): Voucher Dr ₹${tb.totalVoucherDr.toFixed(2)} vs Cr ₹${tb.totalVoucherCr.toFixed(2)} (Diff: ₹${tb.voucherDiff.toFixed(2)})</span><span class="font-mono text-[11px]">New V6.20.92 vouchers enforce Dr == Cr</span>`;
 
     body.innerHTML = `
       <div class="overflow-x-auto border border-stone-200 rounded-xl">
@@ -2946,7 +2944,7 @@
       </div>
       ${tb.unbalancedVouchers.length ? `
         <div class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-[11px] space-y-1">
-          <div class="font-extrabold text-amber-950">Historical Single-Leg / Unbalanced Vouchers (Pre-V6.20.91):</div>
+          <div class="font-extrabold text-amber-950">Historical Single-Leg / Unbalanced Vouchers (Pre-V6.20.92):</div>
           <div class="font-mono text-stone-700 max-h-28 overflow-y-auto">
             ${tb.unbalancedVouchers.slice(0, 20).map(v => `<div>${API.escapeHTML(v.date)} • <strong>${API.escapeHTML(v.voucherNo)}</strong> — Dr: ₹${v.dr.toFixed(2)} | Cr: ₹${v.cr.toFixed(2)}</div>`).join('')}
           </div>
@@ -2971,7 +2969,7 @@
         </div>
       </div>
       <div class="${isMatched ? 'badge-ok' : 'badge-warn'}">
-        ${isMatched ? 'GOLDEN CHECK PASSED: Total Dr == Total Cr' : `LEGACY MISMATCH: Diff &#8377;${tb.voucherDiff.toFixed(2)} (${tb.unbalancedVouchers.length} pre-V6.20.91 vouchers)`}
+        ${isMatched ? 'GOLDEN CHECK PASSED: Total Dr == Total Cr' : `LEGACY MISMATCH: Diff &#8377;${tb.voucherDiff.toFixed(2)} (${tb.unbalancedVouchers.length} pre-V6.20.92 vouchers)`}
       </div>
       <table>
         <thead>
@@ -3169,6 +3167,8 @@
     document.getElementById('rider-name-input').value = '';
     document.getElementById('rider-phone-input').value = '';
     document.getElementById('rider-vehicle-input').value = 'Bike';
+    const pinEl = document.getElementById('rider-pin-input');
+    if (pinEl) { pinEl.value = 'Nir@2026'; pinEl.placeholder = '8-Char Passcode (e.g. Nir@2026)'; }
     document.getElementById('rider-active-check').checked = true;
   };
 
@@ -3179,6 +3179,8 @@
     document.getElementById('rider-name-input').value = r.name || '';
     document.getElementById('rider-phone-input').value = r.phone || '';
     document.getElementById('rider-vehicle-input').value = r.vehicle || 'Bike';
+    const pinEl = document.getElementById('rider-pin-input');
+    if (pinEl) { pinEl.value = ''; pinEl.placeholder = 'Blank = keep existing • Or set new (e.g. Nir@2026)'; }
     document.getElementById('rider-active-check').checked = r.active !== false;
   };
 
@@ -3187,15 +3189,28 @@
     const name = document.getElementById('rider-name-input').value.trim();
     const phone = document.getElementById('rider-phone-input').value.trim();
     const vehicle = document.getElementById('rider-vehicle-input').value.trim() || 'Bike';
+    const pin = (document.getElementById('rider-pin-input')?.value || '').trim();
     const active = document.getElementById('rider-active-check').checked;
     if (!name || !phone) {
       showToast('Enter delivery boy name and phone', 'error');
       return;
     }
-    await API.pushMutation('saveDeliveryRider', { rider: { id, name, phone, vehicle, active } });
+    if (!id && (!pin || pin.length < 6 || /\s/.test(pin))) {
+      showToast('Enter a strong 6–24 char Rider Passcode (e.g. Nir@2026)', 'error');
+      return;
+    }
+    if (pin && (pin.length < 6 || /\s/.test(pin))) {
+      showToast('Rider Passcode must be 6–24 characters with no spaces (e.g. Nir@2026)', 'error');
+      return;
+    }
+    const res = await API.pushMutation('saveDeliveryRider', { rider: { id, name, phone, vehicle, pin, active } });
+    if (res && res.ok === false && res.error) {
+      showToast(res.error, 'error');
+      return;
+    }
     resetDeliveryRiderForm();
     renderSettingsModule(true);
-    showSuccessOkPopup('Successful ✔', 'Delivery boy saved & synced!');
+    showSuccessOkPopup('Successful ✔', 'Delivery boy & hashed Passcode saved & synced!');
   };
 
   window.deleteDeliveryRiderAction = async function (riderId) {
@@ -3656,6 +3671,19 @@
       processedBy: admin ? admin.name : 'Counter'
     };
 
+    const waCfg = getWhatsappSlipConfig();
+    let preOpenedWaWin = null;
+    if (waCfg.enabled && waCfg.triggerMode === 'direct') {
+      const cleanP = String(buyerPhone || '').replace(/\D/g, '').slice(-10);
+      if (cleanP.length === 10 || waCfg.allowBlankPhone) {
+        // Synchronous pre-open inside click handler = 0% Chrome/Mobile popup blocker!
+        preOpenedWaWin = window.open('about:blank', '_blank');
+        if (preOpenedWaWin) {
+          try { preOpenedWaWin.document.write('<div style="font-family:sans-serif;padding:24px;text-align:center;"><h3>Preparing WhatsApp Slip &amp; PDF Bill...</h3><p>Please wait 1–2 seconds...</p></div>'); } catch (_) {}
+        }
+      }
+    }
+
     const res = await API.pushMutation('createOrder', { order: orderPayload });
     const savedOrder = (res && res.result) || orderPayload;
     posCart = [];
@@ -3667,6 +3695,10 @@
     renderInhouseCart();
     openOrderPdfReceipt(savedOrder);
     showToast(`Inhouse Bill #${savedOrder.token} saved!`, 'success');
+
+    if (preOpenedWaWin) {
+      await dispatchOrderToWhatsApp(savedOrder, preOpenedWaWin);
+    }
   };
 
   window.setOrderStreamFilter = function (stream) {
@@ -3827,6 +3859,7 @@
                   <option value="${stOpt}" ${o.status === stOpt ? 'selected' : ''}>Status: ${stOpt}</option>
                 `).join('')}
               </select>
+              <button type="button" onclick="sendOrderSlipToWhatsAppById('${API.escapeHTML(String(o.id))}')" title="Send WhatsApp Slip + Drive PDF" class="px-2.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shrink-0">💬 WA</button>
               <button type="button" onclick='openOrderPdfReceiptById("${o.id}")' title="Print / Save PDF Receipt" class="px-3 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold shrink-0">🖨️ PDF</button>
             </div>
           </div>
@@ -3851,7 +3884,23 @@
     if (order) openOrderPdfReceipt(order);
   };
 
+  let activeReceiptOrderForWa = null;
+  const orderPdfLinkCache = {};
+
   function openOrderPdfReceipt(order) {
+    activeReceiptOrderForWa = order;
+    const waBtn = document.getElementById('btn-receipt-send-wa');
+    const waCfg = getWhatsappSlipConfig();
+    if (waBtn) {
+      waBtn.classList.toggle('hidden', !waCfg.enabled);
+      waBtn.textContent = waCfg.attachDrivePdf ? '💬 Send WhatsApp Slip + PDF' : '💬 Send WhatsApp Slip';
+    }
+    if (waCfg.enabled && waCfg.attachDrivePdf && order && order.id && !orderPdfLinkCache[order.id] && API.hasCloudEndpoint()) {
+      API.pushMutation('generateOrderBillPdf', { orderId: order.id, order }).then(r => {
+        const url = r && r.result && r.result.pdfUrl;
+        if (url) orderPdfLinkCache[order.id] = url;
+      }).catch(() => {});
+    }
     const settings = API.getState().settings || {};
     const cafeName = settings.header_cms?.cafeName || 'DAILY2KART';
     const locationText = settings.footer_cms?.locationText || '';
@@ -4547,7 +4596,7 @@
 
   window.switchSettingsSubTab = function (tab) {
     settingsSubTab = tab;
-    ['admins', 'header', 'footer', 'ops', 'adminheader', 'pairings', 'delivery', 'buyersettings', 'homefeeds'].forEach(t => {
+    ['admins', 'themestudio', 'whatsapp', 'header', 'footer', 'ops', 'adminheader', 'pairings', 'delivery', 'buyersettings', 'homefeeds'].forEach(t => {
       document.getElementById(`settings-panel-${t}`).classList.toggle('hidden', t !== tab);
       document.getElementById(`set-tab-${t}`).className = t === tab
         ? 'px-3.5 py-2 rounded-xl text-xs font-extrabold bg-stone-900 text-white'
@@ -4576,7 +4625,7 @@
             <div>
               <h4 class="font-extrabold text-sm text-stone-900">${API.escapeHTML(a.name)}</h4>
               <div class="text-xs font-semibold text-amber-800">${API.escapeHTML(a.role)}</div>
-              <div class="text-xs font-mono text-stone-500 mt-1">Passcode: <strong>${API.escapeHTML(a.pin)}</strong></div>
+              <div class="text-xs font-mono text-stone-500 mt-1">Passcode: <strong class="text-emerald-700">🔒 SHA-256 Protected</strong></div>
             </div>
             <span class="px-2 py-0.5 rounded text-[10px] font-bold ${a.active ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'}">${a.active ? 'Active' : 'Disabled'}</span>
           </div>
@@ -4665,6 +4714,9 @@
     const pm = st.settings.buyer_payment_methods || { upi: true, cash: true };
     const cashChk = document.getElementById('bs-pay-cash');
     if (cashChk) cashChk.checked = pm.cash !== false;
+
+    populateThemeStudioInputs(st);
+    populateWhatsappAlertsInputs(st);
 
 
 
@@ -4955,8 +5007,8 @@
       showToast('Select an Owner account first', 'error');
       return;
     }
-    if (!/^\d{4}$/.test(newPin)) {
-      showToast('Owner Private PIN must be exactly 4 numeric digits', 'error');
+    if (newPin.length < 6 || newPin.length > 24 || /\s/.test(newPin)) {
+      showToast('Owner Passcode must be 6–24 characters with no spaces (e.g. Nir@2026)', 'error');
       return;
     }
     if (newPin !== confirmPin) {
@@ -4992,7 +5044,7 @@
       document.getElementById('adm-edit-id').value = String(adm.id).trim();
       document.getElementById('adm-edit-name').value = adm.name || '';
       document.getElementById('adm-edit-role').value = adm.role || 'Cashier';
-      document.getElementById('adm-edit-pin').value = String(adm.pin || '').trim();
+      document.getElementById('adm-edit-pin').value = '';
       document.getElementById('adm-edit-active').value = String(adm.active !== false);
     } else {
       document.getElementById('adm-modal-heading').textContent = 'Add Admin / Staff';
@@ -5012,8 +5064,16 @@
     const pin = document.getElementById('adm-edit-pin').value.trim();
     const active = document.getElementById('adm-edit-active').value === 'true';
 
-    if (!name || !/^\d{4}$/.test(pin)) {
-      showToast('Enter admin name and a 4-digit numeric passcode', 'error');
+    if (!name) {
+      showToast('Enter admin name', 'error');
+      return;
+    }
+    if (!id && (!pin || pin.length < 6 || pin.length > 24 || /\s/.test(pin))) {
+      showToast('Enter a strong 6–24 char passcode (e.g. Nir@2026)', 'error');
+      return;
+    }
+    if (pin && (pin.length < 6 || pin.length > 24 || /\s/.test(pin))) {
+      showToast('Passcode must be 6–24 characters with no spaces (e.g. Nir@2026)', 'error');
       return;
     }
 
@@ -6662,6 +6722,337 @@
     }
   }
 
+
+  // --------------------------------------------------------------------------
+  // 🎨 BUYER THEME STUDIO + 🎬 LOTTIE LIVE PREVIEW + 💬 WHATSAPP SLIP + ALERTS
+  // --------------------------------------------------------------------------
+  const BUYER_THEME_PRESETS = {
+    royal_cafe:      { headerColor: '#24120a', primaryColor: '#d97706', accentColor: '#f59e0b', bgColor: '#fffdf7' },
+    fresh_food:      { headerColor: '#064e3b', primaryColor: '#059669', accentColor: '#10b981', bgColor: '#f0fdf4' },
+    festive_saffron: { headerColor: '#7c2d12', primaryColor: '#ea580c', accentColor: '#eab308', bgColor: '#fffbeb' },
+    berry_rose:      { headerColor: '#4c0519', primaryColor: '#e11d48', accentColor: '#fb7185', bgColor: '#fff1f2' },
+    dark_navy:       { headerColor: '#0f172a', primaryColor: '#2563eb', accentColor: '#f59e0b', bgColor: '#f1f5f9' }
+  };
+
+  function getContrastTextColor(hex) {
+    const clean = String(hex || '#000000').replace('#', '');
+    if (clean.length !== 6) return '#ffffff';
+    const r = parseInt(clean.slice(0, 2), 16);
+    const g = parseInt(clean.slice(2, 4), 16);
+    const b = parseInt(clean.slice(4, 6), 16);
+    const yiq = ((r * 299) + (g * 587) + (b * 114)) / 1000;
+    return yiq >= 150 ? '#1c1917' : '#ffffff';
+  }
+
+  function populateThemeStudioInputs(st) {
+    const t = (st.settings && st.settings.buyer_theme) || BUYER_THEME_PRESETS.royal_cafe;
+    const l = (st.settings && st.settings.buyer_loader) || { enabled: true, lottieUrl: '', loadingText: 'Brewing DAILY2KART...' };
+    const setVal = (id, v) => { const el = document.getElementById(id); if (el && document.activeElement !== el) el.value = v; };
+    const setChk = (id, v) => { const el = document.getElementById(id); if (el && document.activeElement !== el) el.checked = Boolean(v); };
+
+    setChk('theme-lottie-enabled', l.enabled !== false);
+    setVal('theme-lottie-url', l.lottieUrl || '');
+    setVal('theme-lottie-text', l.loadingText || 'Brewing DAILY2KART...');
+    setVal('theme-color-header', t.headerColor || '#24120a');
+    setVal('theme-color-primary', t.primaryColor || '#d97706');
+    setVal('theme-color-accent', t.accentColor || '#f59e0b');
+    setVal('theme-color-bg', t.bgColor || '#fffdf7');
+    updateBuyerThemeMiniPreview();
+  }
+
+  window.updateBuyerThemeMiniPreview = function () {
+    const hdr = document.getElementById('theme-color-header')?.value || '#24120a';
+    const pri = document.getElementById('theme-color-primary')?.value || '#d97706';
+    const acc = document.getElementById('theme-color-accent')?.value || '#f59e0b';
+    const bg  = document.getElementById('theme-color-bg')?.value || '#fffdf7';
+
+    const box = document.getElementById('theme-mini-preview-box');
+    const hdrEl = document.getElementById('theme-prev-header');
+    const bdgEl = document.getElementById('theme-prev-badge');
+    const btnEl = document.getElementById('theme-prev-btn');
+    if (box) { box.style.backgroundColor = bg; box.style.color = getContrastTextColor(bg); }
+    if (hdrEl) { hdrEl.style.backgroundColor = hdr; hdrEl.style.color = getContrastTextColor(hdr); }
+    if (bdgEl) { bdgEl.style.backgroundColor = acc; bdgEl.style.color = getContrastTextColor(acc); }
+    if (btnEl) { btnEl.style.backgroundColor = pri; btnEl.style.color = getContrastTextColor(pri); }
+  };
+
+  window.applyBuyerThemePreset = function (presetKey) {
+    const p = BUYER_THEME_PRESETS[presetKey] || BUYER_THEME_PRESETS.royal_cafe;
+    document.getElementById('theme-color-header').value = p.headerColor;
+    document.getElementById('theme-color-primary').value = p.primaryColor;
+    document.getElementById('theme-color-accent').value = p.accentColor;
+    document.getElementById('theme-color-bg').value = p.bgColor;
+    updateBuyerThemeMiniPreview();
+  };
+
+  window.resetBuyerThemeDefaults = function () {
+    applyBuyerThemePreset('royal_cafe');
+    document.getElementById('theme-lottie-enabled').checked = true;
+    document.getElementById('theme-lottie-url').value = '';
+    document.getElementById('theme-lottie-text').value = 'Brewing DAILY2KART...';
+    showToast('Reset to default Royal Café theme & Chai Pour loader (Click Save to sync)', 'info');
+  };
+
+  window.exportBuyerThemeJson = function () {
+    const payload = {
+      buyer_theme: {
+        headerColor: document.getElementById('theme-color-header')?.value || '#24120a',
+        primaryColor: document.getElementById('theme-color-primary')?.value || '#d97706',
+        accentColor: document.getElementById('theme-color-accent')?.value || '#f59e0b',
+        bgColor: document.getElementById('theme-color-bg')?.value || '#fffdf7'
+      },
+      buyer_loader: {
+        enabled: Boolean(document.getElementById('theme-lottie-enabled')?.checked),
+        lottieUrl: (document.getElementById('theme-lottie-url')?.value || '').trim(),
+        loadingText: (document.getElementById('theme-lottie-text')?.value || 'Brewing DAILY2KART...').trim()
+      }
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'daily2kart_buyer_theme.json';
+    a.click();
+    showToast('Theme JSON exported!', 'success');
+  };
+
+  window.importBuyerThemeJson = function () {
+    const raw = prompt('Paste exported Theme JSON here:');
+    if (!raw) return;
+    try {
+      const obj = JSON.parse(raw);
+      const t = obj.buyer_theme || obj;
+      if (t.headerColor) document.getElementById('theme-color-header').value = t.headerColor;
+      if (t.primaryColor) document.getElementById('theme-color-primary').value = t.primaryColor;
+      if (t.accentColor) document.getElementById('theme-color-accent').value = t.accentColor;
+      if (t.bgColor) document.getElementById('theme-color-bg').value = t.bgColor;
+      if (obj.buyer_loader) {
+        document.getElementById('theme-lottie-enabled').checked = obj.buyer_loader.enabled !== false;
+        document.getElementById('theme-lottie-url').value = obj.buyer_loader.lottieUrl || '';
+        document.getElementById('theme-lottie-text').value = obj.buyer_loader.loadingText || 'Brewing DAILY2KART...';
+      }
+      updateBuyerThemeMiniPreview();
+      showToast('Theme imported! Click Save to apply live.', 'success');
+    } catch (_) {
+      showToast('Invalid Theme JSON format', 'error');
+    }
+  };
+
+  window.previewBuyerLottieLoader = async function () {
+    const lottieUrl = (document.getElementById('theme-lottie-url')?.value || '').trim();
+    const loadingText = (document.getElementById('theme-lottie-text')?.value || 'Brewing DAILY2KART...').trim();
+
+    let ov = document.getElementById('admin-lottie-preview-overlay');
+    if (ov) ov.remove();
+    ov = document.createElement('div');
+    ov.id = 'admin-lottie-preview-overlay';
+    ov.className = 'fixed inset-0 z-[85] bg-stone-950/80 backdrop-blur-sm flex items-center justify-center p-4';
+    ov.onclick = (e) => { if (e.target === ov) ov.remove(); };
+    ov.innerHTML = `
+      <div class="bg-white rounded-3xl border border-amber-200 shadow-2xl px-7 py-6 max-w-xs w-full text-center space-y-3">
+        <div id="admin-lottie-stage" class="w-32 h-32 mx-auto flex items-center justify-center text-4xl">☕</div>
+        <div class="text-sm font-extrabold text-stone-900">${API.escapeHTML(loadingText)}</div>
+        <div id="admin-lottie-status" class="text-[11px] text-stone-500">${lottieUrl ? 'Loading Google Drive Lottie JSON...' : 'Built-in DAILY2KART Chai Pour Animation'}</div>
+        <button type="button" onclick="document.getElementById('admin-lottie-preview-overlay')?.remove()" class="w-full py-2 rounded-xl bg-stone-900 text-white text-xs font-extrabold">Close Preview</button>
+      </div>
+    `;
+    document.body.appendChild(ov);
+
+    if (lottieUrl && typeof window.lottie !== 'undefined') {
+      const res = await API.fetchLottieJson(lottieUrl);
+      const stg = document.getElementById('admin-lottie-stage');
+      const stTxt = document.getElementById('admin-lottie-status');
+      if (res && res.ok && res.lottie && stg) {
+        stg.innerHTML = '';
+        window.lottie.loadAnimation({ container: stg, renderer: 'svg', loop: true, autoplay: true, animationData: res.lottie });
+        if (stTxt) stTxt.textContent = '✅ Custom Google Drive Lottie JSON Live!';
+      } else if (stTxt) {
+        stTxt.textContent = '⚠️ ' + ((res && res.error) || 'Fallback to built-in Chai animation (Check Drive "Anyone with link -> Viewer")');
+      }
+    }
+  };
+
+  window.saveBuyerThemeStudioSettings = async function () {
+    const buyer_theme = {
+      headerColor: document.getElementById('theme-color-header')?.value || '#24120a',
+      primaryColor: document.getElementById('theme-color-primary')?.value || '#d97706',
+      accentColor: document.getElementById('theme-color-accent')?.value || '#f59e0b',
+      bgColor: document.getElementById('theme-color-bg')?.value || '#fffdf7'
+    };
+    const buyer_loader = {
+      enabled: Boolean(document.getElementById('theme-lottie-enabled')?.checked),
+      lottieUrl: (document.getElementById('theme-lottie-url')?.value || '').trim(),
+      loadingText: (document.getElementById('theme-lottie-text')?.value || 'Brewing DAILY2KART...').trim()
+    };
+    const res = await API.pushMutation('saveSettings', { settings: { buyer_theme, buyer_loader } });
+    if (res && res.ok === false && res.error) { showToast(res.error, 'error'); return; }
+    showSuccessOkPopup('Successful ✔', 'Buyer Theme Studio & Lottie Loading settings synced live!');
+  };
+
+  function getWhatsappSlipConfig() {
+    const st = API.getState();
+    const raw = (st.settings && st.settings.whatsapp_slip_config) || {};
+    return {
+      enabled: raw.enabled !== false,
+      triggerMode: raw.triggerMode === 'direct' ? 'direct' : 'popup',
+      countryCode: String(raw.countryCode || '91').replace(/\D/g, '') || '91',
+      allowBlankPhone: raw.allowBlankPhone !== false,
+      language: raw.language || 'Hinglish',
+      attachDrivePdf: raw.attachDrivePdf !== false,
+      footerNote: raw.footerNote || 'Dhanyawad — DAILY2KART'
+    };
+  }
+
+  function populateWhatsappAlertsInputs(st) {
+    const wa = getWhatsappSlipConfig();
+    const gm = (st.settings && st.settings.gmail_alerts_config) || { newOnlineOrder: true, counterBillPdf: false, deliveredPdfReceipt: true };
+    const tg = (st.settings && st.settings.telegram_config) || { enabled: false, botToken: '', chatId: '', alertNewOrder: true, alertCodDeposit: true };
+
+    const setVal = (id, v) => { const el = document.getElementById(id); if (el && document.activeElement !== el) el.value = v; };
+    const setChk = (id, v) => { const el = document.getElementById(id); if (el && document.activeElement !== el) el.checked = Boolean(v); };
+
+    setChk('wa-slip-enabled', wa.enabled);
+    setVal('wa-slip-trigger-mode', wa.triggerMode);
+    setVal('wa-slip-lang', wa.language);
+    setVal('wa-slip-cc', wa.countryCode);
+    setVal('wa-slip-footer', wa.footerNote);
+    setChk('wa-slip-pdf-enabled', wa.attachDrivePdf);
+    setChk('wa-slip-allow-blank', wa.allowBlankPhone);
+
+    setChk('gmail-alert-new-order', gm.newOnlineOrder !== false);
+    setChk('gmail-alert-counter-pdf', Boolean(gm.counterBillPdf));
+    setChk('gmail-alert-delivered-pdf', gm.deliveredPdfReceipt !== false);
+
+    setChk('tg-alert-enabled', Boolean(tg.enabled));
+    setVal('tg-bot-token', tg.botToken || '');
+    setVal('tg-chat-id', tg.chatId || '');
+    setChk('tg-alert-new-order', tg.alertNewOrder !== false);
+    setChk('tg-alert-cod', tg.alertCodDeposit !== false);
+  }
+
+  window.saveWhatsappAndAlertsSettings = async function () {
+    const whatsapp_slip_config = {
+      enabled: Boolean(document.getElementById('wa-slip-enabled')?.checked),
+      triggerMode: document.getElementById('wa-slip-trigger-mode')?.value || 'popup',
+      language: document.getElementById('wa-slip-lang')?.value || 'Hinglish',
+      countryCode: String(document.getElementById('wa-slip-cc')?.value || '91').replace(/\D/g, '') || '91',
+      footerNote: (document.getElementById('wa-slip-footer')?.value || 'Dhanyawad — DAILY2KART').trim(),
+      attachDrivePdf: Boolean(document.getElementById('wa-slip-pdf-enabled')?.checked),
+      allowBlankPhone: Boolean(document.getElementById('wa-slip-allow-blank')?.checked)
+    };
+    const gmail_alerts_config = {
+      newOnlineOrder: Boolean(document.getElementById('gmail-alert-new-order')?.checked),
+      counterBillPdf: Boolean(document.getElementById('gmail-alert-counter-pdf')?.checked),
+      deliveredPdfReceipt: Boolean(document.getElementById('gmail-alert-delivered-pdf')?.checked)
+    };
+    const telegram_config = {
+      enabled: Boolean(document.getElementById('tg-alert-enabled')?.checked),
+      botToken: (document.getElementById('tg-bot-token')?.value || '').trim(),
+      chatId: (document.getElementById('tg-chat-id')?.value || '').trim(),
+      alertNewOrder: Boolean(document.getElementById('tg-alert-new-order')?.checked),
+      alertCodDeposit: Boolean(document.getElementById('tg-alert-cod')?.checked)
+    };
+    const res = await API.pushMutation('saveSettings', {
+      settings: { whatsapp_slip_config, gmail_alerts_config, telegram_config }
+    });
+    if (res && res.ok === false && res.error) { showToast(res.error, 'error'); return; }
+    showSuccessOkPopup('Successful ✔', 'WhatsApp Slip, Gmail Quota Guard & Telegram Alerts saved!');
+  };
+
+  window.testTelegramAlertAction = async function () {
+    await saveWhatsappAndAlertsSettings();
+    const res = await API.pushMutation('testTelegramAlert', {});
+    if (res && res.ok) showToast('✅ Telegram test alert sent!', 'success');
+    else showToast('Telegram test failed: ' + ((res && res.error) || 'Check Bot Token & Chat ID'), 'error');
+  };
+
+  function buildWhatsAppSlipText(order, pdfUrl, cfg) {
+    const cafeName = API.getState().settings?.header_cms?.cafeName || 'DAILY2KART';
+    const itemsLines = (order.items || []).map(i => `• ${i.qty}× ${i.name} — ₹${(Number(i.price) * Number(i.qty)).toFixed(2)}`).join('\n');
+    const tot = Number(order.totalAmount || 0).toFixed(2);
+    const lang = cfg.language || 'Hinglish';
+
+    let headerLine = `*${cafeName}* — Order Bill`;
+    let greetLine = `Token *#${order.token}* (${order.id})`;
+    let totalLabel = `Grand Total (${order.paymentMethod})`;
+    let pdfLabel = '📄 PDF Bill Download:';
+
+    if (lang === 'Hindi') {
+      headerLine = `*${cafeName}* — बिल रसीद`;
+      greetLine = `टोकन *#${order.token}* (${order.id}) • ग्राहक: ${order.buyerName || 'ग्राहक'}`;
+      totalLabel = `कुल राशि (${order.paymentMethod})`;
+      pdfLabel = '📄 PDF बिल डाउनलोड करें:';
+    } else if (lang === 'Hinglish') {
+      headerLine = `*${cafeName}* — Digital Bill`;
+      greetLine = `Namaste ${order.buyerName || 'Ji'}! Aapka Token *#${order.token}* (${order.id})`;
+      totalLabel = `Total Amount (${order.paymentMethod})`;
+      pdfLabel = '📄 PDF Bill Download:';
+    } else {
+      greetLine = `Hello ${order.buyerName || 'Customer'}, Token *#${order.token}* (${order.id})`;
+    }
+
+    return [
+      headerLine,
+      greetLine,
+      `Date: ${order.date || ''} ${order.time || ''} | Mode: ${order.mode || 'Dine-In'}`,
+      '--------------------',
+      itemsLines,
+      '--------------------',
+      `*${totalLabel}: ₹${tot}*`,
+      pdfUrl ? `\n${pdfLabel}\n${pdfUrl}` : '',
+      cfg.footerNote ? `\n${cfg.footerNote}` : ''
+    ].filter(Boolean).join('\n');
+  }
+
+  async function dispatchOrderToWhatsApp(order, existingWin = null) {
+    if (!order) return;
+    const cfg = getWhatsappSlipConfig();
+    const digits10 = String(order.buyerPhone || '').replace(/\D/g, '').slice(-10);
+    if (digits10.length !== 10 && !cfg.allowBlankPhone) {
+      if (existingWin) try { existingWin.close(); } catch (_) {}
+      showToast('Customer 10-digit phone number missing — WhatsApp slip skipped', 'info');
+      return;
+    }
+
+    // Open blank window synchronously if caller didn't pre-open it (0% popup blocker!)
+    const targetWin = existingWin || window.open('about:blank', '_blank');
+    if (targetWin && !existingWin) {
+      try { targetWin.document.write('<div style="font-family:sans-serif;padding:24px;text-align:center;"><h3>Generating PDF &amp; Opening WhatsApp...</h3></div>'); } catch (_) {}
+    }
+
+    let pdfUrl = orderPdfLinkCache[order.id] || '';
+    if (cfg.attachDrivePdf && !pdfUrl && API.hasCloudEndpoint()) {
+      try {
+        const pdfRes = await API.pushMutation('generateOrderBillPdf', { orderId: order.id, order });
+        if (pdfRes && pdfRes.result && pdfRes.result.pdfUrl) {
+          pdfUrl = pdfRes.result.pdfUrl;
+          orderPdfLinkCache[order.id] = pdfUrl;
+        }
+      } catch (_) {}
+    }
+
+    const msg = buildWhatsAppSlipText(order, pdfUrl, cfg);
+    const waBase = digits10.length === 10
+      ? `https://wa.me/${cfg.countryCode}${digits10}?text=${encodeURIComponent(msg)}`
+      : `https://wa.me/?text=${encodeURIComponent(msg)}`;
+
+    if (targetWin) {
+      targetWin.location.href = waBase;
+    } else {
+      window.open(waBase, '_blank', 'noopener');
+    }
+  }
+
+  window.sendActiveReceiptToWhatsApp = function () {
+    if (!activeReceiptOrderForWa) { showToast('No active bill selected', 'error'); return; }
+    dispatchOrderToWhatsApp(activeReceiptOrderForWa, null);
+  };
+
+  window.sendOrderSlipToWhatsAppById = function (orderId) {
+    const order = (API.getState().orders || []).find(o => String(o.id) === String(orderId));
+    if (!order) { showToast('Order not found', 'error'); return; }
+    dispatchOrderToWhatsApp(order, null);
+  };
+
   window.addEventListener('DOMContentLoaded', () => {
     try {
       const mParam = new URLSearchParams(window.location.search || '').get('mod');
@@ -6670,15 +7061,22 @@
     } catch (_) {}
     updateSoundButtonUI();
     const activeAdmin = getActiveAdmin();
-    if (activeAdmin) {
+    if (activeAdmin && API.getAuthToken('admin')) {
       document.getElementById('admin-lock-screen').classList.add('hidden');
       applyAdminRolePermissions(activeAdmin);
+      resetAdminInactivityTimer();
+    } else if (activeAdmin) {
+      sessionStorage.removeItem(K.ACTIVE_ADMIN_SESSION);
     }
 
     API.startAutoSync({
       role: 'syncAdmin',
       intervalMs: CFG.ADMIN_SYNC_INTERVAL_MS,
       onUpdate: (_state, meta) => {
+        if (meta && meta.source === 'auth_required') {
+          lockAdminPortal();
+          return;
+        }
         if (meta && meta.hasNewPendingOrder) {
           playOrderBell();
           showToast('🔔 New Online Order arrived!', 'success');

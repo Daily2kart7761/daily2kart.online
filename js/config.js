@@ -1,10 +1,10 @@
 /**
  * ============================================================================
- * js/config.js — CENTRAL CONFIGURATION FOR BUYER & ADMIN PORTALS (V6.20.91 - LIVE)
+ * js/config.js — CENTRAL CONFIGURATION FOR BUYER & ADMIN PORTALS (V6.20.92 - LIVE)
  * ============================================================================
  */
 window.POS_CONFIG = {
-  // Code-Locked Payment Gateway Configuration (V6.19 — Managed in code, not Admin UI)
+  // Code-Locked Payment Gateway Configuration (Managed in code, secrets in Apps Script Properties)
   PAYMENT_GATEWAY: {
     enabled: true,
     provider: 'Cashfree',
@@ -14,11 +14,8 @@ window.POS_CONFIG = {
     buttonLabel: 'PAY ONLINE'
   },
 
-  // Default Master Owner PIN (Always works alongside Google Sheet Admins PINs)
-  DEFAULT_OWNER_PIN: '2026',
-
   // Deployed Google Apps Script Web App URL
-  DEFAULT_GAS_URL: 'https://script.google.com/macros/s/AKfycbxYRRT7ZB5XIJoZnDrYxUeYcrgiiRwevCIu4HtPXQOvoRPD43drTCOi5ILKIretyIJp/exec',
+  DEFAULT_GAS_URL: 'https://script.google.com/macros/s/AKfycbzpQsqeTnBf5XtPmNC2kehCQrE1ieNPaEV_AqGRH1j4bYInKYs5RYQOA22DajMKhNQ/exec',
 
   // Optional direct Google Sheet URL for quick-open button
   DEFAULT_SHEET_URL: 'https://docs.google.com/spreadsheets/d/17qZTXGvpJeq73e_a0KMsFYdJyxcuyM6qcEt77CDBWLg/edit',
@@ -27,13 +24,14 @@ window.POS_CONFIG = {
   ADMIN_SYNC_INTERVAL_MS: 3000,
   BUYER_SYNC_INTERVAL_MS: 3000,
 
-  // LocalStorage Keys (Shared across / and /admin)
+  // LocalStorage / SessionStorage Keys (Shared across /, /admin, /delivery, /staff)
   STORAGE_KEYS: {
     CUSTOM_GAS_URL: 'cc_erp_custom_gas_url_v6',
     CUSTOM_SHEET_URL: 'cc_erp_custom_sheet_url_v6',
     CATEGORIES: 'cc_erp_categories_v6',
     ITEMS: 'cc_erp_items_v6',
     ORDERS: 'cc_erp_orders_v6',
+    PUBLIC_ORDER_STATUS: 'cc_erp_public_order_status_v6',
     ADMINS: 'cc_erp_admins_v6',
     SETTINGS: 'cc_erp_settings_v6',
     LEDGERS: 'cc_erp_ledgers_v6',
@@ -55,6 +53,12 @@ window.POS_CONFIG = {
     STAFF_MEMBERS: 'cc_erp_staff_members_v6',
     STAFF_ATTENDANCE: 'cc_erp_staff_attendance_v6',
     STAFF_PAYROLL: 'cc_erp_staff_payroll_v6',
-    ACTIVE_STAFF_SESSION: 'cc_erp_active_staff_v6'
+    ACTIVE_STAFF_SESSION: 'cc_erp_active_staff_v6',
+    AUTH_TOKEN_ADMIN: 'cc_erp_auth_token_admin_v6',
+    AUTH_TOKEN_DELIVERY: 'cc_erp_auth_token_delivery_v6',
+    AUTH_TOKEN_STAFF: 'cc_erp_auth_token_staff_v6',
+    AUTH_TOKEN_BUYER: 'cc_erp_auth_token_buyer_v6',
+    BUYER_THEME_CACHE: 'cc_erp_buyer_theme_cache_v6',
+    LOTTIE_CACHE: 'cc_erp_lottie_json_cache_v6'
   }
 };

@@ -119,3 +119,42 @@ header {
 .cafe-steam-line {
   animation: cafeSteamRise 1.6s ease-out infinite;
 }
+
+/* === BUYER THEME STUDIO LIVE CSS VARIABLES (V6.20.92) === */
+:root {
+  --d2k-header: #24120a;
+  --d2k-header-text: #ffffff;
+  --d2k-primary: #d97706;
+  --d2k-primary-text: #ffffff;
+  --d2k-accent: #f59e0b;
+  --d2k-accent-text: #1c1917;
+  --d2k-bg: #fffdf7;
+  --d2k-bg-text: #1c1917;
+}
+body.d2k-custom-theme {
+  background: var(--d2k-bg) !important;
+  color: var(--d2k-bg-text);
+}
+body.d2k-custom-theme header {
+  background: var(--d2k-header) !important;
+  color: var(--d2k-header-text) !important;
+}
+body.d2k-custom-theme #buyer-header-name,
+body.d2k-custom-theme #buyer-header-subline {
+  color: var(--d2k-header-text) !important;
+}
+body.d2k-custom-theme #btn-place-order:not(:disabled),
+body.d2k-custom-theme #buyer-menu-grid button[onclick^="addToCart"] {
+  background: var(--d2k-primary) !important;
+  color: var(--d2k-primary-text) !important;
+  border-color: transparent !important;
+}
+body.d2k-custom-theme #buyer-category-tabs button.bg-amber-600 {
+  background: var(--d2k-primary) !important;
+  color: var(--d2k-primary-text) !important;
+}
+body.d2k-custom-theme #buyer-hero-carousel .bg-amber-400,
+body.d2k-custom-theme #mobile-floating-cart-bar button {
+  background: var(--d2k-accent) !important;
+  color: var(--d2k-accent-text) !important;
+}

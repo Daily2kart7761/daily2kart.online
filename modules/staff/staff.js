@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * modules/staff/staff.js — DEDICATED STAFF ATTENDANCE & GPS PORTAL (/staff) (V6.20.91)
+ * modules/staff/staff.js — DEDICATED STAFF ATTENDANCE & GPS PORTAL (/staff) (V6.20.92)
  * ============================================================================
  */
 (function () {
@@ -202,9 +202,15 @@
 
     const staff = (st.staffMembers || []).find(s => String(s.id) === String(staffId));
     if (!staff) { showToast('Select a staff member first', 'error'); return; }
-    if (String(staff.pin || '').trim() !== pin) {
-      showToast('Invalid 4-digit Staff PIN', 'error');
-      return;
+    if (!pin) { showToast('Enter your Staff PIN', 'error'); return; }
+    if (API.hasCloudEndpoint()) {
+      const loginRes = await API.pushMutation('staffLogin', { staffId: staff.id, pin });
+      const lp = (loginRes && loginRes.result) || loginRes || {};
+      if (!loginRes || loginRes.ok === false || lp.ok === false || !lp.authToken) {
+        showToast(lp.error || loginRes.error || 'Invalid Staff PIN', 'error');
+        return;
+      }
+      API.setAuthToken('staff', lp.authToken);
     }
 
     if (!latestGps.lat || !latestGps.lng) {
@@ -240,11 +246,18 @@
     const st = API.getState();
     const mgrPin = String(document.getElementById('stf-mgr-pin')?.value || '').trim();
     const dateStr = document.getElementById('stf-att-date')?.value || API.getLocalISODate(0);
-    const activeAdmins = (st.admins || []).filter(a => a.active !== false && ['Owner', 'Manager'].includes(String(a.role || '').trim()));
-    const validMgr = activeAdmins.some(a => String(a.pin || '').trim() === mgrPin) || mgrPin === String(CFG.DEFAULT_OWNER_PIN || '2026');
-    if (!validMgr) {
-      showToast('Valid Owner/Manager PIN required to bulk-save all staff attendance', 'error');
+    if (!mgrPin) {
+      showToast('Enter Owner / Manager Passcode (e.g. Nir@2026)', 'error');
       return;
+    }
+    if (API.hasCloudEndpoint()) {
+      const admRes = await API.pushMutation('adminLogin', { pin: mgrPin });
+      const ap = (admRes && admRes.result) || admRes || {};
+      if (!admRes || admRes.ok === false || ap.ok === false || !ap.authToken || !['Owner', 'Manager'].includes(ap.admin && ap.admin.role)) {
+        showToast(ap.error || 'Valid Owner / Manager Passcode required', 'error');
+        return;
+      }
+      API.setAuthToken('staff', ap.authToken);
     }
 
     if (!latestGps.lat || !latestGps.lng) {
