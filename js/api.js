@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.90 - LIVE)
+ * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.91 - LIVE)
  * ============================================================================
  */
 
@@ -601,7 +601,7 @@
   }
 
   function enqueueOfflineMutation(action, payload) {
-    if (!action || ['createPaymentSession', 'verifyPaymentSession', 'testCashfreeConnection', 'sendBuyerResetOtp', 'verifyBuyerResetOtp'].includes(action)) {
+    if (!action || ['createPaymentSession', 'verifyPaymentSession', 'testCashfreeConnection', 'sendBuyerResetOtp', 'verifyBuyerResetOtp', 'cleanupLegacyCodDuplicates'].includes(action)) {
       return;
     }
     const q = getOfflineOutbox();
@@ -731,6 +731,14 @@
       const json = await res.json();
       if (!json.ok) throw new Error(json.error || 'Push failed');
 
+      if (action === 'addAccountingEntry' && json.result && json.result.voucherNo && localResult && localResult.voucherNo && json.result.voucherNo !== localResult.voucherNo) {
+        const stAcc = getState();
+        stAcc.accountingEntries = stAcc.accountingEntries.map(e =>
+          String(e.voucherNo || '') === String(localResult.voucherNo) ? Object.assign({}, e, { voucherNo: json.result.voucherNo }) : e
+        );
+        localStorage.setItem(K.ACCOUNTING_ENTRIES, JSON.stringify(stAcc.accountingEntries));
+      }
+
       if (action === 'saveStaffMember' && json.result) {
         const st = getState();
         const sIdx = st.staffMembers.findIndex(x => String(x.id) === String(json.result.id));
@@ -742,11 +750,25 @@
 
       if (action === 'createOrder' && json.result) {
         const st = getState();
-        const idx = st.orders.findIndex(o => o.id === localResult.id);
+        const idx = st.orders.findIndex(o =>
+          (localResult && String(o.id) === String(localResult.id)) ||
+          (payload.order && payload.order.clientRequestId && o.clientRequestId === payload.order.clientRequestId)
+        );
         if (idx !== -1) {
           st.orders[idx] = json.result;
-          localStorage.setItem(K.ORDERS, JSON.stringify(st.orders));
+        } else if (!st.orders.some(o => String(o.id) === String(json.result.id))) {
+          st.orders.push(json.result);
         }
+        const tokNum = Number(json.result.token || 0);
+        if (tokNum >= Number(st.settings.next_token_num || 101)) {
+          st.settings.next_token_num = tokNum + 1;
+        }
+        const mOrd = String(json.result.id || '').match(/^ORD-(\d+)$/i);
+        if (mOrd && Number(mOrd[1]) >= Number(st.settings.next_order_num || 1001)) {
+          st.settings.next_order_num = Number(mOrd[1]) + 1;
+        }
+        localStorage.setItem(K.ORDERS, JSON.stringify(st.orders));
+        localStorage.setItem(K.SETTINGS, JSON.stringify(st.settings));
       }
 
       if (['createSupportTicket', 'replySupportTicket', 'resolveSupportTicket', 'reopenSupportTicket'].includes(action) && json.result && K.SUPPORT_TICKETS) {
@@ -1024,11 +1046,21 @@
     const now = new Date().toISOString();
 
     if (action === 'createOrder') {
-      const nextToken = Number(st.settings.next_token_num || 101);
+      let maxOrd = 1000;
+      let maxTok = 100;
+      (st.orders || []).forEach(o => {
+        const m = String((o && o.id) || '').match(/^ORD-(\d+)$/i);
+        if (m && Number(m[1]) > maxOrd) maxOrd = Number(m[1]);
+        const t = Number((o && o.token) || 0);
+        if (Number.isFinite(t) && t > maxTok) maxTok = t;
+      });
+      const nextOrderNum = Math.max(Number(st.settings.next_order_num || 1001), maxOrd + 1);
+      const nextToken = Math.max(Number(st.settings.next_token_num || 101), maxTok + 1);
+      st.settings.next_order_num = nextOrderNum + 1;
       st.settings.next_token_num = nextToken + 1;
       const newOrder = {
         ...payload.order,
-        id: payload.order.id || ('ORD-' + Date.now().toString().slice(-6)),
+        id: 'ORD-' + String(nextOrderNum),
         token: nextToken,
         updatedAt: now
       };
@@ -1865,7 +1897,7 @@
       const p = Object.assign({}, payload.payroll || payload, {
         payStatus: 'Paid',
         paidDate: payload.paidDate || getLocalISODate(0),
-        voucherNo: (payload.payroll && payload.payroll.voucherNo) || ('SAL-' + Date.now().toString().slice(-5)),
+        voucherNo: (payload.payroll && payload.payroll.voucherNo) || ('PAY-SAL-' + Date.now().toString().slice(-4)),
         updatedAt: now
       });
       const idx = st.staffPayroll.findIndex(x => String(x.id) === String(p.id));

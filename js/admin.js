@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.90 - LIVE)
+ * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.91 - LIVE)
  * ============================================================================
  */
 
@@ -205,7 +205,7 @@
 
 
   window.backupDatabaseJson = function () {
-    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.90', state: API.getState() };
+    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.91', state: API.getState() };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -530,6 +530,8 @@
   }
 
   function populateDynamicAccountDropdowns() {
+    const entryTypeCur = document.getElementById('acc-entry-type')?.value || 'expense_dr';
+    if (entryTypeCur === 'journal_jv') return;
     const accounts = getCashBankAccountsList();
     const modeSel = document.getElementById('acc-entry-mode');
     if (modeSel) {
@@ -1073,9 +1075,9 @@
     }
   }
 
-  let daybookLeftPage = 1;
-  let daybookRightPage = 1;
-  const DAYBOOK_PAGE_SIZE = 5;
+  let daybookPage = 1;
+  let daybookPageSize = 10;
+  let daybookViewMode = 'detailed'; // 'detailed' (Journal style) | 'compact' (Tally 1-row style)
 
   function addDaysToIsoDate(isoStr, deltaDays) {
     const base = isoStr && /^\d{4}-\d{2}-\d{2}$/.test(isoStr)
@@ -1088,93 +1090,80 @@
     return `${y}-${m}-${d}`;
   }
 
+  window.setDaybookViewMode = function (mode) {
+    daybookViewMode = mode === 'compact' ? 'compact' : 'detailed';
+    const dBtn = document.getElementById('db-view-detailed-btn');
+    const cBtn = document.getElementById('db-view-compact-btn');
+    if (dBtn) {
+      dBtn.className = daybookViewMode === 'detailed'
+        ? 'px-2.5 py-1 rounded-lg bg-stone-900 text-white font-extrabold transition'
+        : 'px-2.5 py-1 rounded-lg text-stone-700 hover:bg-white font-bold transition';
+    }
+    if (cBtn) {
+      cBtn.className = daybookViewMode === 'compact'
+        ? 'px-2.5 py-1 rounded-lg bg-stone-900 text-white font-extrabold transition'
+        : 'px-2.5 py-1 rounded-lg text-stone-700 hover:bg-white font-bold transition';
+    }
+    renderDaybookUnifiedReport(false);
+  };
+
   window.setDaybookQuickDate = function (which) {
     const fEl = document.getElementById('daybook-from-date');
     const tEl = document.getElementById('daybook-to-date');
-    const targetIso = which === 'tomorrow'
-      ? addDaysToIsoDate(API.getLocalISODate(0), 1)
-      : API.getLocalISODate(0);
-    if (fEl) fEl.value = targetIso;
-    if (tEl) tEl.value = targetIso;
-    daybookLeftPage = 1;
-    daybookRightPage = 1;
-    renderDaybookSplitReport();
+    const todayIso = API.getLocalISODate(0);
+    if (which === 'last7') {
+      if (fEl) fEl.value = addDaysToIsoDate(todayIso, -6);
+      if (tEl) tEl.value = todayIso;
+    } else if (which === 'month') {
+      if (fEl) fEl.value = todayIso.slice(0, 7) + '-01';
+      if (tEl) tEl.value = todayIso;
+    } else {
+      if (fEl) fEl.value = todayIso;
+      if (tEl) tEl.value = todayIso;
+    }
+    daybookPage = 1;
+    renderDaybookUnifiedReport(true);
   };
 
-  window.setDaybookPage = function (side, pageNum) {
-    if (side === 'left') daybookLeftPage = Math.max(1, Number(pageNum) || 1);
-    else daybookRightPage = Math.max(1, Number(pageNum) || 1);
-    renderDaybookSplitReport();
+  window.setDaybookUnifiedPage = function (p) {
+    daybookPage = Math.max(1, Number(p) || 1);
+    renderDaybookUnifiedReport(false);
   };
 
-  function renderDaybookSidePagination(containerId, side, totalItems, curPage) {
-    const el = document.getElementById(containerId);
-    if (!el) return;
-    const totalPages = Math.max(1, Math.ceil(totalItems / DAYBOOK_PAGE_SIZE));
-    const safePage = Math.min(totalPages, Math.max(1, curPage));
-    if (side === 'left') daybookLeftPage = safePage;
-    else daybookRightPage = safePage;
+  window.setDaybookUnifiedPageSize = function (sz) {
+    daybookPageSize = Math.max(5, Number(sz) || 10);
+    daybookPage = 1;
+    renderDaybookUnifiedReport(false);
+  };
 
-    if (totalItems <= DAYBOOK_PAGE_SIZE) {
-      el.innerHTML = `<span class="text-stone-400 font-mono">${totalItems} row${totalItems === 1 ? '' : 's'}</span>`;
-      return;
+  function classifyDaybookVoucherType(voucherNo, lines) {
+    const vUp = String(voucherNo || '').trim().toUpperCase();
+    if (vUp.startsWith('CNT-')) return 'Contra';
+    if (vUp.startsWith('SALE-')) return 'Sales';
+    if (vUp.startsWith('PUR-')) return 'Purchase';
+    if (vUp.startsWith('RCP-') || vUp.startsWith('COD-') || vUp.startsWith('CAP-')) return 'Receipt';
+    if (vUp.startsWith('EXP-') || vUp.startsWith('PAY-SAL-') || vUp.startsWith('SAL-')) return 'Payment';
+    if (vUp.startsWith('JRN-') || vUp.startsWith('CLS-') || vUp.startsWith('REV-')) return 'Journal';
+    if (vUp.startsWith('SUP-')) {
+      const hasCredit = (lines || []).some(l => String(l.paymentMode || '').toLowerCase() === 'credit');
+      if (hasCredit) return 'Purchase';
+      const hasCashDr = (lines || []).some(l => String(l.ledgerId || '') === 'LDG-5' && String(l.entrySide || '') === 'Dr');
+      return hasCashDr ? 'Receipt' : 'Payment';
     }
-
-    const nums = [];
-    for (let p = 1; p <= totalPages; p++) {
-      nums.push(
-        `<button type="button" onclick="setDaybookPage('${side}', ${p})" class="px-2 py-0.5 rounded font-mono font-bold ${p === safePage ? 'bg-stone-900 text-white' : 'bg-stone-200/70 hover:bg-stone-300 text-stone-700'}">${p}</button>`
-      );
-    }
-
-    el.innerHTML = `
-      <div class="flex flex-wrap items-center gap-1">
-        <button type="button" onclick="setDaybookPage('${side}', 1)" ${safePage <= 1 ? 'disabled' : ''} class="px-2 py-0.5 rounded bg-stone-200/70 hover:bg-stone-300 disabled:opacity-40 font-mono font-bold">« First</button>
-        <button type="button" onclick="setDaybookPage('${side}', ${safePage - 1})" ${safePage <= 1 ? 'disabled' : ''} class="px-2 py-0.5 rounded bg-stone-200/70 hover:bg-stone-300 disabled:opacity-40 font-mono font-bold">‹ Prev</button>
-        ${nums.join('')}
-        <button type="button" onclick="setDaybookPage('${side}', ${safePage + 1})" ${safePage >= totalPages ? 'disabled' : ''} class="px-2 py-0.5 rounded bg-stone-200/70 hover:bg-stone-300 disabled:opacity-40 font-mono font-bold">Next ›</button>
-        <button type="button" onclick="setDaybookPage('${side}', ${totalPages})" ${safePage >= totalPages ? 'disabled' : ''} class="px-2 py-0.5 rounded bg-stone-200/70 hover:bg-stone-300 disabled:opacity-40 font-mono font-bold">Last »</button>
-      </div>
-      <span class="text-stone-500 font-mono">Page ${safePage}/${totalPages}</span>
-    `;
+    const types = new Set((lines || []).map(l => String(l.accountType || '').trim()));
+    if (types.has('Income')) return 'Receipt';
+    if (types.has('Expense')) return 'Payment';
+    return 'Journal';
   }
 
-  function computeCashInHandOpeningClosing(fromD, toD, st) {
-    const cbList = getCashBankAccountsList();
-    const cashAcc = cbList.find(a => String(a.id || '').trim() === 'CBA-CASH-DEFAULT' || String(a.subType || '').trim().toLowerCase() === 'cash');
-    const baseOpen = cashAcc ? Number(cashAcc.openingBalance || 0) : 0;
-    const allEntries = Array.isArray(st.accountingEntries) ? st.accountingEntries : [];
-    const allOrders = Array.isArray(st.orders) ? st.orders : [];
-
-    const cashEntries = allEntries.filter(e => cashAcc && entryMatchesCashBankAccount(e, cashAcc, allOrders));
-
-    let priorCashNet = 0;
-    let periodCashNet = 0;
-
-    cashEntries.forEach(e => {
-      const eDate = String(e.date || '').trim();
-      const amt = Number(e.amount || 0);
-      const delta = e.entrySide === 'Dr' ? amt : -amt;
-      if (fromD && eDate && eDate < fromD) {
-        priorCashNet = Number((priorCashNet + delta).toFixed(2));
-      } else if (fromD && eDate && (!toD || eDate <= toD)) {
-        periodCashNet = Number((periodCashNet + delta).toFixed(2));
-      } else if (!fromD && (!toD || eDate <= toD)) {
-        periodCashNet = Number((periodCashNet + delta).toFixed(2));
-      }
-    });
-
-    const cashOpening = Number((baseOpen + priorCashNet).toFixed(2));
-    const cashClosing = Number((cashOpening + periodCashNet).toFixed(2));
-    return { cashOpening, cashClosing };
+  function classifyDaybookPaymentBucket(rawMode) {
+    const m = String(rawMode || '').trim().toLowerCase();
+    if (!m || m === 'credit' || m.includes('receivable') || m.includes('baki')) return 'Credit';
+    if (m === 'cash' || m === 'cash in hand') return 'Cash';
+    return 'Bank/UPI';
   }
 
-  window.renderDaybookSplitReport = function () {
-    const leftBody = document.getElementById('daybook-receipt-tbody');
-    const rightBody = document.getElementById('daybook-payment-tbody');
-    const stripEl = document.getElementById('daybook-summary-strip');
-    if (!leftBody || !rightBody) return;
-
+  function computeUnifiedDaybookData() {
     const fEl = document.getElementById('daybook-from-date');
     const tEl = document.getElementById('daybook-to-date');
     const todayIso = API.getLocalISODate(0);
@@ -1183,144 +1172,360 @@
 
     const fromD = fEl ? fEl.value : '';
     const toD = tEl ? tEl.value : '';
-    const fDmy = document.getElementById('daybook-from-dmy');
-    const tDmy = document.getElementById('daybook-to-dmy');
-    if (fDmy) fDmy.textContent = formatIsoToDmy(fromD);
-    if (tDmy) tDmy.textContent = formatIsoToDmy(toD);
+    const vchTypeFilter = document.getElementById('daybook-vch-type-filter')?.value || 'All';
+    const modeFilter = document.getElementById('daybook-mode-filter')?.value || 'All';
+    const showReversed = Boolean(document.getElementById('daybook-show-reversed')?.checked);
 
     const st = API.getState();
-    const { cashOpening, cashClosing } = computeCashInHandOpeningClosing(fromD, toD, st);
-    const openLbl = document.getElementById('daybook-cash-opening-label');
-    const closeLbl = document.getElementById('daybook-cash-closing-label');
-    if (openLbl) openLbl.textContent = `Cash Opening (${formatIsoToDmy(fromD)}) : ₹${cashOpening.toFixed(2)}`;
-    if (closeLbl) closeLbl.textContent = `Cash Closing (${formatIsoToDmy(toD)}) : ₹${cashClosing.toFixed(2)}`;
+    const allEntries = Array.isArray(st.accountingEntries) ? st.accountingEntries : [];
 
-    const entriesList = (st.accountingEntries || []).filter(e => {
+    // Filter by date range and reversed visibility
+    const dateEntries = allEntries.filter(e => {
+      const amt = Number(e.amount || 0);
+      if (amt <= 0) return false;
       const d = String(e.date || '').trim();
       if (fromD && d && d < fromD) return false;
       if (toD && d && d > toD) return false;
+      const vNo = String(e.voucherNo || '').trim().toUpperCase();
+      if (!showReversed && vNo.startsWith('REV-')) return false;
       return true;
     });
 
-    const receipts = [];
-    const payments = [];
-
-    entriesList.forEach(e => {
-      const amt = Number(e.amount || 0);
-      if (amt <= 0) return;
-      const vid = String(e.id || '').trim();
-      const ldgId = String(e.ledgerId || '').trim();
-      const accType = String(e.accountType || '').trim();
-      const side = String(e.entrySide || '').trim();
-
-      if (vid.startsWith('VCH-CODREC-')) return;
-      if (vid.startsWith('VCH-UPIREV-')) {
-        payments.push(e);
-        return;
+    // Group chronologically by (date + voucherNo)
+    const groupMap = new Map();
+    dateEntries.forEach(e => {
+      const d = String(e.date || '').trim();
+      const vNo = String(e.voucherNo || e.id || 'JV').trim();
+      const key = `${d}__${vNo}`;
+      if (!groupMap.has(key)) {
+        groupMap.set(key, { key, date: d, voucherNo: vNo, lines: [] });
       }
-
-      if (side === 'Cr' && accType === 'Income') {
-        receipts.push(e);
-      } else if (side === 'Dr' && accType === 'Expense') {
-        payments.push(e);
-      } else if (side === 'Dr' && ldgId === 'LDG-7') {
-        payments.push(e);
-      } else if (side === 'Cr' && ldgId === 'LDG-7' && !vid.startsWith('VCH-PURVCR-')) {
-        receipts.push(e);
-      } else if (side === 'Cr' && ldgId === 'LDG-5' && !String(e.voucherNo || '').startsWith('SALE-#') && !vid.startsWith('VCH-PURPD-') && !vid.startsWith('VCH-SUPCB-')) {
-        payments.push(e);
-      } else if (side === 'Dr' && ldgId === 'LDG-5' && !vid.startsWith('VCH-CODREC-')) {
-        receipts.push(e);
-      }
+      groupMap.get(key).lines.push(e);
     });
 
-    const leftSum = receipts.reduce((s, r) => s + Number(r.amount || 0), 0);
-    const rightSum = payments.reduce((s, p) => s + Number(p.amount || 0), 0);
-    const netDiff = Number((leftSum - rightSum).toFixed(2));
+    const vouchers = [];
+    groupMap.forEach(g => {
+      // Order Dr lines first, then Cr lines
+      const sortedLines = [...g.lines].sort((a, b) => {
+        const sa = String(a.entrySide || '').trim() === 'Dr' ? 0 : 1;
+        const sb = String(b.entrySide || '').trim() === 'Dr' ? 0 : 1;
+        if (sa !== sb) return sa - sb;
+        return String(a.id || '').localeCompare(String(b.id || ''));
+      });
+      const vchType = classifyDaybookVoucherType(g.voucherNo, sortedLines);
+      const primaryMode = String((sortedLines.find(l => l.paymentMode) || {}).paymentMode || 'Cash in Hand').trim();
+      const modeBucket = classifyDaybookPaymentBucket(primaryMode);
 
-    const lBadge = document.getElementById('daybook-left-total-badge');
-    const rBadge = document.getElementById('daybook-right-total-badge');
-    if (lBadge) lBadge.textContent = `₹${leftSum.toFixed(2)}`;
-    if (rBadge) rBadge.textContent = `₹${rightSum.toFixed(2)}`;
+      if (vchTypeFilter !== 'All' && vchType !== vchTypeFilter) return;
+      if (modeFilter !== 'All' && modeBucket !== modeFilter) return;
+
+      let vDr = 0;
+      let vCr = 0;
+      sortedLines.forEach(l => {
+        const a = Number(l.amount || 0);
+        if (String(l.entrySide || '').trim() === 'Dr') vDr = Number((vDr + a).toFixed(2));
+        else vCr = Number((vCr + a).toFixed(2));
+      });
+      const drLine = sortedLines.find(l => String(l.entrySide || '').trim() === 'Dr') || sortedLines[0];
+      const crLine = sortedLines.find(l => String(l.entrySide || '').trim() === 'Cr') || sortedLines[sortedLines.length - 1];
+      const primaryNar = String((drLine && drLine.narration) || (crLine && crLine.narration) || '').trim();
+
+      vouchers.push({
+        date: g.date,
+        voucherNo: g.voucherNo,
+        voucherType: vchType,
+        paymentMode: primaryMode,
+        modeBucket,
+        narration: primaryNar,
+        drLine,
+        crLine,
+        lines: sortedLines,
+        totalDr: vDr,
+        totalCr: vCr,
+        isBalanced: Math.abs(vDr - vCr) <= 0.01
+      });
+    });
+
+    // Chronological sort: date ASC, voucherNo ASC
+    vouchers.sort((a, b) => {
+      const dc = String(a.date || '').localeCompare(String(b.date || ''));
+      if (dc !== 0) return dc;
+      return String(a.voucherNo || '').localeCompare(String(b.voucherNo || ''));
+    });
+
+    const grandDr = Number(vouchers.reduce((s, v) => s + v.totalDr, 0).toFixed(2));
+    const grandCr = Number(vouchers.reduce((s, v) => s + v.totalCr, 0).toFixed(2));
+    const diff = Number(Math.abs(grandDr - grandCr).toFixed(2));
+
+    return {
+      fromD,
+      toD,
+      vchTypeFilter,
+      modeFilter,
+      showReversed,
+      vouchers,
+      grandDr,
+      grandCr,
+      diff,
+      isBalanced: diff <= 0.01
+    };
+  }
+
+  function getDaybookTypeBadgeHtml(vType) {
+    const clsMap = {
+      Sales: 'bg-emerald-100 text-emerald-800 border-emerald-200',
+      Purchase: 'bg-amber-100 text-amber-900 border-amber-200',
+      Receipt: 'bg-sky-100 text-sky-800 border-sky-200',
+      Payment: 'bg-rose-100 text-rose-800 border-rose-200',
+      Contra: 'bg-teal-100 text-teal-800 border-teal-200',
+      Journal: 'bg-purple-100 text-purple-800 border-purple-200'
+    };
+    return `<span class="px-2 py-0.5 rounded-md border text-[10px] font-extrabold ${clsMap[vType] || 'bg-stone-100 text-stone-700 border-stone-200'}">${API.escapeHTML(vType)}</span>`;
+  }
+
+  window.renderDaybookUnifiedReport = function (resetPage = false) {
+    const tbody = document.getElementById('daybook-unified-tbody');
+    const tfoot = document.getElementById('daybook-unified-tfoot');
+    const stripEl = document.getElementById('daybook-summary-strip');
+    const pagEl = document.getElementById('daybook-pagination-bar');
+    if (!tbody) return;
+
+    if (resetPage) daybookPage = 1;
+    const db = computeUnifiedDaybookData();
+
+    const fDmy = document.getElementById('daybook-from-dmy');
+    const tDmy = document.getElementById('daybook-to-dmy');
+    if (fDmy) fDmy.textContent = formatIsoToDmy(db.fromD);
+    if (tDmy) tDmy.textContent = formatIsoToDmy(db.toD);
 
     if (stripEl) {
       stripEl.innerHTML = `
-        <div class="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-950">
-          <div class="text-[10px] font-sans font-bold uppercase text-emerald-700">Total Receipt / Income</div>
-          <div class="text-sm font-extrabold">₹${leftSum.toFixed(2)}</div>
+        <div class="p-2.5 rounded-xl bg-stone-50 border border-stone-200 text-stone-900">
+          <div class="text-[10px] font-sans font-bold uppercase text-stone-500">Vouchers in Period</div>
+          <div class="text-sm font-extrabold">${db.vouchers.length} <span class="text-[10px] font-normal text-stone-500">(${daybookViewMode === 'compact' ? 'Compact' : 'Detailed'})</span></div>
         </div>
         <div class="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-950">
-          <div class="text-[10px] font-sans font-bold uppercase text-rose-700">Total Payment / Expenses</div>
-          <div class="text-sm font-extrabold">₹${rightSum.toFixed(2)}</div>
+          <div class="text-[10px] font-sans font-bold uppercase text-rose-700">Total Debit (Dr)</div>
+          <div class="text-sm font-extrabold">₹${db.grandDr.toFixed(2)}</div>
         </div>
-        <div class="p-2.5 rounded-xl bg-stone-100 border border-stone-200 text-stone-900">
-          <div class="text-[10px] font-sans font-bold uppercase text-stone-600">Net Difference (Receipt − Payment)</div>
-          <div class="text-sm font-extrabold ${netDiff >= 0 ? 'text-emerald-700' : 'text-rose-700'}">₹${netDiff.toFixed(2)}</div>
+        <div class="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-950">
+          <div class="text-[10px] font-sans font-bold uppercase text-emerald-700">Total Credit (Cr)</div>
+          <div class="text-sm font-extrabold">₹${db.grandCr.toFixed(2)}</div>
+        </div>
+        <div class="p-2.5 rounded-xl border ${db.isBalanced ? 'bg-emerald-50 border-emerald-300 text-emerald-900' : 'bg-rose-50 border-rose-300 text-rose-900'}">
+          <div class="text-[10px] font-sans font-bold uppercase">${db.isBalanced ? 'Golden Check' : 'Mismatch Alert'}</div>
+          <div class="text-sm font-extrabold">${db.isBalanced ? '✅ Balanced (Dr == Cr)' : `⚠️ Diff: ₹${db.diff.toFixed(2)}`}</div>
         </div>
       `;
     }
 
-    const lTotalPages = Math.max(1, Math.ceil(receipts.length / DAYBOOK_PAGE_SIZE));
-    if (daybookLeftPage > lTotalPages) daybookLeftPage = lTotalPages;
-    const lStart = (daybookLeftPage - 1) * DAYBOOK_PAGE_SIZE;
-    const lSlice = receipts.slice(lStart, lStart + DAYBOOK_PAGE_SIZE);
+    const totalVouchers = db.vouchers.length;
+    const totalPages = Math.max(1, Math.ceil(totalVouchers / daybookPageSize));
+    if (daybookPage > totalPages) daybookPage = totalPages;
+    const vStart = (daybookPage - 1) * daybookPageSize;
+    const pageVouchers = db.vouchers.slice(vStart, vStart + daybookPageSize);
 
-    leftBody.innerHTML = lSlice.length
-      ? lSlice.map(r => `
-          <tr class="hover:bg-emerald-50/40">
-            <td class="py-2 px-2.5 font-mono whitespace-nowrap">${API.escapeHTML(r.date || '')}<div class="text-[10px] text-stone-400">${API.escapeHTML(r.voucherNo || '')}</div></td>
-            <td class="py-2 px-2.5 font-bold text-stone-800">${API.escapeHTML(r.ledgerName || '')}<div class="text-[10px] font-normal text-stone-500">${API.escapeHTML(r.paymentMode || '')}</div></td>
-            <td class="py-2 px-2.5 text-stone-600 max-w-[180px] truncate">${API.escapeHTML(r.narration || '')}</td>
-            <td class="py-2 px-2.5 text-right font-mono font-bold text-emerald-700 whitespace-nowrap">₹${Number(r.amount || 0).toFixed(2)}</td>
+    if (!pageVouchers.length) {
+      tbody.innerHTML = `<tr><td colspan="8" class="py-8 text-center text-stone-400">No vouchers found for selected date range and filters.</td></tr>`;
+    } else if (daybookViewMode === 'compact') {
+      // Compact View (Tally Style — 1 Row per Voucher)
+      tbody.innerHTML = pageVouchers.map(v => {
+        const drName = v.drLine ? `${v.drLine.ledgerName || v.drLine.ledgerId}` : '—';
+        const crName = v.crLine && v.crLine !== v.drLine ? `To ${v.crLine.ledgerName || v.crLine.ledgerId}` : '';
+        return `
+          <tr class="hover:bg-amber-50/40 ${!v.isBalanced ? 'bg-rose-50/40' : ''}">
+            <td class="py-2 px-2.5 font-mono whitespace-nowrap">${API.escapeHTML(formatIsoToDmy(v.date))}</td>
+            <td class="py-2 px-2.5 font-mono font-bold text-stone-900 whitespace-nowrap">${API.escapeHTML(v.voucherNo)}</td>
+            <td class="py-2 px-2.5 whitespace-nowrap">${getDaybookTypeBadgeHtml(v.voucherType)}</td>
+            <td class="py-2 px-2.5">
+              <div class="font-bold text-stone-900">${API.escapeHTML(drName)}</div>
+              ${crName ? `<div class="text-[10px] text-stone-500 pl-3">${API.escapeHTML(crName)}</div>` : ''}
+            </td>
+            <td class="py-2 px-2.5 text-stone-700 whitespace-nowrap">${API.escapeHTML(v.paymentMode)}</td>
+            <td class="py-2 px-2.5 text-stone-600 max-w-xs truncate" title="${API.escapeHTML(v.narration)}">${API.escapeHTML(v.narration)}</td>
+            <td class="py-2 px-2.5 text-right font-mono font-bold text-rose-700 whitespace-nowrap">₹${v.totalDr.toFixed(2)}</td>
+            <td class="py-2 px-2.5 text-right font-mono font-bold text-emerald-700 whitespace-nowrap">₹${v.totalCr.toFixed(2)}</td>
           </tr>
-        `).join('')
-      : `<tr><td colspan="4" class="py-6 text-center text-stone-400">No Receipt / Income entries for selected date.</td></tr>`;
+        `;
+      }).join('');
+    } else {
+      // Detailed View (Journal Style — Multi-Row per Voucher with indented "To <Ledger>" Cr line)
+      tbody.innerHTML = pageVouchers.map((v, vIdx) => {
+        const stripeCls = vIdx % 2 === 1 ? 'bg-stone-50/50' : 'bg-white';
+        return v.lines.map((ln, lIdx) => {
+          const isFirst = lIdx === 0;
+          const isCr = String(ln.entrySide || '').trim() === 'Cr';
+          const amt = Number(ln.amount || 0);
+          const groupLbl = ln.accountType ? `[${ln.accountType}]` : '';
+          return `
+            <tr class="${stripeCls} ${isFirst ? 'border-t-2 border-stone-200' : ''} hover:bg-amber-50/30">
+              <td class="py-1.5 px-2.5 font-mono whitespace-nowrap ${isFirst ? 'font-bold text-stone-900' : 'text-transparent select-none'}">${API.escapeHTML(formatIsoToDmy(v.date))}</td>
+              <td class="py-1.5 px-2.5 font-mono whitespace-nowrap ${isFirst ? 'font-bold text-stone-900' : 'text-stone-300 text-[10px]'}">${isFirst ? API.escapeHTML(v.voucherNo) : '↳'}</td>
+              <td class="py-1.5 px-2.5 whitespace-nowrap">${isFirst ? getDaybookTypeBadgeHtml(v.voucherType) : ''}</td>
+              <td class="py-1.5 px-2.5 ${isCr ? 'pl-7 text-stone-700' : 'font-bold text-stone-900'}">
+                ${isCr ? '<span class="text-emerald-700 font-extrabold mr-1">To</span>' : ''}${API.escapeHTML(ln.ledgerName || ln.ledgerId || '')}
+                <span class="text-[10px] font-normal text-stone-500 ml-1">${API.escapeHTML(groupLbl)}</span>
+              </td>
+              <td class="py-1.5 px-2.5 text-stone-600 whitespace-nowrap">${API.escapeHTML(ln.paymentMode || v.paymentMode)}</td>
+              <td class="py-1.5 px-2.5 text-stone-600 max-w-xs truncate" title="${API.escapeHTML(ln.narration || '')}">${API.escapeHTML(ln.narration || '')}</td>
+              <td class="py-1.5 px-2.5 text-right font-mono font-bold text-rose-700 whitespace-nowrap">${!isCr ? `₹${amt.toFixed(2)}` : '—'}</td>
+              <td class="py-1.5 px-2.5 text-right font-mono font-bold text-emerald-700 whitespace-nowrap">${isCr ? `₹${amt.toFixed(2)}` : '—'}</td>
+            </tr>
+          `;
+        }).join('');
+      }).join('');
+    }
 
-    renderDaybookSidePagination('daybook-receipt-pagination', 'left', receipts.length, daybookLeftPage);
+    if (tfoot) {
+      tfoot.innerHTML = `
+        <tr>
+          <td colspan="6" class="py-2.5 px-2.5 text-right uppercase text-stone-800">
+            DAYBOOK GRAND TOTAL (${totalVouchers} VOUCHER${totalVouchers === 1 ? '' : 'S'}) &bull; ${db.isBalanced ? '✅ BALANCED (DR == CR)' : `⚠️ DIFF: ₹${db.diff.toFixed(2)}`}
+          </td>
+          <td class="py-2.5 px-2.5 text-right text-rose-800 whitespace-nowrap">₹${db.grandDr.toFixed(2)}</td>
+          <td class="py-2.5 px-2.5 text-right text-emerald-800 whitespace-nowrap">₹${db.grandCr.toFixed(2)}</td>
+        </tr>
+      `;
+    }
 
-    const rTotalPages = Math.max(1, Math.ceil(payments.length / DAYBOOK_PAGE_SIZE));
-    if (daybookRightPage > rTotalPages) daybookRightPage = rTotalPages;
-    const rStart = (daybookRightPage - 1) * DAYBOOK_PAGE_SIZE;
-    const rSlice = payments.slice(rStart, rStart + DAYBOOK_PAGE_SIZE);
-
-    rightBody.innerHTML = rSlice.length
-      ? rSlice.map(p => `
-          <tr class="hover:bg-rose-50/40">
-            <td class="py-2 px-2.5 font-mono whitespace-nowrap">${API.escapeHTML(p.date || '')}<div class="text-[10px] text-stone-400">${API.escapeHTML(p.voucherNo || '')}</div></td>
-            <td class="py-2 px-2.5 font-bold text-stone-800">${API.escapeHTML(p.ledgerName || '')}<div class="text-[10px] font-normal text-stone-500">${API.escapeHTML(p.paymentMode || '')}</div></td>
-            <td class="py-2 px-2.5 text-stone-600 max-w-[180px] truncate">${API.escapeHTML(p.narration || '')}</td>
-            <td class="py-2 px-2.5 text-right font-mono font-bold text-rose-700 whitespace-nowrap">₹${Number(p.amount || 0).toFixed(2)}</td>
-          </tr>
-        `).join('')
-      : `<tr><td colspan="4" class="py-6 text-center text-stone-400">No Payment / Expense entries for selected date.</td></tr>`;
-
-    renderDaybookSidePagination('daybook-payment-pagination', 'right', payments.length, daybookRightPage);
+    if (pagEl) {
+      const nums = [];
+      for (let p = 1; p <= totalPages; p++) {
+        nums.push(`<button type="button" onclick="setDaybookUnifiedPage(${p})" class="px-2 py-0.5 rounded font-mono font-bold ${p === daybookPage ? 'bg-stone-900 text-white' : 'bg-stone-200/70 hover:bg-stone-300 text-stone-700'}">${p}</button>`);
+      }
+      pagEl.innerHTML = `
+        <div class="flex flex-wrap items-center gap-1">
+          <button type="button" onclick="setDaybookUnifiedPage(1)" ${daybookPage <= 1 ? 'disabled' : ''} class="px-2 py-0.5 rounded bg-stone-200/70 hover:bg-stone-300 disabled:opacity-40 font-mono font-bold">« First</button>
+          <button type="button" onclick="setDaybookUnifiedPage(${daybookPage - 1})" ${daybookPage <= 1 ? 'disabled' : ''} class="px-2 py-0.5 rounded bg-stone-200/70 hover:bg-stone-300 disabled:opacity-40 font-mono font-bold">‹ Prev</button>
+          ${nums.join('')}
+          <button type="button" onclick="setDaybookUnifiedPage(${daybookPage + 1})" ${daybookPage >= totalPages ? 'disabled' : ''} class="px-2 py-0.5 rounded bg-stone-200/70 hover:bg-stone-300 disabled:opacity-40 font-mono font-bold">Next ›</button>
+          <button type="button" onclick="setDaybookUnifiedPage(${totalPages})" ${daybookPage >= totalPages ? 'disabled' : ''} class="px-2 py-0.5 rounded bg-stone-200/70 hover:bg-stone-300 disabled:opacity-40 font-mono font-bold">Last »</button>
+        </div>
+        <div class="flex items-center gap-2 font-mono text-stone-600">
+          <label class="text-[11px]">Vouchers/Page:</label>
+          <select onchange="setDaybookUnifiedPageSize(this.value)" class="px-2 py-0.5 rounded-lg border border-stone-300 bg-white font-bold text-xs">
+            ${[10, 25, 50].map(sz => `<option value="${sz}" ${daybookPageSize === sz ? 'selected' : ''}>${sz}</option>`).join('')}
+          </select>
+          <span>Page ${daybookPage}/${totalPages} (${totalVouchers} vouchers)</span>
+        </div>
+      `;
+    }
   };
 
+  window.renderDaybookSplitReport = window.renderDaybookUnifiedReport;
+
   window.exportDaybookReportPdf = function () {
-    const el = document.getElementById('acc-daybook-printable');
-    if (!el) return;
-    const fromD = formatIsoToDmy(document.getElementById('daybook-from-date')?.value || '');
-    const toD = formatIsoToDmy(document.getElementById('daybook-to-date')?.value || '');
-    const win = window.open('', '_blank');
-    if (!win) { showToast('Allow pop-up to export DayBook PDF', 'error'); return; }
-    win.document.write(`
-      <html><head><title>DAILY2KART DayBook Report (${fromD} to ${toD})</title>
-      <style>
-        body { font-family: Arial, sans-serif; padding: 18px; color: #1c1917; font-size: 11px; }
-        h2 { margin: 0 0 4px 0; }
-        table { width: 100%; border-collapse: collapse; margin-top: 6px; }
-        th, td { border: 1px solid #e7e5e4; padding: 5px 6px; text-align: left; }
-        th { background: #f5f5f4; font-size: 10px; }
-      </style></head><body>
-      <h2>DAILY2KART ERP — DayBook Report</h2>
-      <div>Period: <strong>${API.escapeHTML(fromD)}</strong> to <strong>${API.escapeHTML(toD)}</strong></div>
-      <div>${el.innerHTML}</div>
-      </body></html>
-    `);
-    win.document.close();
-    win.focus();
-    win.print();
+    const db = computeUnifiedDaybookData();
+    const cafeName = API.getState().settings?.header_cms?.cafeName || 'DAILY2KART';
+    let rowsHtml = '';
+    if (!db.vouchers.length) {
+      rowsHtml = `<tr><td colspan="8" style="text-align:center;padding:18px;color:#78716c;">No vouchers in selected date range.</td></tr>`;
+    } else if (daybookViewMode === 'compact') {
+      rowsHtml = db.vouchers.map(v => {
+        const drName = v.drLine ? `${v.drLine.ledgerName || v.drLine.ledgerId}` : '—';
+        const crName = v.crLine && v.crLine !== v.drLine ? `To ${v.crLine.ledgerName || v.crLine.ledgerId}` : '';
+        return `
+          <tr>
+            <td style="white-space:nowrap;font-family:monospace;">${API.escapeHTML(formatIsoToDmy(v.date))}</td>
+            <td style="font-family:monospace;font-weight:700;">${API.escapeHTML(v.voucherNo)}</td>
+            <td>${API.escapeHTML(v.voucherType)}</td>
+            <td><strong>${API.escapeHTML(drName)}</strong>${crName ? `<div style="padding-left:10px;color:#57534e;">${API.escapeHTML(crName)}</div>` : ''}</td>
+            <td>${API.escapeHTML(v.paymentMode)}</td>
+            <td>${API.escapeHTML(v.narration)}</td>
+            <td class="num dr">&#8377;${v.totalDr.toFixed(2)}</td>
+            <td class="num cr">&#8377;${v.totalCr.toFixed(2)}</td>
+          </tr>
+        `;
+      }).join('');
+    } else {
+      rowsHtml = db.vouchers.map(v => v.lines.map((ln, idx) => {
+        const isFirst = idx === 0;
+        const isCr = String(ln.entrySide || '').trim() === 'Cr';
+        const amt = Number(ln.amount || 0);
+        return `
+          <tr>
+            <td style="white-space:nowrap;font-family:monospace;">${isFirst ? API.escapeHTML(formatIsoToDmy(v.date)) : ''}</td>
+            <td style="font-family:monospace;font-weight:700;">${isFirst ? API.escapeHTML(v.voucherNo) : ''}</td>
+            <td>${isFirst ? API.escapeHTML(v.voucherType) : ''}</td>
+            <td style="${isCr ? 'padding-left:16px;' : 'font-weight:700;'}">${isCr ? 'To ' : ''}${API.escapeHTML(ln.ledgerName || ln.ledgerId || '')} [${API.escapeHTML(ln.accountType || '')}]</td>
+            <td>${API.escapeHTML(ln.paymentMode || v.paymentMode)}</td>
+            <td>${API.escapeHTML(ln.narration || '')}</td>
+            <td class="num dr">${!isCr ? amt.toFixed(2) : '—'}</td>
+            <td class="num cr">${isCr ? amt.toFixed(2) : '—'}</td>
+          </tr>
+        `;
+      }).join('')).join('');
+    }
+
+    const html = `
+      <div class="header">
+        <div>
+          <div class="title">${API.escapeHTML(cafeName)} — DAYBOOK REPORT (${daybookViewMode === 'compact' ? 'COMPACT' : 'DETAILED'})</div>
+          <div class="meta">Period: <strong>${API.escapeHTML(formatIsoToDmy(db.fromD))}</strong> to <strong>${API.escapeHTML(formatIsoToDmy(db.toD))}</strong> &bull; Type: <strong>${API.escapeHTML(db.vchTypeFilter)}</strong> &bull; Mode: <strong>${API.escapeHTML(db.modeFilter)}</strong></div>
+        </div>
+        <div class="meta-right">
+          <div>Vouchers: <strong>${db.vouchers.length}</strong></div>
+          <div>Generated: ${API.escapeHTML(formatIsoToDmy(API.getLocalISODate(0)))}</div>
+        </div>
+      </div>
+      <div class="${db.isBalanced ? 'badge-ok' : 'badge-warn'}">
+        ${db.isBalanced ? `GOLDEN CHECK PASSED: Total Dr &#8377;${db.grandDr.toFixed(2)} == Total Cr &#8377;${db.grandCr.toFixed(2)}` : `UNBALANCED PERIOD: Diff &#8377;${db.diff.toFixed(2)}`}
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>Date</th>
+            <th>Voucher No.</th>
+            <th>Type</th>
+            <th>Particulars (Ledger &amp; Group)</th>
+            <th>Payment Mode</th>
+            <th>Narration / Reference</th>
+            <th class="num">Debit (Dr &#8377;)</th>
+            <th class="num">Credit (Cr &#8377;)</th>
+          </tr>
+        </thead>
+        <tbody>${rowsHtml}</tbody>
+        <tfoot>
+          <tr class="tot-row">
+            <td colspan="6" class="num">DAYBOOK GRAND TOTAL (${db.vouchers.length} VOUCHERS)</td>
+            <td class="num dr">&#8377;${db.grandDr.toFixed(2)}</td>
+            <td class="num cr">&#8377;${db.grandCr.toFixed(2)}</td>
+          </tr>
+        </tfoot>
+      </table>
+    `;
+    openCleanA4PrintWindow(`${cafeName} — Daybook (${formatIsoToDmy(db.fromD)} to ${formatIsoToDmy(db.toD)})`, html);
+  };
+
+  window.exportDaybookReportCsv = function () {
+    const db = computeUnifiedDaybookData();
+    const esc = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const rows = [
+      ['Date', 'Voucher No.', 'Voucher Type', 'Particulars (Ledger & Group)', 'Payment Mode', 'Narration / Reference', 'Debit (Dr)', 'Credit (Cr)'].map(esc).join(',')
+    ];
+    db.vouchers.forEach(v => {
+      v.lines.forEach(ln => {
+        const isCr = String(ln.entrySide || '').trim() === 'Cr';
+        const amt = Number(ln.amount || 0);
+        rows.push([
+          formatIsoToDmy(v.date),
+          v.voucherNo,
+          v.voucherType,
+          `${isCr ? 'To ' : ''}${ln.ledgerName || ln.ledgerId || ''} [${ln.accountType || ''}]`,
+          ln.paymentMode || v.paymentMode,
+          ln.narration || '',
+          !isCr ? amt.toFixed(2) : '0.00',
+          isCr ? amt.toFixed(2) : '0.00'
+        ].map(esc).join(','));
+      });
+    });
+    rows.push(['GRAND TOTAL', `${db.vouchers.length} Vouchers`, db.isBalanced ? 'BALANCED' : `DIFF ${db.diff.toFixed(2)}`, '', '', '', db.grandDr.toFixed(2), db.grandCr.toFixed(2)].map(esc).join(','));
+    const blob = new Blob([rows.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `daily2kart_daybook_${db.fromD || API.getLocalISODate(0)}_to_${db.toD || API.getLocalISODate(0)}.csv`;
+    a.click();
+    showToast('📊 Unified Daybook Excel (CSV) downloaded!', 'success');
   };
 
   function entryMatchesSelectedLedgerHierarchy(e, ldgId, st) {
@@ -1536,6 +1741,7 @@
           id: 'VCH-CODDR-' + Date.now().toString().slice(-6),
           date: todayStr,
           voucherNo: codVchNo,
+          autoVoucherPrefix: 'COD',
           ledgerId: 'LDG-5',
           subAccountId: 'CBA-CASH-DEFAULT',
           ledgerName: 'Cash & Bank Balance',
@@ -2159,18 +2365,30 @@
           return `<option value="cba:${API.escapeHTML(String(a.id))}">${icon} ${API.escapeHTML(a.name)} (${API.escapeHTML(a.subType)})</option>`;
         }).join('');
       }
+    } else if (typeVal === 'journal_jv') {
+      primaryLbl.textContent = 'Debit Ledger (Dr.) *';
+      modeLbl.textContent = 'Credit Ledger (Cr.) *';
+      if (ldgSel) {
+        ldgSel.innerHTML = renderHierOpts(hierAll);
+      }
+      const modeSel = document.getElementById('acc-entry-mode');
+      if (modeSel) {
+        modeSel.innerHTML = renderHierOpts(hierAll);
+      }
     } else {
       primaryLbl.textContent = 'Expense / Ledger Head (Dr.)';
       modeLbl.textContent = 'Paid From (Cash / Bank / UPI / Card)';
       if (ldgSel) {
-        ldgSel.innerHTML = ledgers.map(l => `<option value="${API.escapeHTML(String(l.id))}">${API.escapeHTML(l.name)} (${API.escapeHTML(l.accountType)})</option>`).join('');
+        ldgSel.innerHTML = renderHierOpts(hierAll);
       }
     }
   };
 
   window.saveAccountingEntryForm = async function () {
+    const st = API.getState();
+    const allLedgers = st.ledgers || [];
     const ldgId = document.getElementById('acc-entry-ledger').value;
-    const ledger = (API.getState().ledgers || []).find(l => String(l.id) === String(ldgId));
+    const ledger = allLedgers.find(l => String(l.id) === String(ldgId));
     const date = document.getElementById('acc-entry-date').value || API.getLocalISODate(0);
     const entryType = document.getElementById('acc-entry-type')?.value || 'expense_dr';
     const amount = Number(document.getElementById('acc-entry-amount').value);
@@ -2179,36 +2397,80 @@
     const noteText = (document.getElementById('acc-entry-narration')?.value || '').trim();
     const admin = getActiveAdmin();
     const createdByName = admin ? admin.name : 'Owner';
-    const prefix = entryType === 'capital_cr' ? 'CAP-' : (entryType === 'receipt_cr' ? 'RCP-' : (entryType === 'contra' ? 'CNT-' : 'EXP-'));
+    const autoPrefix = entryType === 'journal_jv' ? 'JRN' : (entryType === 'capital_cr' ? 'CAP' : (entryType === 'receipt_cr' ? 'RCP' : (entryType === 'contra' ? 'CNT' : 'EXP')));
     const stampShort = Date.now().toString().slice(-6);
-    const vchNo = prefix + stampShort.slice(-5);
+    const tmpVchNo = autoPrefix + '-' + stampShort.slice(-5);
     const partyTag = partyRef ? `[${partyRef}]` : '';
     const baseNarration = [partyTag, noteText].filter(Boolean).join(' ');
-    if (entryType === 'contra') {
+    let pushRes = null;
+
+    if (entryType === 'journal_jv') {
+      const crLedger = allLedgers.find(l => String(l.id) === String(paymentMode));
+      if (!ledger || !crLedger || !amount || amount <= 0) {
+        showToast('Select both Debit Ledger, Credit Ledger, and a positive amount', 'error');
+        return;
+      }
+      if (String(ledger.id) === String(crLedger.id)) {
+        showToast('Debit Ledger and Credit Ledger cannot be the same', 'error');
+        return;
+      }
+      const drIsCba = String(ledger.id).startsWith('CBA-') || String(ledger.parentLedgerId || '') === 'LDG-5';
+      const crIsCba = String(crLedger.id).startsWith('CBA-') || String(crLedger.parentLedgerId || '') === 'LDG-5';
+      const jrnNar = [baseNarration || `Journal: ${ledger.name} Dr / To ${crLedger.name}`].join(' ');
+      pushRes = await API.pushMutation('addAccountingEntry', {
+        entry: {
+          id: 'VCH-' + stampShort,
+          date,
+          voucherNo: tmpVchNo,
+          autoVoucherPrefix: 'JRN',
+          ledgerId: drIsCba ? 'LDG-5' : ledger.id,
+          subAccountId: drIsCba ? ledger.id : String(ledger.id || '').trim(),
+          ledgerName: ledger.name,
+          accountType: ledger.accountType || 'Asset',
+          entrySide: 'Dr',
+          amount,
+          paymentMode: crIsCba ? crLedger.name : (drIsCba ? ledger.name : 'Journal'),
+          narration: jrnNar,
+          createdBy: createdByName,
+          pairedOffset: {
+            id: 'VCH-' + stampShort + '-CR',
+            ledgerId: crIsCba ? 'LDG-5' : crLedger.id,
+            subAccountId: crIsCba ? crLedger.id : String(crLedger.id || '').trim(),
+            ledgerName: crLedger.name,
+            accountType: crLedger.accountType || 'Asset',
+            entrySide: 'Cr',
+            amount,
+            paymentMode: crIsCba ? crLedger.name : 'Journal',
+            narration: jrnNar
+          }
+        }
+      });
+    } else if (entryType === 'contra') {
       const cbAccounts = getCashBankAccountsList();
       const toAcc = String(ldgId).startsWith('cba:') ? cbAccounts.find(a => String(a.id) === String(ldgId).slice(4)) : cbAccounts.find(a => String(a.ledgerId) === String(ldgId));
       if (!toAcc || !amount || amount <= 0) { showToast('Select a valid To Account and positive amount', 'error'); return; }
       if (String(toAcc.name).trim().toLowerCase() === String(paymentMode).trim().toLowerCase()) { showToast('To Account and From Account cannot be the same', 'error'); return; }
       const fromAcc = cbAccounts.find(a => String(a.name).trim().toLowerCase() === String(paymentMode).trim().toLowerCase());
-      await API.pushMutation('addAccountingEntry', { entry: { id: 'VCH-' + stampShort, date, voucherNo: vchNo, ledgerId: 'LDG-5', subAccountId: toAcc.id, ledgerName: toAcc.name, accountType: 'Asset', entrySide: 'Dr', amount, paymentMode: toAcc.name, narration: `Contra Deposit Into ${toAcc.name} from ${paymentMode}${baseNarration ? ' — ' + baseNarration : ''}`, createdBy: createdByName, pairedOffset: { id: 'VCH-' + stampShort + '-CR', ledgerId: 'LDG-5', subAccountId: fromAcc ? fromAcc.id : 'CBA-CASH-DEFAULT', ledgerName: paymentMode, accountType: 'Asset', entrySide: 'Cr', narration: `Contra Transfer Out (${paymentMode}) to ${toAcc.name}${baseNarration ? ' — ' + baseNarration : ''}` } } });
+      pushRes = await API.pushMutation('addAccountingEntry', { entry: { id: 'VCH-' + stampShort, date, voucherNo: tmpVchNo, autoVoucherPrefix: 'CNT', ledgerId: 'LDG-5', subAccountId: toAcc.id, ledgerName: toAcc.name, accountType: 'Asset', entrySide: 'Dr', amount, paymentMode: toAcc.name, narration: `Contra Deposit Into ${toAcc.name} from ${paymentMode}${baseNarration ? ' — ' + baseNarration : ''}`, createdBy: createdByName, pairedOffset: { id: 'VCH-' + stampShort + '-CR', ledgerId: 'LDG-5', subAccountId: fromAcc ? fromAcc.id : 'CBA-CASH-DEFAULT', ledgerName: paymentMode, accountType: 'Asset', entrySide: 'Cr', narration: `Contra Transfer Out (${paymentMode}) to ${toAcc.name}${baseNarration ? ' — ' + baseNarration : ''}` } } });
     } else if (entryType === 'receipt_cr' || entryType === 'capital_cr') {
       if (!ledger || !amount || amount <= 0) { showToast('Select a valid ledger and positive amount', 'error'); return; }
       const matchedSub = getCashBankAccountsList().find(a => String(a.name).trim().toLowerCase() === String(paymentMode).trim().toLowerCase());
       const fullNarration = [entryType === 'capital_cr' ? `Owner Capital Introduced (${paymentMode})` : `Received In ${paymentMode}`, baseNarration].filter(Boolean).join(' • ');
-      await API.pushMutation('addAccountingEntry', { entry: { id: 'VCH-' + stampShort, date, voucherNo: vchNo, ledgerId: 'LDG-5', subAccountId: matchedSub ? matchedSub.id : 'CBA-CASH-DEFAULT', ledgerName: 'Cash & Bank Balance', accountType: 'Asset', entrySide: 'Dr', amount, paymentMode, narration: fullNarration, createdBy: createdByName, pairedOffset: { id: 'VCH-' + stampShort + '-CR', ledgerId: ledger.id, subAccountId: String(ledger.id || '').trim(), ledgerName: ledger.name, accountType: ledger.accountType || (entryType === 'capital_cr' ? 'Capital' : 'Income'), entrySide: 'Cr', narration: fullNarration } } });
+      pushRes = await API.pushMutation('addAccountingEntry', { entry: { id: 'VCH-' + stampShort, date, voucherNo: tmpVchNo, autoVoucherPrefix: autoPrefix, ledgerId: 'LDG-5', subAccountId: matchedSub ? matchedSub.id : 'CBA-CASH-DEFAULT', ledgerName: 'Cash & Bank Balance', accountType: 'Asset', entrySide: 'Dr', amount, paymentMode, narration: fullNarration, createdBy: createdByName, pairedOffset: { id: 'VCH-' + stampShort + '-CR', ledgerId: ledger.id, subAccountId: String(ledger.id || '').trim(), ledgerName: ledger.name, accountType: ledger.accountType || (entryType === 'capital_cr' ? 'Capital' : 'Income'), entrySide: 'Cr', narration: fullNarration } } });
     } else {
       if (!ledger || !amount || amount <= 0) { showToast('Select a valid ledger and positive amount', 'error'); return; }
       const matchedSub = getCashBankAccountsList().find(a => String(a.name).trim().toLowerCase() === String(paymentMode).trim().toLowerCase());
       const cashSubId = matchedSub ? matchedSub.id : 'CBA-CASH-DEFAULT';
       const fullNarration = [`Paid From ${paymentMode}`, baseNarration].filter(Boolean).join(' • ');
-      await API.pushMutation('addAccountingEntry', { entry: { id: 'VCH-' + stampShort, date, voucherNo: vchNo, ledgerId: ledger.id, subAccountId: String(ledger.id || '').trim(), ledgerName: ledger.name, accountType: ledger.accountType || 'Expense', entrySide: 'Dr', amount, paymentMode, narration: fullNarration, createdBy: createdByName, pairedOffset: { id: 'VCH-' + stampShort + '-CR', ledgerId: 'LDG-5', subAccountId: cashSubId, ledgerName: 'Cash & Bank Balance', accountType: 'Asset', entrySide: 'Cr', narration: fullNarration } } });
+      pushRes = await API.pushMutation('addAccountingEntry', { entry: { id: 'VCH-' + stampShort, date, voucherNo: tmpVchNo, autoVoucherPrefix: 'EXP', ledgerId: ledger.id, subAccountId: String(ledger.id || '').trim(), ledgerName: ledger.name, accountType: ledger.accountType || 'Expense', entrySide: 'Dr', amount, paymentMode, narration: fullNarration, createdBy: createdByName, pairedOffset: { id: 'VCH-' + stampShort + '-CR', ledgerId: 'LDG-5', subAccountId: cashSubId, ledgerName: 'Cash & Bank Balance', accountType: 'Asset', entrySide: 'Cr', narration: fullNarration } } });
     }
+    const finalVchNo = (pushRes && pushRes.result && pushRes.result.voucherNo) || tmpVchNo;
     document.getElementById('acc-entry-amount').value = '';
     if (document.getElementById('acc-entry-party')) document.getElementById('acc-entry-party').value = '';
     document.getElementById('acc-entry-narration').value = '';
     if (API.hasCloudEndpoint() && API.isAutoSyncEnabled()) { await API.pullFromCloud('syncAdmin'); }
     renderAllModules();
-    showSuccessOkPopup('Successful ✔', `Double-Entry (${vchNo}) saved to AccountingEntries & synced!`);
+    showSuccessOkPopup('Successful ✔', `Double-Entry (${finalVchNo}) saved to AccountingEntries & synced!`);
   };
 
   window.deleteAccountingEntryAction = async function (entryId, voucherNo) {
@@ -2632,7 +2894,7 @@
       : 'p-3 rounded-2xl border border-amber-300 bg-amber-50 text-amber-950 text-xs font-extrabold flex flex-wrap items-center justify-between gap-2';
     banner.innerHTML = isMatched
       ? `<span>✅ GOLDEN CHECK PASSED: Voucher Total Dr (₹${tb.totalVoucherDr.toFixed(2)}) == Total Cr (₹${tb.totalVoucherCr.toFixed(2)})</span><span class="font-mono">Closing Dr: ₹${tb.grandCloseDr.toFixed(2)} | Cr: ₹${tb.grandCloseCr.toFixed(2)}</span>`
-      : `<span>⚠️ LEGACY UNBALANCED VOUCHERS FOUND (${tb.unbalancedVouchers.length}): Voucher Dr ₹${tb.totalVoucherDr.toFixed(2)} vs Cr ₹${tb.totalVoucherCr.toFixed(2)} (Diff: ₹${tb.voucherDiff.toFixed(2)})</span><span class="font-mono text-[11px]">New V6.20.90 vouchers enforce Dr == Cr</span>`;
+      : `<span>⚠️ LEGACY UNBALANCED VOUCHERS FOUND (${tb.unbalancedVouchers.length}): Voucher Dr ₹${tb.totalVoucherDr.toFixed(2)} vs Cr ₹${tb.totalVoucherCr.toFixed(2)} (Diff: ₹${tb.voucherDiff.toFixed(2)})</span><span class="font-mono text-[11px]">New V6.20.91 vouchers enforce Dr == Cr</span>`;
 
     body.innerHTML = `
       <div class="overflow-x-auto border border-stone-200 rounded-xl">
@@ -2684,7 +2946,7 @@
       </div>
       ${tb.unbalancedVouchers.length ? `
         <div class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-[11px] space-y-1">
-          <div class="font-extrabold text-amber-950">Historical Single-Leg / Unbalanced Vouchers (Pre-V6.20.90):</div>
+          <div class="font-extrabold text-amber-950">Historical Single-Leg / Unbalanced Vouchers (Pre-V6.20.91):</div>
           <div class="font-mono text-stone-700 max-h-28 overflow-y-auto">
             ${tb.unbalancedVouchers.slice(0, 20).map(v => `<div>${API.escapeHTML(v.date)} • <strong>${API.escapeHTML(v.voucherNo)}</strong> — Dr: ₹${v.dr.toFixed(2)} | Cr: ₹${v.cr.toFixed(2)}</div>`).join('')}
           </div>
@@ -2709,7 +2971,7 @@
         </div>
       </div>
       <div class="${isMatched ? 'badge-ok' : 'badge-warn'}">
-        ${isMatched ? 'GOLDEN CHECK PASSED: Total Dr == Total Cr' : `LEGACY MISMATCH: Diff &#8377;${tb.voucherDiff.toFixed(2)} (${tb.unbalancedVouchers.length} pre-V6.20.90 vouchers)`}
+        ${isMatched ? 'GOLDEN CHECK PASSED: Total Dr == Total Cr' : `LEGACY MISMATCH: Diff &#8377;${tb.voucherDiff.toFixed(2)} (${tb.unbalancedVouchers.length} pre-V6.20.91 vouchers)`}
       </div>
       <table>
         <thead>
@@ -3371,7 +3633,7 @@
     const totalAmount = Number((subtotal + packagingFee).toFixed(2));
 
     const orderPayload = {
-      id: 'ORD-' + Date.now().toString().slice(-6),
+      clientRequestId: 'REQ-POS-' + Date.now() + '-' + Math.floor(1000 + Math.random() * 9000),
       source: 'Inhouse',
       date: API.getLocalISODate(0),
       time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true }),
@@ -4919,6 +5181,33 @@
     showSuccessOkPopup('Successful ✔', `All Ledger Closing Balances recalculated & synced (${updCount} updated)!`);
   };
 
+  window.runLegacyCodCleanupAction = async function () {
+    if (!API.hasCloudEndpoint()) {
+      showToast('Configure Google Apps Script URL first to run Sheet COD Cleanup', 'error');
+      return;
+    }
+    showToast('🔍 Scanning AccountingEntries for legacy COD duplicates (Dry Run)...', 'info');
+    const previewRes = await API.pushMutation('cleanupLegacyCodDuplicates', { dryRun: true });
+    const p = (previewRes && previewRes.result) || {};
+    if (!previewRes || previewRes.ok === false) {
+      showToast('Dry-Run failed: ' + ((previewRes && previewRes.error) || 'Check GAS deployment'), 'error');
+      return;
+    }
+    const summaryMsg = p.message || `Found ${p.duplicatesFound || 0} duplicates, ${p.invertedFound || 0} inverted COD rows, ${p.missingOffsetsFound || 0} missing LDG-8 Cr offsets.`;
+    if ((p.duplicatesFound || 0) === 0 && (p.invertedFound || 0) === 0 && (p.missingOffsetsFound || 0) === 0) {
+      showSuccessOkPopup('Clean ✔', 'No legacy COD duplicates or inverted COD rows found! Your books are clean.');
+      return;
+    }
+    if (!confirm(`🧹 Legacy COD Cleanup Preview:\n\n${summaryMsg}\n\nAn automatic backup tab (AccountingEntries_Backup_...) will be created first. Proceed with cleanup?`)) {
+      return;
+    }
+    const execRes = await API.pushMutation('cleanupLegacyCodDuplicates', { dryRun: false });
+    const r = (execRes && execRes.result) || {};
+    await API.pullFromCloud('syncAdmin');
+    renderAllModules();
+    showSuccessOkPopup('Cleanup Done ✔', r.message || 'Legacy COD duplicates cleaned & reconciled!');
+  };
+
   function showToast(msg, type = 'info') {
     const container = document.getElementById('toast-container');
     const el = document.createElement('div');
@@ -5848,6 +6137,7 @@
             id: 'VCH-CLSS-' + Date.now().toString().slice(-6),
             date,
             voucherNo: clsVchNo,
+            autoVoucherPrefix: 'CLS',
             ledgerId: 'LDG-11',
             ledgerName: 'Others Expenses',
             accountType: 'Expense',
@@ -5876,6 +6166,7 @@
             id: 'VCH-CLSE-' + Date.now().toString().slice(-6),
             date,
             voucherNo: clsVchNo,
+            autoVoucherPrefix: 'CLS',
             ledgerId: 'LDG-5',
             subAccountId: 'CBA-CASH-DEFAULT',
             ledgerName: 'Cash & Bank Balance',

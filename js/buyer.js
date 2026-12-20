@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/buyer.js — LUXURY BUYER PORTAL + CASHFREE PG SDK CHECKOUT & REDIRECT (V6.20.90 - LIVE)
+ * js/buyer.js — LUXURY BUYER PORTAL + CASHFREE PG SDK CHECKOUT & REDIRECT (V6.20.91 - LIVE)
  * ============================================================================
  */
 
@@ -1593,8 +1593,9 @@
       return;
     }
 
+    const clientReqId = 'REQ-ONL-' + Date.now() + '-' + Math.floor(1000 + Math.random() * 9000);
     const orderPayload = {
-      id: 'ORD-' + Date.now().toString().slice(-6),
+      clientRequestId: clientReqId,
       source: 'Online',
       date: API.getLocalISODate(0),
       time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true }),
@@ -1632,9 +1633,7 @@
     const isOnlinePayPre = cartPayment === 'UPI';
     const needsGateway = Boolean(gwPre.enabled && gwPre.provider && gwPre.provider !== 'Direct UPI Only' && isOnlinePayPre);
 
-    const optRes = (typeof API.pushMutationBackground === 'function')
-      ? API.pushMutationBackground('createOrder', { order: orderPayload })
-      : await API.pushMutation('createOrder', { order: orderPayload });
+    const optRes = await API.pushMutation('createOrder', { order: orderPayload });
     const created = (optRes && optRes.result) || orderPayload;
 
     lastOrderGuard = { key: guardKey, ts: Date.now() };
