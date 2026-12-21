@@ -1,9 +1,16 @@
 /**
  * ============================================================================
- * modules/delivery/delivery.js — DEDICATED DELIVERY BOY PORTAL (/delivery) (V6.20.92)
+ * modules/delivery/delivery.js — DEDICATED DELIVERY BOY PORTAL (/delivery) (V6.20.93)
  * ============================================================================
  */
 (function () {
+  function getOrderCodCashDue(o) {
+    if (!o) return 0;
+    if (o.balancePayable !== '' && o.balancePayable !== undefined && o.balancePayable !== null) {
+      return Math.max(0, Number(o.balancePayable) || 0);
+    }
+    return Math.max(0, Number((Number(o.totalAmount || 0) - Number(o.walletUsed || 0)).toFixed(2)));
+  }
   const CFG = window.POS_CONFIG;
   const K = CFG.STORAGE_KEYS;
   const API = window.POS_API;
@@ -433,7 +440,7 @@
       return true;
     });
 
-    const totalCash = eligibleCod.reduce((s, o) => s + Number(o.totalAmount || 0), 0);
+    const totalCash = eligibleCod.reduce((s, o) => s + getOrderCodCashDue(o), 0);
     if (!eligibleCod.length || totalCash <= 0) {
       showDeliveryPopup({
         type: 'error',
@@ -477,7 +484,7 @@ Counter par cash deposit confirm karein?`,
     const o = (API.getState().orders || []).find(x => String(x.id) === key);
     if (!o) return;
     const isCod = String(o.paymentMethod || '').toUpperCase() === 'CASH';
-    const amtLabel = Number(o.totalAmount || 0).toFixed(2);
+    const amtLabel = (isCod ? getOrderCodCashDue(o) : Number(o.totalAmount || 0)).toFixed(2);
     const alreadyDelivered = isOrderDeliveredState(o);
 
     if (nextStage === 'Delivered') {
@@ -570,7 +577,7 @@ Delivery Stage = Delivered & ETA = Done auto-update hoga.`,
     });
 
     const validRows = dateSorted.filter(o => o.status !== 'Cancelled' && o.status !== 'Returned');
-    const codSum = validRows.filter(o => String(o.paymentMethod || '').toUpperCase() === 'CASH').reduce((s, o) => s + Number(o.totalAmount || 0), 0);
+    const codSum = validRows.filter(o => String(o.paymentMethod || '').toUpperCase() === 'CASH').reduce((s, o) => s + getOrderCodCashDue(o), 0);
     const upiSum = validRows.filter(o => String(o.paymentMethod || '').toUpperCase() !== 'CASH').reduce((s, o) => s + Number(o.totalAmount || 0), 0);
     const grandSum = codSum + upiSum;
 
@@ -626,7 +633,7 @@ Delivery Stage = Delivered & ETA = Done auto-update hoga.`,
                   <td>${(o.items || []).map(i => `${i.qty}× ${API.escapeHTML(i.name)}`).join(', ')}</td>
                   <td style="font-family: monospace;">
                     <strong>${isCod ? 'CASH (COD)' : 'UPI PAID'}</strong><br/>
-                    ₹${Number(o.totalAmount || 0).toFixed(2)}
+                    ₹${(isCod ? getOrderCodCashDue(o) : Number(o.totalAmount || 0)).toFixed(2)}
                   </td>
                   <td>${isDone ? '✅ Delivered' : API.escapeHTML(o.deliveryStage || o.status || 'Pending')}<br/><span style="color:#94a3b8;">Sign: ________</span></td>
                 </tr>
@@ -735,20 +742,20 @@ Delivery Stage = Delivered & ETA = Done auto-update hoga.`,
 
     const codHandoverPending = codOrders
       .filter(o => String(o.deliveryStage || '').trim() === 'Handover Pending')
-      .reduce((s, o) => s + Number(o.totalAmount || 0), 0);
+      .reduce((s, o) => s + getOrderCodCashDue(o), 0);
     const codVerified = codOrders
       .filter(o => String(o.deliveryStage || '').trim() === 'Cash Verified')
-      .reduce((s, o) => s + Number(o.totalAmount || 0), 0);
+      .reduce((s, o) => s + getOrderCodCashDue(o), 0);
     const codPayableNow = codOrders
       .filter(o => {
         const stg = String(o.deliveryStage || '').trim();
         const isDone = (o.status === 'Delivered' || o.status === 'Completed' || stg === 'Delivered');
         return isDone && stg !== 'Handover Pending' && stg !== 'Cash Verified';
       })
-      .reduce((s, o) => s + Number(o.totalAmount || 0), 0);
+      .reduce((s, o) => s + getOrderCodCashDue(o), 0);
     const codPendingDelivery = codOrders
       .filter(o => !isOrderDeliveredState(o))
-      .reduce((s, o) => s + Number(o.totalAmount || 0), 0);
+      .reduce((s, o) => s + getOrderCodCashDue(o), 0);
     const codCollected = codPayableNow + codHandoverPending + codVerified;
     const totalCodFromBuyer = codCollected + codPendingDelivery;
     const onlinePrepaidTotal = onlineOrders.reduce((s, o) => s + Number(o.totalAmount || 0), 0);
@@ -833,8 +840,8 @@ Delivery Stage = Delivered & ETA = Done auto-update hoga.`,
       const rKey = String(o.deliveryBoyName || '').trim() || 'Unassigned';
       if (!riderMap[rKey]) riderMap[rKey] = { name: rKey, phone: o.deliveryBoyPhone || '', totalOrders: 0, codCollected: 0, codPending: 0, online: 0 };
       riderMap[rKey].totalOrders += 1;
-      const amt = Number(o.totalAmount || 0);
       const isCod = String(o.paymentMethod || '').toUpperCase() === 'CASH';
+      const amt = isCod ? getOrderCodCashDue(o) : Number(o.totalAmount || 0);
       const isDelDone = isOrderDeliveredState(o);
       const dStg = String(o.deliveryStage || '').trim();
       if (isCod) {
@@ -923,7 +930,7 @@ Delivery Stage = Delivered & ETA = Done auto-update hoga.`,
                 <div class="text-[11px] text-stone-500 mt-0.5">${API.escapeHTML(formatCleanDelDate(o.date))} • ${API.escapeHTML(formatCleanDelTime(o.time))} • Rider: <strong>${API.escapeHTML(o.deliveryBoyName || 'Unassigned')}</strong></div>
               </div>
               <div class="text-right font-mono">
-                <div class="text-base font-extrabold ${isCod ? 'text-amber-800' : 'text-emerald-700'}">₹${Number(o.totalAmount || 0).toFixed(2)}</div>
+                <div class="text-base font-extrabold ${isCod ? 'text-amber-800' : 'text-emerald-700'}">₹${(isCod ? getOrderCodCashDue(o) : Number(o.totalAmount || 0)).toFixed(2)}${Number(o.walletUsed || 0) > 0 ? `<div class="text-[9px] font-bold text-emerald-700">Wallet ₹${Number(o.walletUsed).toFixed(0)} Paid</div>` : ''}</div>
                 <div class="text-[9px] font-bold uppercase text-stone-400">${isCod ? 'Cash Due' : 'Prepaid'}</div>
               </div>
             </div>

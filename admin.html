@@ -27,7 +27,7 @@
         <div class="w-14 h-14 rounded-2xl bg-gradient-to-br from-amber-400 to-orange-600 text-white flex items-center justify-center text-2xl mx-auto shadow-lg">🔐</div>
         <h1 class="text-xl font-extrabold text-stone-900">Admin ERP Portal</h1>
         <p class="text-xs text-stone-500">Enter 8-char Admin Passcode to unlock (Server Verified)</p>
-        <p class="text-[10px] font-mono text-amber-700 font-bold">Build: V6.20.92 • DAILY2KART ERP Security Shield</p>
+        <p class="text-[10px] font-mono text-amber-700 font-bold">Build: V6.20.93 • DAILY2KART ERP Security Shield</p>
       </div>
 
       <div class="space-y-2.5">
@@ -59,7 +59,7 @@
           <div class="flex items-center gap-2">
             <span id="admin-header-title" class="font-extrabold text-sm sm:text-base tracking-tight truncate">DAILY2KART ERP</span>
             <span id="active-admin-badge" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">Owner</span>
-            <span id="admin-version-badge" class="px-2 py-0.5 rounded-full text-[10px] font-mono font-extrabold bg-amber-400/20 text-amber-200 border border-amber-300/30">V6.20.92</span>
+            <span id="admin-version-badge" class="px-2 py-0.5 rounded-full text-[10px] font-mono font-extrabold bg-amber-400/20 text-amber-200 border border-amber-300/30">V6.20.93</span>
           </div>
           <div class="text-[11px] text-amber-200/80">3s Real-Time Cloud Sync Active</div>
         </div>
@@ -1162,6 +1162,9 @@
           <button type="button" onclick="focusJournalEntryForm()" class="px-3.5 py-2 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white text-xs font-extrabold shadow-sm">
             📝 Journal Entry
           </button>
+          <button type="button" onclick="openBuyerWalletsManagerModal()" class="px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-extrabold shadow-sm">
+            💰 Buyer Wallets &amp; Cashback
+          </button>
           <button type="button" onclick="openTrialBalanceModal()" class="px-3.5 py-2 rounded-xl bg-purple-700 hover:bg-purple-800 text-white text-xs font-extrabold shadow-sm">
             ⚖️ Trial Balance
           </button>
@@ -1182,6 +1185,9 @@
 
       <!-- 4 Accounting Type KPIs -->
       <div id="acc-summary-cards" class="grid grid-cols-2 lg:grid-cols-4 gap-3.5"></div>
+
+      <!-- Live Buyer Wallet Reconciliation Strip (Sum Buyers!current_balance vs LDG-15 Cr.) -->
+      <div id="acc-wallet-recon-strip" class="bg-white rounded-2xl border border-emerald-200 px-4 py-2.5 shadow-sm flex flex-wrap items-center justify-between gap-2 text-xs"></div>
 
       <!-- Compact Ek-Click Today & Monthly Summary + Quick Expense Templates -->
       <div class="bg-white rounded-2xl border border-amber-200/90 p-4 shadow-sm space-y-3">
@@ -1219,15 +1225,29 @@
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div>
               <label id="acc-primary-ledger-label" class="block text-[10px] font-bold uppercase text-stone-500 mb-1">Expense / Ledger Head (Dr.)</label>
-              <select id="acc-entry-ledger" class="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs font-bold bg-white"></select>
+              <select id="acc-entry-ledger" onchange="toggleJournalWalletBuyerPicker()" class="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs font-bold bg-white"></select>
             </div>
             <div>
               <label id="acc-account-mode-label" class="block text-[10px] font-bold uppercase text-stone-500 mb-1">Paid From (Cash / Bank / UPI / Card)</label>
-              <select id="acc-entry-mode" class="w-full px-2.5 py-2 rounded-xl border border-stone-300 text-xs font-bold bg-white">
+              <select id="acc-entry-mode" onchange="toggleJournalWalletBuyerPicker()" class="w-full px-2.5 py-2 rounded-xl border border-stone-300 text-xs font-bold bg-white">
                 <option value="Cash">💵 Cash in Hand (Cash)</option>
                 <option value="Bank Transfer">🏦 Bank Transfer</option>
                 <option value="UPI">📱 UPI</option>
                 <option value="Card">💳 Card</option>
+              </select>
+            </div>
+          </div>
+
+          <div id="acc-entry-wallet-buyer-wrap" class="hidden p-3 rounded-xl bg-emerald-50/80 border border-emerald-300 space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <label class="text-[10px] font-extrabold uppercase text-emerald-900">💰 Select Buyer Wallet (Mandatory for LDG-15) *</label>
+              <span class="text-[10px] font-mono text-emerald-800">Syncs Buyers + Passbook</span>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <select id="acc-entry-wallet-buyer" class="sm:col-span-2 px-2.5 py-2 rounded-xl border border-emerald-400 bg-white text-xs font-bold text-stone-900"></select>
+              <select id="acc-entry-wallet-bucket" class="px-2.5 py-2 rounded-xl border border-emerald-300 bg-white text-xs font-bold text-stone-900">
+                <option value="MAIN">Main Balance</option>
+                <option value="PROMO">Promo (30d)</option>
               </select>
             </div>
           </div>
@@ -1938,6 +1958,10 @@
             <label class="block text-[10px] font-bold uppercase text-stone-500 mb-0.5">Ledger Head</label>
             <select id="lr-modal-ledger" onchange="renderLedgerStatementModalContent()" class="w-full px-2.5 py-1.5 rounded-xl border border-stone-300 text-xs font-bold bg-white"></select>
           </div>
+          <div id="lr-modal-buyer-wrap" class="hidden sm:col-span-3">
+            <label class="block text-[10px] font-bold uppercase text-emerald-800 mb-0.5">💰 Buyer Wallet Filter (LDG-15 Consolidated vs Specific Buyer Passbook PDF)</label>
+            <select id="lr-modal-buyer-filter" onchange="renderLedgerStatementModalContent()" class="w-full px-2.5 py-1.5 rounded-xl border border-emerald-300 bg-emerald-50/50 text-xs font-bold text-stone-900"></select>
+          </div>
         </div>
         <button type="button" onclick="closeModal('modal-ledger-pdf')" class="w-8 h-8 rounded-full hover:bg-stone-100 text-stone-500 font-bold">✕</button>
       </div>
@@ -2381,6 +2405,82 @@
         <button type="button" onclick="submitCashDenominationVerification()" class="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-sm">
           ✅ Submit &amp; Lock Actual Cash
         </button>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- MODAL: BUYER WALLETS, PROMO CASHBACK (30-DAY EXPIRY) & LDG-15 RECONCILIATION -->
+  <div id="modal-buyer-wallets" class="fixed inset-0 z-50 hidden bg-stone-950/70 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+    <div class="bg-white rounded-3xl max-w-5xl w-full p-5 sm:p-6 shadow-2xl border border-emerald-200 space-y-4 my-auto">
+      <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-stone-100">
+        <div>
+          <h3 class="text-base sm:text-lg font-extrabold text-stone-900">💰 Buyer Wallets, Promotional Cashback &amp; LDG-15 Reconciliation</h3>
+          <p class="text-xs text-stone-500">Closed-Loop Store Credit • Two-Bucket (Main Balance + 30-Day Promo Cashback) • Syncs Buyers, Wallet_Transactions &amp; LDG-15/16</p>
+        </div>
+        <button type="button" onclick="closeModal('modal-buyer-wallets')" class="w-8 h-8 rounded-full hover:bg-stone-100 text-stone-500 font-bold">✕</button>
+      </div>
+
+      <div id="wlt-mgr-recon-banner" class="p-3 rounded-2xl border text-xs font-extrabold flex flex-wrap items-center justify-between gap-2"></div>
+
+      <!-- Issue Promotional Cashback Form (Dr LDG-16 / Cr LDG-15) -->
+      <div class="p-4 rounded-2xl bg-amber-50/70 border border-amber-200 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h4 class="font-extrabold text-sm text-stone-900">🎁 Issue Promotional Cashback (Dr. LDG-16 / Cr. LDG-15)</h4>
+          <button type="button" onclick="runExpireWalletCashbackAction()" class="px-3 py-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-[11px] font-extrabold">
+            ⏳ Expire 30-Day Unused Promo Now
+          </button>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5 items-end text-xs">
+          <div class="lg:col-span-4">
+            <label class="block text-[10px] font-bold uppercase text-stone-600 mb-1">Select Buyer Wallet *</label>
+            <select id="wlt-cbk-buyer" class="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white font-bold text-xs"></select>
+          </div>
+          <div class="lg:col-span-2">
+            <label class="block text-[10px] font-bold uppercase text-stone-600 mb-1">Amount (₹) *</label>
+            <input id="wlt-cbk-amount" type="number" min="1" step="1" placeholder="50" class="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white font-mono font-bold text-xs" />
+          </div>
+          <div class="lg:col-span-2">
+            <label class="block text-[10px] font-bold uppercase text-stone-600 mb-1">Validity (Days)</label>
+            <input id="wlt-cbk-days" type="number" min="1" max="365" value="30" class="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white font-mono font-bold text-xs" />
+          </div>
+          <div class="lg:col-span-2">
+            <label class="block text-[10px] font-bold uppercase text-stone-600 mb-1">Offer Note</label>
+            <input id="wlt-cbk-note" type="text" placeholder="Festival Bonus" class="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white text-xs" />
+          </div>
+          <div class="lg:col-span-2">
+            <button type="button" onclick="submitIssueWalletCashback()" class="w-full py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-sm">
+              🎁 Credit Promo
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Buyer Wallets Master Directory -->
+      <div class="space-y-2">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span class="text-xs font-extrabold uppercase text-stone-700">📒 Buyer Wallets Master (Buyers Tab • LDG-15)</span>
+          <input id="wlt-mgr-search" type="text" oninput="renderBuyerWalletsManagerModal()" placeholder="Search name, phone or WLT-..." class="px-3 py-1.5 rounded-xl border border-stone-300 text-xs w-56" />
+        </div>
+        <div class="overflow-x-auto border border-stone-200 rounded-2xl max-h-72 overflow-y-auto">
+          <table class="w-full text-left border-collapse text-xs">
+            <thead class="bg-stone-100 text-[10px] uppercase text-stone-600 sticky top-0">
+              <tr>
+                <th class="py-2 px-3">Buyer &amp; Wallet ID</th>
+                <th class="py-2 px-3 text-right">Main Bal (₹)</th>
+                <th class="py-2 px-3 text-right">Promo Bal (₹)</th>
+                <th class="py-2 px-3 text-right">Total Bal (₹)</th>
+                <th class="py-2 px-3 text-center">Status</th>
+                <th class="py-2 px-3 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="wlt-mgr-tbody" class="divide-y divide-stone-100 bg-white"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="flex justify-end pt-1 border-t border-stone-100">
+        <button type="button" onclick="closeModal('modal-buyer-wallets')" class="px-4 py-2 rounded-xl border border-stone-300 text-xs font-bold">Close</button>
       </div>
     </div>
   </div>

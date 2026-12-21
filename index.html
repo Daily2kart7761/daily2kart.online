@@ -191,9 +191,25 @@
           </div>
         </div>
 
-        <div class="pt-2 border-t border-stone-100">
-          <label class="block text-[10px] font-bold uppercase tracking-wider text-stone-500 mb-1.5">Payment Method</label>
-          <div class="grid grid-cols-2 gap-1.5">
+        <div id="cart-wallet-box" class="hidden pt-2 border-t border-stone-100">
+          <label class="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-emerald-50 border border-emerald-300 cursor-pointer text-xs">
+            <div class="flex items-center gap-2 min-w-0">
+              <input id="cart-use-wallet-chk" type="checkbox" onchange="toggleUseWalletBalance()" class="w-4 h-4 accent-emerald-600 rounded" />
+              <div class="min-w-0">
+                <div class="font-extrabold text-emerald-950">💰 Use Wallet Balance</div>
+                <div id="cart-wallet-avail-sub" class="text-[10px] font-mono text-emerald-800">Available: ₹0.00</div>
+              </div>
+            </div>
+            <span id="cart-wallet-apply-pill" class="px-2 py-0.5 rounded-lg bg-emerald-600 text-white font-mono text-[10px] font-extrabold shrink-0">₹0</span>
+          </label>
+        </div>
+
+        <div id="cart-payment-method-wrap" class="pt-2 border-t border-stone-100">
+          <label id="cart-payment-method-label" class="block text-[10px] font-bold uppercase tracking-wider text-stone-500 mb-1.5">Payment Method</label>
+          <div id="cart-full-wallet-badge" class="hidden p-2.5 rounded-xl bg-emerald-100 border border-emerald-300 text-emerald-950 text-xs font-extrabold text-center">
+            ✅ 100% Covered by Your Wallet (₹0.00 Balance Payable)
+          </div>
+          <div id="cart-pay-buttons-grid" class="grid grid-cols-2 gap-1.5">
             <button type="button" onclick="setCartPayment('UPI')" id="pay-UPI" class="py-2 rounded-xl border text-xs font-bold transition border-amber-500 bg-amber-50 text-amber-900">📱 UPI</button>
             <button type="button" onclick="setCartPayment('Cash')" id="pay-Cash" class="py-2 rounded-xl border text-xs font-bold transition border-stone-200 bg-white text-stone-600">💵 Cash</button>
           </div>
@@ -216,8 +232,12 @@
             <span id="cart-delivery-label">Delivery Fee</span>
             <span id="cart-delivery-fee" class="font-mono font-semibold text-emerald-700">₹0.00</span>
           </div>
+          <div id="cart-wallet-deduct-row" class="hidden flex justify-between text-emerald-700 font-bold">
+            <span>💰 Wallet Used</span>
+            <span id="cart-wallet-deduct-amount" class="font-mono">-₹0.00</span>
+          </div>
           <div class="flex justify-between text-base font-extrabold text-stone-900 pt-1 border-t border-dashed border-stone-200">
-            <span>Total Payable</span>
+            <span id="cart-grand-total-label">Total Payable</span>
             <span id="cart-grand-total" class="font-mono text-lg text-amber-700">₹0.00</span>
           </div>
           <button id="btn-place-order" onclick="placeOrder()" disabled class="w-full mt-2 py-3 px-4 rounded-xl bg-gradient-to-r from-amber-600 via-orange-600 to-amber-700 hover:from-amber-500 hover:to-orange-600 disabled:from-stone-200 disabled:to-stone-200 disabled:text-stone-400 text-white font-extrabold text-sm shadow-lg shadow-amber-700/25 transition flex items-center justify-center gap-2">
@@ -387,21 +407,28 @@
         <button onclick="closeModal('modal-buyer-login')" class="w-8 h-8 rounded-full hover:bg-stone-100 text-stone-500">✕</button>
       </div>
 
-      <!-- PANEL A: SIGN-IN / SIGN-UP -->
+      <!-- PANEL A: SIGN IN vs NEW SIGN UP (2-TAB UX) -->
       <div id="buyer-login-panel" class="space-y-3">
+        <div class="grid grid-cols-2 gap-1 p-1 rounded-xl bg-stone-100 border border-stone-200">
+          <button type="button" id="btn-auth-tab-login" onclick="switchBuyerAuthTab('login')" class="py-1.5 rounded-lg text-xs font-extrabold bg-stone-900 text-white shadow-sm transition">🔑 Sign In</button>
+          <button type="button" id="btn-auth-tab-signup" onclick="switchBuyerAuthTab('signup')" class="py-1.5 rounded-lg text-xs font-bold text-stone-600 hover:text-stone-900 transition">✨ New Sign Up</button>
+        </div>
         <input id="buyer-login-phone" type="tel" inputmode="numeric" maxlength="12" placeholder="Phone Number (10-digit) *" class="w-full px-3.5 py-2 rounded-xl border border-stone-300 font-mono text-sm" />
-        <input id="buyer-login-name" type="text" maxlength="30" placeholder="Your Name *" class="w-full px-3.5 py-2 rounded-xl border border-stone-300 text-sm" />
-        <input id="buyer-login-email" type="email" maxlength="80" placeholder="Gmail Address (For OTP PIN Reset)" class="w-full px-3.5 py-2 rounded-xl border border-stone-300 text-xs" />
+        <input id="buyer-login-name" type="text" maxlength="30" placeholder="Your Full Name *" class="hidden w-full px-3.5 py-2 rounded-xl border border-stone-300 text-sm" />
+        <div id="buyer-signup-email-wrap" class="hidden space-y-1">
+          <input id="buyer-login-email" type="email" maxlength="80" placeholder="Email / Gmail Address (Mandatory) *" class="w-full px-3.5 py-2 rounded-xl border border-amber-400 bg-amber-50/30 text-xs font-semibold" />
+          <p class="text-[10px] text-stone-500 px-1">Used for Forgot-PIN OTP, Order Confirmation &amp; PDF Bill (Gmail &amp; company emails supported)</p>
+        </div>
         <input id="buyer-login-pin" type="password" inputmode="numeric" maxlength="4" placeholder="4-Digit PIN *"
           onkeydown="if(event.key==='Enter') submitBuyerLogin()"
           class="w-full px-3.5 py-2 rounded-xl border border-stone-300 font-mono text-base tracking-[0.4em]" />
-        <div class="flex items-center justify-between">
+        <div class="flex items-center justify-between gap-2">
           <p id="buyer-login-error" class="text-xs font-semibold text-rose-600 min-h-[16px]"></p>
           <button type="button" onclick="switchBuyerAuthMode('reset')" class="text-xs font-extrabold text-amber-700 hover:underline shrink-0">🔑 Forgot PIN?</button>
         </div>
         <div class="flex gap-2 pt-1">
           <button type="button" onclick="closeModal('modal-buyer-login')" class="flex-1 py-2.5 rounded-xl border border-stone-200 text-xs font-bold">Guest</button>
-          <button type="button" onclick="submitBuyerLogin()" class="flex-1 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold">Continue (Public)</button>
+          <button type="button" id="btn-buyer-auth-submit" onclick="submitBuyerLogin()" class="flex-1 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold">Sign In →</button>
         </div>
       </div>
 
@@ -482,6 +509,9 @@
           </div>
         </div>
       </div>
+
+      <!-- BUYER WALLET & PASSBOOK CARD -->
+      <div id="profile-wallet-card" class="p-3.5 rounded-2xl bg-gradient-to-br from-emerald-50 via-white to-teal-50 border border-emerald-300 space-y-2.5 text-xs"></div>
 
       <div id="profile-loyalty-banner" class="p-3 rounded-2xl bg-amber-50 border border-amber-200 text-xs"></div>
 
@@ -694,6 +724,30 @@
           class="flex-1 py-2.5 px-3 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold text-center shadow-sm">
           ▶ Watch Reel ↗
         </a>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- 1-TIME LEGACY ACCOUNT EMAIL / GMAIL PROMPT MODAL -->
+  <div id="modal-buyer-add-email" class="fixed inset-0 z-[60] hidden bg-stone-950/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border border-amber-200 space-y-4">
+      <div class="flex items-center justify-between pb-2 border-b border-stone-100">
+        <div>
+          <h3 class="text-base font-extrabold text-stone-900">📧 Add Your Email / Gmail</h3>
+          <p class="text-[11px] text-stone-500">One-time update for OTP PIN Reset &amp; PDF Bill Receipts</p>
+        </div>
+        <button type="button" onclick="closeModal('modal-buyer-add-email')" class="w-8 h-8 rounded-full hover:bg-stone-100 text-stone-500 font-bold">✕</button>
+      </div>
+      <div class="space-y-2">
+        <input id="legacy-buyer-email-input" type="email" maxlength="80" placeholder="yourname@gmail.com *"
+          onkeydown="if(event.key==='Enter') saveLegacyBuyerEmailAction()"
+          class="w-full px-3.5 py-2.5 rounded-xl border border-amber-400 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-amber-500" />
+        <p id="legacy-buyer-email-err" class="text-xs font-semibold text-rose-600 min-h-[16px]"></p>
+      </div>
+      <div class="flex gap-2">
+        <button type="button" onclick="closeModal('modal-buyer-add-email')" class="px-4 py-2.5 rounded-xl border border-stone-200 text-xs font-bold">Later</button>
+        <button type="button" onclick="saveLegacyBuyerEmailAction()" class="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold">✅ Save Email</button>
       </div>
     </div>
   </div>

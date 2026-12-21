@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.92 - LIVE)
+ * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.93 - LIVE)
  * ============================================================================
  */
 
@@ -203,7 +203,7 @@
 
 
   window.backupDatabaseJson = function () {
-    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.92', state: API.getState() };
+    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.93', state: API.getState() };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -740,7 +740,9 @@
       const stg = String(o.deliveryStage || '').trim();
       if (o.status === 'Cancelled' || o.status === 'Returned' || stg === 'Buyer Not Received') return;
 
-      const amt = Number(o.totalAmount || 0);
+      const amt = (o.balancePayable !== '' && o.balancePayable !== undefined && o.balancePayable !== null)
+        ? Number(o.balancePayable)
+        : Math.max(0, Number((Number(o.totalAmount || 0) - Number(o.walletUsed || 0)).toFixed(2)));
       if (amt <= 0) return;
       const rec = ensureRider(o.deliveryBoyName, o.deliveryBoyPhone);
       rec.orderCount += 1;
@@ -775,6 +777,7 @@
 
   function renderAccountingModule() {
     renderAccountingExtras();
+    renderWalletReconciliationStrip();
     const st = API.getState();
     const ledgers = st.ledgers || [];
     const entries = st.accountingEntries || [];
@@ -964,6 +967,30 @@
                     <div class="font-mono font-extrabold ${r.activeReceivable > 0 ? 'text-rose-700' : 'text-emerald-700'}">₹${r.activeReceivable.toFixed(2)}</div>
                     <div class="text-[9px] text-stone-400">Baki Due</div>
                   </div>
+                </div>
+              `).join('')}
+            </div>
+          `;
+        }
+      }
+
+      if (String(l.id) === 'LDG-15') {
+        const allBuyersW = Array.isArray(st.buyers) ? st.buyers : [];
+        const activeWalletBuyers = allBuyersW
+          .filter(b => Number(b.current_balance || 0) > 0 || String(b.acstatus || '').toUpperCase() === 'FROZEN')
+          .sort((a, b) => Number(b.current_balance || 0) - Number(a.current_balance || 0));
+        if (activeWalletBuyers.length > 0) {
+          subHtml += `
+            <div class="mt-2 pt-2 border-t border-emerald-200/80 space-y-1">
+              <div class="text-[10px] font-extrabold uppercase text-emerald-900">💰 Active Buyer Wallets (LDG-15 Sub-Accounts)</div>
+              ${activeWalletBuyers.slice(0, 8).map(b => `
+                <div onclick="openBuyerWalletSubLedgerReport('${API.escapeHTML(String(b.buyerId))}')" title="Click to open Buyer Wallet Statement"
+                  class="cursor-pointer flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-white hover:bg-emerald-50 border border-emerald-200/70 text-[11px] transition">
+                  <div class="min-w-0">
+                    <div class="font-extrabold text-stone-900 truncate">${API.escapeHTML(b.name || 'Buyer')} <span class="font-mono text-[9px] text-stone-400">(${API.escapeHTML(b.wallet_id || b.buyerId)})</span></div>
+                    <div class="text-[10px] text-stone-500">Main: ₹${Number(b.main_balance || 0).toFixed(0)} • Promo: ₹${Number(b.promo_balance || 0).toFixed(0)}${String(b.acstatus || '').toUpperCase() === 'FROZEN' ? ' • <strong class="text-rose-700">FROZEN</strong>' : ''}</div>
+                  </div>
+                  <div class="font-mono font-extrabold text-emerald-800 shrink-0">₹${Number(b.current_balance || 0).toFixed(2)}</div>
                 </div>
               `).join('')}
             </div>
@@ -1604,7 +1631,8 @@
   };
 
   function resolvePartialCodSelection(payableOrders, rawPartialVal) {
-    const sumPayable = Number(payableOrders.reduce((s, o) => s + Number(o.totalAmount || 0), 0).toFixed(2));
+    const getNetCodAmt = o => (o.balancePayable !== '' && o.balancePayable !== undefined && o.balancePayable !== null) ? Number(o.balancePayable) : Math.max(0, Number((Number(o.totalAmount || 0) - Number(o.walletUsed || 0)).toFixed(2)));
+    const sumPayable = Number(payableOrders.reduce((s, o) => s + getNetCodAmt(o), 0).toFixed(2));
     const parsed = Number(rawPartialVal);
     if (!Number.isFinite(parsed) || parsed <= 0 || parsed >= sumPayable) {
       return {
@@ -1620,7 +1648,7 @@
     const pendingOrders = [];
     for (let i = 0; i < payableOrders.length; i++) {
       const ord = payableOrders[i];
-      const amt = Number(ord.totalAmount || 0);
+      const amt = getNetCodAmt(ord);
       if (settledOrders.length === 0 || Number((acc + amt).toFixed(2)) <= parsed) {
         settledOrders.push(ord);
         acc = Number((acc + amt).toFixed(2));
@@ -1651,7 +1679,8 @@
       return String(o.deliveryStage || '').trim() === 'Buyer Not Received' || o.status === 'Returned' || o.status === 'Cancelled';
     });
 
-    const sumPayable = payableOrders.reduce((s, o) => s + Number(o.totalAmount || 0), 0);
+    const netCodOf = o => (o.balancePayable !== '' && o.balancePayable !== undefined && o.balancePayable !== null) ? Number(o.balancePayable) : Math.max(0, Number((Number(o.totalAmount || 0) - Number(o.walletUsed || 0)).toFixed(2)));
+    const sumPayable = payableOrders.reduce((s, o) => s + netCodOf(o), 0);
     const sumUndel = undeliveredCod.reduce((s, o) => s + Number(o.totalAmount || 0), 0);
     const selPlan = resolvePartialCodSelection(payableOrders, rawPartial);
     const settleIds = new Set(selPlan.settledOrders.map(o => o.id));
@@ -1681,7 +1710,7 @@
             <div class="font-bold text-stone-900">Token #${API.escapeHTML(String(o.token || ''))} • ${API.escapeHTML(o.buyerName || 'Guest')}</div>
             <div class="text-[11px] text-stone-500">Rider: <strong>${API.escapeHTML(o.deliveryBoyName || 'Unassigned')}</strong> • ${willSettle ? 'Included in Deposit' : 'Held for Next Deposit'}</div>
           </div>
-          <div class="font-mono font-extrabold ${willSettle ? 'text-emerald-700' : 'text-amber-800'}">₹${Number(o.totalAmount || 0).toFixed(2)}</div>
+          <div class="font-mono font-extrabold ${willSettle ? 'text-emerald-700' : 'text-amber-800'}">₹${netCodOf(o).toFixed(2)}${Number(o.walletUsed || 0) > 0 ? `<div class="text-[9px] text-stone-400">Wallet ₹${Number(o.walletUsed).toFixed(0)}</div>` : ''}</div>
         </div>
       `;
       }).join('') +
@@ -1700,7 +1729,7 @@
     const riderFilter = document.getElementById('cc-verify-rider-filter')?.value || 'all';
     const rawPartial = document.getElementById('cc-partial-deposit-amt')?.value;
     const payableOrders = getUnverifiedRiderCodOrders(riderFilter);
-    const totalPayable = payableOrders.reduce((s, o) => s + Number(o.totalAmount || 0), 0);
+    const totalPayable = payableOrders.reduce((s, o) => s + ((o.balancePayable !== '' && o.balancePayable !== undefined && o.balancePayable !== null) ? Number(o.balancePayable) : Math.max(0, Number((Number(o.totalAmount || 0) - Number(o.walletUsed || 0)).toFixed(2)))), 0);
     if (!payableOrders.length || totalPayable <= 0) {
       showToast('No unverified COD cash to receive', 'info');
       return;
@@ -1804,6 +1833,23 @@
         ? `<optgroup label="LDG-7 • Sundry Creditors Vendor Payables &amp; Dues (Liability)">${supOpts}</optgroup>`
         : '';
 
+      const allWltBuyers = Array.isArray(st.buyers) ? [...st.buyers] : [];
+      const wltTxnBuyersSet = new Set((st.walletTransactions || []).map(wt => String(wt.buyerId || '').trim()));
+      allWltBuyers.sort((a, b) => {
+        const aAct = (Number(a.current_balance || 0) > 0 || wltTxnBuyersSet.has(String(a.buyerId))) ? 1 : 0;
+        const bAct = (Number(b.current_balance || 0) > 0 || wltTxnBuyersSet.has(String(b.buyerId))) ? 1 : 0;
+        if (bAct !== aAct) return bAct - aAct;
+        return Number(b.current_balance || 0) - Number(a.current_balance || 0);
+      });
+      const wltBuyerOpts = allWltBuyers.map(b =>
+        `<option value="wlt:${API.escapeHTML(String(b.buyerId))}">💰 ${API.escapeHTML(b.buyerId)} • ${API.escapeHTML(b.name || 'Buyer')} (Bal: ₹${Number(b.current_balance || 0).toFixed(0)})</option>`
+      ).join('');
+      const wltGroupHtml =
+        `<optgroup label="LDG-15 • Customer Wallet Liability (Liability)">` +
+        `<option value="LDG-15" style="font-weight:800;">🏦 LDG-15 • Consolidated (All Buyer Wallets)</option>` +
+        wltBuyerOpts +
+        `</optgroup>`;
+
       const nonCodModes = MULTI_LEDGER_MODES.filter(m => String(m).toLowerCase() !== 'cod receivable');
       const modeOpts = nonCodModes.map(m => `<option value="mode:${API.escapeHTML(m)}">${API.escapeHTML(m)} (Mode)</option>`).join('');
       const modeGroupHtml = modeOpts
@@ -1827,9 +1873,10 @@
         cbGroupHtml +
         codAssetGroupHtml +
         supGroupHtml +
+        wltGroupHtml +
         modeGroupHtml +
         ctrlLdgGroupHtml;
-      const validVals = ['all', ...cbAccounts.map(a => 'cba:' + a.id), ...MULTI_LEDGER_MODES.map(m => 'mode:' + m), ...supSubs.map(s => 'sup:' + String(s.id)), ...riderSubs.map(r => 'ridercod:' + r.name), ...ledgers.map(l => String(l.id))];
+      const validVals = ['all', ...cbAccounts.map(a => 'cba:' + a.id), ...MULTI_LEDGER_MODES.map(m => 'mode:' + m), ...supSubs.map(s => 'sup:' + String(s.id)), ...allWltBuyers.map(b => 'wlt:' + String(b.buyerId)), ...riderSubs.map(r => 'ridercod:' + r.name), ...ledgers.map(l => String(l.id))];
       if (prev && validVals.includes(prev)) sel.value = prev;
     }
     const fromEl = document.getElementById('mlr-from-date');
@@ -1843,6 +1890,11 @@
 
   function entryMatchesMultiLedgerFilter(e, ldgId, st) {
     if (ldgId === 'all') return true;
+    if (String(ldgId).startsWith('wlt:')) {
+      const targetBid = String(ldgId).slice(4).trim();
+      if (String(e.ledgerId || '').trim() !== 'LDG-15') return false;
+      return String(e.subAccountId || '').trim() === targetBid;
+    }
     if (String(ldgId).startsWith('sup:')) {
       const targetSupId = String(ldgId).slice(4).trim();
       const supObj = (st.suppliers || []).find(s => String(s.id).trim() === targetSupId);
@@ -1925,9 +1977,11 @@
 
     const selectedLedgerObj = (ldgVal && String(ldgVal).startsWith('cba:'))
       ? { accountType: 'Asset' }
-      : ((ldgVal && ldgVal !== 'all' && !String(ldgVal).startsWith('mode:'))
-          ? (st.ledgers || []).find(l => String(l.id) === String(ldgVal))
-          : null);
+      : (ldgVal && (String(ldgVal).startsWith('wlt:') || String(ldgVal).startsWith('sup:'))
+          ? { accountType: 'Liability' }
+          : ((ldgVal && ldgVal !== 'all' && !String(ldgVal).startsWith('mode:'))
+              ? (st.ledgers || []).find(l => String(l.id) === String(ldgVal))
+              : null));
 
     const accCat = String((selectedLedgerObj && selectedLedgerObj.accountType) || '').trim();
     const isDrNormalAccount = (accCat === 'Asset' || accCat === 'Expense' || ldgVal === 'all' || String(ldgVal).startsWith('mode:'));
@@ -2380,6 +2434,7 @@
         ldgSel.innerHTML = renderHierOpts(hierAll);
       }
     }
+    toggleJournalWalletBuyerPicker();
   };
 
   window.saveAccountingEntryForm = async function () {
@@ -2400,6 +2455,13 @@
     const tmpVchNo = autoPrefix + '-' + stampShort.slice(-5);
     const partyTag = partyRef ? `[${partyRef}]` : '';
     const baseNarration = [partyTag, noteText].filter(Boolean).join(' ');
+    const isLdg15Involved = String(ldgId || '').trim() === 'LDG-15' || (entryType === 'journal_jv' && String(paymentMode || '').trim() === 'LDG-15');
+    const walletBuyerId = isLdg15Involved ? String(document.getElementById('acc-entry-wallet-buyer')?.value || '').trim() : '';
+    const walletBucket = isLdg15Involved ? String(document.getElementById('acc-entry-wallet-bucket')?.value || 'MAIN').trim() : 'MAIN';
+    if (isLdg15Involved && !walletBuyerId) {
+      showToast('Audit Rule: Select a specific Buyer Wallet for LDG-15 entry', 'error');
+      return;
+    }
     let pushRes = null;
 
     if (entryType === 'journal_jv') {
@@ -2422,7 +2484,8 @@
           voucherNo: tmpVchNo,
           autoVoucherPrefix: 'JRN',
           ledgerId: drIsCba ? 'LDG-5' : ledger.id,
-          subAccountId: drIsCba ? ledger.id : String(ledger.id || '').trim(),
+          subAccountId: String(ledger.id) === 'LDG-15' ? walletBuyerId : (drIsCba ? ledger.id : String(ledger.id || '').trim()),
+          walletBuyerId, walletBucket,
           ledgerName: ledger.name,
           accountType: ledger.accountType || 'Asset',
           entrySide: 'Dr',
@@ -2433,7 +2496,7 @@
           pairedOffset: {
             id: 'VCH-' + stampShort + '-CR',
             ledgerId: crIsCba ? 'LDG-5' : crLedger.id,
-            subAccountId: crIsCba ? crLedger.id : String(crLedger.id || '').trim(),
+            subAccountId: String(crLedger.id) === 'LDG-15' ? walletBuyerId : (crIsCba ? crLedger.id : String(crLedger.id || '').trim()),
             ledgerName: crLedger.name,
             accountType: crLedger.accountType || 'Asset',
             entrySide: 'Cr',
@@ -2454,13 +2517,13 @@
       if (!ledger || !amount || amount <= 0) { showToast('Select a valid ledger and positive amount', 'error'); return; }
       const matchedSub = getCashBankAccountsList().find(a => String(a.name).trim().toLowerCase() === String(paymentMode).trim().toLowerCase());
       const fullNarration = [entryType === 'capital_cr' ? `Owner Capital Introduced (${paymentMode})` : `Received In ${paymentMode}`, baseNarration].filter(Boolean).join(' • ');
-      pushRes = await API.pushMutation('addAccountingEntry', { entry: { id: 'VCH-' + stampShort, date, voucherNo: tmpVchNo, autoVoucherPrefix: autoPrefix, ledgerId: 'LDG-5', subAccountId: matchedSub ? matchedSub.id : 'CBA-CASH-DEFAULT', ledgerName: 'Cash & Bank Balance', accountType: 'Asset', entrySide: 'Dr', amount, paymentMode, narration: fullNarration, createdBy: createdByName, pairedOffset: { id: 'VCH-' + stampShort + '-CR', ledgerId: ledger.id, subAccountId: String(ledger.id || '').trim(), ledgerName: ledger.name, accountType: ledger.accountType || (entryType === 'capital_cr' ? 'Capital' : 'Income'), entrySide: 'Cr', narration: fullNarration } } });
+      pushRes = await API.pushMutation('addAccountingEntry', { entry: { id: 'VCH-' + stampShort, date, voucherNo: tmpVchNo, autoVoucherPrefix: autoPrefix, ledgerId: 'LDG-5', subAccountId: matchedSub ? matchedSub.id : 'CBA-CASH-DEFAULT', ledgerName: 'Cash & Bank Balance', accountType: 'Asset', entrySide: 'Dr', amount, paymentMode, narration: fullNarration, createdBy: createdByName, walletBuyerId, walletBucket, pairedOffset: { id: 'VCH-' + stampShort + '-CR', ledgerId: ledger.id, subAccountId: String(ledger.id) === 'LDG-15' ? walletBuyerId : String(ledger.id || '').trim(), ledgerName: ledger.name, accountType: ledger.accountType || (entryType === 'capital_cr' ? 'Capital' : 'Income'), entrySide: 'Cr', narration: fullNarration } } });
     } else {
       if (!ledger || !amount || amount <= 0) { showToast('Select a valid ledger and positive amount', 'error'); return; }
       const matchedSub = getCashBankAccountsList().find(a => String(a.name).trim().toLowerCase() === String(paymentMode).trim().toLowerCase());
       const cashSubId = matchedSub ? matchedSub.id : 'CBA-CASH-DEFAULT';
       const fullNarration = [`Paid From ${paymentMode}`, baseNarration].filter(Boolean).join(' • ');
-      pushRes = await API.pushMutation('addAccountingEntry', { entry: { id: 'VCH-' + stampShort, date, voucherNo: tmpVchNo, autoVoucherPrefix: 'EXP', ledgerId: ledger.id, subAccountId: String(ledger.id || '').trim(), ledgerName: ledger.name, accountType: ledger.accountType || 'Expense', entrySide: 'Dr', amount, paymentMode, narration: fullNarration, createdBy: createdByName, pairedOffset: { id: 'VCH-' + stampShort + '-CR', ledgerId: 'LDG-5', subAccountId: cashSubId, ledgerName: 'Cash & Bank Balance', accountType: 'Asset', entrySide: 'Cr', narration: fullNarration } } });
+      pushRes = await API.pushMutation('addAccountingEntry', { entry: { id: 'VCH-' + stampShort, date, voucherNo: tmpVchNo, autoVoucherPrefix: 'EXP', ledgerId: ledger.id, subAccountId: String(ledger.id) === 'LDG-15' ? walletBuyerId : String(ledger.id || '').trim(), walletBuyerId, walletBucket, ledgerName: ledger.name, accountType: ledger.accountType || 'Expense', entrySide: 'Dr', amount, paymentMode, narration: fullNarration, createdBy: createdByName, pairedOffset: { id: 'VCH-' + stampShort + '-CR', ledgerId: 'LDG-5', subAccountId: cashSubId, ledgerName: 'Cash & Bank Balance', accountType: 'Asset', entrySide: 'Cr', narration: fullNarration } } });
     }
     const finalVchNo = (pushRes && pushRes.result && pushRes.result.voucherNo) || tmpVchNo;
     document.getElementById('acc-entry-amount').value = '';
@@ -2532,7 +2595,11 @@
     const fromD = fEl ? fEl.value : '';
     const toD = tEl ? tEl.value : '';
     const ldgVal = lSel ? lSel.value : 'all';
-    const ldgLabel = lSel && lSel.options[lSel.selectedIndex] ? lSel.options[lSel.selectedIndex].text.replace(/&nbsp;/g, ' ') : 'All Ledgers';
+    let ldgLabel = lSel && lSel.options[lSel.selectedIndex] ? lSel.options[lSel.selectedIndex].text.replace(/&nbsp;/g, ' ') : 'All Ledgers';
+    const lrBSelLbl = document.getElementById('lr-modal-buyer-filter');
+    if (String(ldgVal || '').trim() === 'LDG-15' && lrBSelLbl && lrBSelLbl.value && lrBSelLbl.value !== 'all' && lrBSelLbl.options[lrBSelLbl.selectedIndex]) {
+      ldgLabel = 'LDG-15 Wallet Passbook — ' + lrBSelLbl.options[lrBSelLbl.selectedIndex].text;
+    }
 
     const fDmyEl = document.getElementById('lr-modal-from-dmy');
     const tDmyEl = document.getElementById('lr-modal-to-dmy');
@@ -2550,8 +2617,31 @@
       : (ldgObj ? Number(ldgObj.openingBalance || 0) : 0);
     const isAssetDr = ['LDG-5', 'LDG-6', 'LDG-8'].includes(String(ldgVal || '').trim()) || isCbaPdf;
 
+    const lrBuyerWrap = document.getElementById('lr-modal-buyer-wrap');
+    const lrBuyerSel = document.getElementById('lr-modal-buyer-filter');
+    let selectedPdfBuyerId = 'all';
+    if (lrBuyerWrap && lrBuyerSel) {
+      const isLdg15Pdf = String(ldgVal || '').trim() === 'LDG-15';
+      lrBuyerWrap.classList.toggle('hidden', !isLdg15Pdf);
+      if (isLdg15Pdf) {
+        const prevB = lrBuyerSel.value || 'all';
+        const bList = Array.isArray(st.buyers) ? [...st.buyers] : [];
+        bList.sort((a, b) => Number(b.current_balance || 0) - Number(a.current_balance || 0));
+        lrBuyerSel.innerHTML = `<option value="all">🏦 Consolidated — All Buyer Wallets (LDG-15)</option>` +
+          bList.map(b => `<option value="${API.escapeHTML(String(b.buyerId))}">💰 ${API.escapeHTML(b.buyerId)} • ${API.escapeHTML(b.name || 'Buyer')} (Bal: ₹${Number(b.current_balance || 0).toFixed(2)})</option>`).join('');
+        if (prevB && Array.from(lrBuyerSel.options).some(o => o.value === prevB)) lrBuyerSel.value = prevB;
+        selectedPdfBuyerId = lrBuyerSel.value || 'all';
+      }
+    }
+
     const matchingAll = allEntries
-      .filter(r => entryMatchesSelectedLedgerHierarchy(r, ldgVal, st))
+      .filter(r => {
+        if (!entryMatchesSelectedLedgerHierarchy(r, ldgVal, st)) return false;
+        if (String(ldgVal || '').trim() === 'LDG-15' && selectedPdfBuyerId && selectedPdfBuyerId !== 'all') {
+          return String(r.subAccountId || '').trim() === selectedPdfBuyerId;
+        }
+        return true;
+      })
       .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
 
     const pdfLdgType = String((ldgObj && ldgObj.accountType) || '').trim();
@@ -2890,9 +2980,13 @@
     banner.className = isMatched
       ? 'p-3 rounded-2xl border border-emerald-300 bg-emerald-50 text-emerald-900 text-xs font-extrabold flex flex-wrap items-center justify-between gap-2'
       : 'p-3 rounded-2xl border border-amber-300 bg-amber-50 text-amber-950 text-xs font-extrabold flex flex-wrap items-center justify-between gap-2';
-    banner.innerHTML = isMatched
+    const wRecon = computeWalletReconciliationSnapshot();
+    const wBadge = wRecon.matched
+      ? `<span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-900 font-mono text-[10px]">💰 Wallet Sync ✅ (Buyers ₹${wRecon.buyersSum.toFixed(2)} == LDG-15 ₹${wRecon.ldg15Bal.toFixed(2)})</span>`
+      : `<span class="px-2 py-0.5 rounded bg-rose-100 text-rose-800 font-mono text-[10px]">⚠️ Wallet Diff ₹${wRecon.diff.toFixed(2)} (Buyers ₹${wRecon.buyersSum.toFixed(2)} vs LDG-15 ₹${wRecon.ldg15Bal.toFixed(2)})</span>`;
+    banner.innerHTML = (isMatched
       ? `<span>✅ GOLDEN CHECK PASSED: Voucher Total Dr (₹${tb.totalVoucherDr.toFixed(2)}) == Total Cr (₹${tb.totalVoucherCr.toFixed(2)})</span><span class="font-mono">Closing Dr: ₹${tb.grandCloseDr.toFixed(2)} | Cr: ₹${tb.grandCloseCr.toFixed(2)}</span>`
-      : `<span>⚠️ LEGACY UNBALANCED VOUCHERS FOUND (${tb.unbalancedVouchers.length}): Voucher Dr ₹${tb.totalVoucherDr.toFixed(2)} vs Cr ₹${tb.totalVoucherCr.toFixed(2)} (Diff: ₹${tb.voucherDiff.toFixed(2)})</span><span class="font-mono text-[11px]">New V6.20.92 vouchers enforce Dr == Cr</span>`;
+      : `<span>⚠️ LEGACY UNBALANCED VOUCHERS FOUND (${tb.unbalancedVouchers.length}): Voucher Dr ₹${tb.totalVoucherDr.toFixed(2)} vs Cr ₹${tb.totalVoucherCr.toFixed(2)} (Diff: ₹${tb.voucherDiff.toFixed(2)})</span><span class="font-mono text-[11px]">New V6.20.93 vouchers enforce Dr == Cr</span>`) + `<div class="w-full pt-1">${wBadge}</div>`;
 
     body.innerHTML = `
       <div class="overflow-x-auto border border-stone-200 rounded-xl">
@@ -2944,7 +3038,7 @@
       </div>
       ${tb.unbalancedVouchers.length ? `
         <div class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-[11px] space-y-1">
-          <div class="font-extrabold text-amber-950">Historical Single-Leg / Unbalanced Vouchers (Pre-V6.20.92):</div>
+          <div class="font-extrabold text-amber-950">Historical Single-Leg / Unbalanced Vouchers (Pre-V6.20.93):</div>
           <div class="font-mono text-stone-700 max-h-28 overflow-y-auto">
             ${tb.unbalancedVouchers.slice(0, 20).map(v => `<div>${API.escapeHTML(v.date)} • <strong>${API.escapeHTML(v.voucherNo)}</strong> — Dr: ₹${v.dr.toFixed(2)} | Cr: ₹${v.cr.toFixed(2)}</div>`).join('')}
           </div>
@@ -2969,7 +3063,7 @@
         </div>
       </div>
       <div class="${isMatched ? 'badge-ok' : 'badge-warn'}">
-        ${isMatched ? 'GOLDEN CHECK PASSED: Total Dr == Total Cr' : `LEGACY MISMATCH: Diff &#8377;${tb.voucherDiff.toFixed(2)} (${tb.unbalancedVouchers.length} pre-V6.20.92 vouchers)`}
+        ${isMatched ? 'GOLDEN CHECK PASSED: Total Dr == Total Cr' : `LEGACY MISMATCH: Diff &#8377;${tb.voucherDiff.toFixed(2)} (${tb.unbalancedVouchers.length} pre-V6.20.93 vouchers)`}
       </div>
       <table>
         <thead>
@@ -3847,9 +3941,18 @@
 
           <div class="pt-2.5 border-t border-stone-100 space-y-2">
             <div class="flex items-center justify-between text-xs">
-              <span class="text-stone-500">Pay: <strong>${API.escapeHTML(o.paymentMethod)}</strong></span>
+              <span class="text-stone-500">Pay: <strong>${API.escapeHTML(o.paymentMethod)}</strong>${Number(o.walletUsed || 0) > 0 ? ` <span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-900 font-mono text-[10px] font-extrabold">💰 Wlt ₹${Number(o.walletUsed).toFixed(0)}${Number(o.balancePayable || 0) > 0 ? ` + Bal ₹${Number(o.balancePayable).toFixed(0)}` : ''}</span>` : ''}</span>
               <span class="font-mono font-extrabold text-sm text-stone-900">₹${Number(o.totalAmount).toFixed(2)}</span>
             </div>
+            ${Number(o.walletRefunded || 0) > 0 ? `<div class="text-[10px] font-extrabold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-2 py-1">💰 Refunded ₹${Number(o.walletRefunded).toFixed(2)} to Buyer Wallet</div>` : (() => {
+              const curAdm = getActiveAdmin();
+              const isOwner = curAdm && String(curAdm.role || '').trim() === 'Owner';
+              const hasPhone10 = String(o.buyerPhone || '').replace(/\D/g, '').slice(-10).length === 10;
+              const isEligible = isOwner && hasPhone10 && o.status !== 'Awaiting Payment' && Number(o.totalAmount || 0) > 0;
+              return isEligible
+                ? `<div class="flex justify-end"><button type="button" onclick="refundOrderToWalletAction('${API.escapeHTML(String(o.id))}')" class="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-300 text-[10px] font-extrabold">💰 Refund to Wallet</button></div>`
+                : '';
+            })()}
 
             ${quickBtn ? `<div class="flex">${quickBtn}</div>` : ''}
 
@@ -4006,6 +4109,7 @@
             <option value="sold_out" ${item.stock === 'sold_out' ? 'selected' : ''}>⛔ Sold Out</option>
           </select>
           <div class="flex gap-1.5">
+            <button type="button" onclick="copyStorefrontDeepLink('item', '${API.escapeHTML(String(item.id))}', '${API.escapeHTML(item.name)}')" title="Copy Shareable Item Link" class="px-2.5 py-1 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 text-xs font-bold">🔗 Link</button>
             <button onclick="openItemEditorModal('${item.id}')" class="px-2.5 py-1 rounded-xl bg-stone-100 hover:bg-stone-200 text-xs font-bold">✏️ Edit</button>
             <button onclick="deleteItemAction('${item.id}')" class="px-2.5 py-1 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold">🗑️</button>
           </div>
@@ -4180,6 +4284,7 @@
             <span class="px-2 py-0.5 rounded text-[10px] font-bold ${c.visible ? 'bg-emerald-100 text-emerald-700' : 'bg-stone-200 text-stone-600'}">${c.visible ? 'Visible' : 'Hidden'}</span>
           </div>
           <div class="flex justify-end gap-2 pt-2 border-t border-stone-100">
+            <button type="button" onclick="copyStorefrontDeepLink('cat', '${API.escapeHTML(String(c.id))}', '${API.escapeHTML(c.name)}')" title="Copy Shareable Category Link" class="px-3 py-1.5 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 text-xs font-bold">🔗 Link</button>
             <button onclick="openCategoryEditorModal('${c.id}')" class="px-3 py-1.5 rounded-xl bg-stone-100 text-xs font-bold">✏️ Edit</button>
             <button onclick="deleteCategoryAction('${c.id}')" class="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-700 text-xs font-bold">🗑️ Delete</button>
           </div>
@@ -4787,6 +4892,7 @@
             </div>
           </div>
           <div class="flex justify-end gap-2 pt-2 border-t border-stone-200/70">
+            <button type="button" onclick="copyStorefrontDeepLink('combo', '${API.escapeHTML(String(p.id))}', '${API.escapeHTML(p.title)}')" class="px-3 py-1 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 text-xs font-bold">🔗 Copy Link</button>
             <button type="button" onclick="editSignaturePairing('${API.escapeHTML(String(p.id))}')" class="px-3 py-1 rounded-lg bg-white border border-stone-300 text-xs font-bold">✏️ Edit</button>
             <button type="button" onclick="deleteSignaturePairing('${API.escapeHTML(String(p.id))}')" class="px-3 py-1 rounded-lg bg-rose-50 text-rose-700 text-xs font-bold">🗑️</button>
           </div>
@@ -5116,31 +5222,95 @@
   };
 
   function renderDraftBanners() {
-    document.getElementById('cms-banners-list').innerHTML = draftBanners.map((b, idx) => `
-      <div class="p-3.5 rounded-2xl border border-stone-200 bg-stone-50 grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
-        <div class="md:col-span-3 h-20 rounded-xl bg-amber-100 overflow-hidden flex items-center justify-center text-xs text-stone-500">
-          ${b.imageUrl ? `<img referrerpolicy="no-referrer" src="${API.escapeHTML(API.normalizeGPhotoUrl(b.imageUrl))}" class="img-fit-banner" onerror="this.outerHTML='Banner Preview'" />` : '1200×400 (3:1) Banner'}
+    const st = API.getState();
+    const cats = (st.categories || []).slice().sort((a, b) => Number(a.order || 0) - Number(b.order || 0));
+    const items = st.items || [];
+    const pairings = Array.isArray(st.settings?.signature_pairings) ? st.settings.signature_pairings : [];
+    const coupons = Array.isArray(st.settings?.coupons) ? st.settings.coupons.filter(c => c && c.active !== false) : [];
+
+    document.getElementById('cms-banners-list').innerHTML = draftBanners.map((b, idx) => {
+      const lType = b.linkType || 'none';
+      const lTarget = b.linkTarget || '';
+      let targetControlHtml = `<div class="px-2.5 py-1.5 rounded-lg bg-stone-100 text-[11px] text-stone-400">Display-only slide (no click action)</div>`;
+      if (lType === 'category') {
+        targetControlHtml = `<select onchange="updateDraftBanner(${idx}, 'linkTarget', this.value)" class="w-full px-2.5 py-1.5 rounded-lg border border-sky-300 bg-white text-xs font-bold">
+          <option value="">-- Select Category --</option>
+          ${cats.map(c => `<option value="${API.escapeHTML(String(c.id))}" ${String(lTarget) === String(c.id) ? 'selected' : ''}>${API.escapeHTML(c.emoji || '')} ${API.escapeHTML(c.name)}</option>`).join('')}
+        </select>`;
+      } else if (lType === 'item') {
+        targetControlHtml = `<select onchange="updateDraftBanner(${idx}, 'linkTarget', this.value)" class="w-full px-2.5 py-1.5 rounded-lg border border-sky-300 bg-white text-xs font-bold">
+          <option value="">-- Select Menu Item --</option>
+          ${items.map(i => `<option value="${API.escapeHTML(String(i.id))}" ${String(lTarget) === String(i.id) ? 'selected' : ''}>${API.escapeHTML(i.name)} (₹${Number(i.price || 0)})</option>`).join('')}
+        </select>`;
+      } else if (lType === 'combo') {
+        targetControlHtml = `<select onchange="updateDraftBanner(${idx}, 'linkTarget', this.value)" class="w-full px-2.5 py-1.5 rounded-lg border border-sky-300 bg-white text-xs font-bold">
+          <option value="">-- Select Signature Combo --</option>
+          ${pairings.map(p => `<option value="${API.escapeHTML(String(p.id))}" ${String(lTarget) === String(p.id) ? 'selected' : ''}>⚡ ${API.escapeHTML(p.title)} (₹${Number(p.comboPrice || 0)})</option>`).join('')}
+        </select>`;
+      } else if (lType === 'url') {
+        targetControlHtml = `<input type="url" value="${API.escapeHTML(lTarget)}" onchange="updateDraftBanner(${idx}, 'linkTarget', this.value)" placeholder="https://daily2kart.online/?cat=cat-snacks" class="w-full px-2.5 py-1.5 rounded-lg border border-sky-300 bg-white font-mono text-xs" />`;
+      }
+
+      return `
+        <div class="p-3.5 rounded-2xl border border-stone-200 bg-stone-50 grid grid-cols-1 md:grid-cols-12 gap-3 items-start">
+          <div class="md:col-span-3 h-24 rounded-xl bg-amber-100 overflow-hidden flex items-center justify-center text-xs text-stone-500">
+            ${b.imageUrl ? `<img referrerpolicy="no-referrer" src="${API.escapeHTML(API.normalizeGPhotoUrl(b.imageUrl))}" class="img-fit-banner" onerror="this.outerHTML='Banner Preview'" />` : '1200×400 (3:1) Banner'}
+          </div>
+          <div class="md:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <input type="text" value="${API.escapeHTML(b.title)}" onchange="updateDraftBanner(${idx}, 'title', this.value)" placeholder="Slide Headline" class="px-2.5 py-1.5 rounded-lg border border-stone-300 text-xs font-bold bg-white" />
+            <input type="text" value="${API.escapeHTML(b.subtitle || '')}" onchange="updateDraftBanner(${idx}, 'subtitle', this.value)" placeholder="Subtitle" class="px-2.5 py-1.5 rounded-lg border border-stone-300 text-xs bg-white" />
+            <input type="text" value="${API.escapeHTML(b.imageUrl || '')}" onchange="updateDraftBanner(${idx}, 'imageUrl', this.value)" placeholder="GPhoto / Drive Image URL" class="sm:col-span-2 px-2.5 py-1.5 rounded-lg border border-stone-300 text-xs bg-white" />
+
+            <!-- Clickable Items / Category / Combo Link Selector -->
+            <div class="sm:col-span-2 p-2.5 rounded-xl bg-sky-50/70 border border-sky-200 grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div>
+                <label class="block text-[10px] font-extrabold uppercase text-sky-900 mb-0.5">🔗 Banner Click Action</label>
+                <select onchange="updateDraftBanner(${idx}, 'linkType', this.value)" class="w-full px-2.5 py-1.5 rounded-lg border border-sky-300 bg-white text-xs font-bold">
+                  <option value="none" ${lType === 'none' ? 'selected' : ''}>No Link (Display Only)</option>
+                  <option value="category" ${lType === 'category' ? 'selected' : ''}>🗂️ Category Link (Jump &amp; Filter)</option>
+                  <option value="item" ${lType === 'item' ? 'selected' : ''}>🍽️ Single Item Link (1-Tap Order)</option>
+                  <option value="combo" ${lType === 'combo' ? 'selected' : ''}>⚡ Signature Combo Link (1-Tap Add)</option>
+                  <option value="url" ${lType === 'url' ? 'selected' : ''}>🌐 Custom URL / Deep Link</option>
+                </select>
+              </div>
+              <div>
+                <label class="block text-[10px] font-extrabold uppercase text-sky-900 mb-0.5">Items / Category / Combo Target</label>
+                ${targetControlHtml}
+              </div>
+              <div>
+                <label class="block text-[10px] font-bold text-stone-600 mb-0.5">Auto-Apply Coupon (Optional)</label>
+                <select onchange="updateDraftBanner(${idx}, 'couponCode', this.value)" class="w-full px-2.5 py-1.5 rounded-lg border border-stone-300 bg-white text-xs font-mono">
+                  <option value="">-- No Auto Coupon --</option>
+                  ${coupons.map(c => `<option value="${API.escapeHTML(c.code)}" ${String(b.couponCode || '').toUpperCase() === String(c.code).toUpperCase() ? 'selected' : ''}>🎟️ ${API.escapeHTML(c.code)} (${c.type === 'percent' ? c.value + '%' : '₹' + c.value} OFF)</option>`).join('')}
+                </select>
+              </div>
+              <div>
+                <label class="block text-[10px] font-bold text-stone-600 mb-0.5">Button Label (e.g. Order Now →)</label>
+                <input type="text" value="${API.escapeHTML(b.ctaLabel || '')}" onchange="updateDraftBanner(${idx}, 'ctaLabel', this.value)" placeholder="Order Now →" class="w-full px-2.5 py-1.5 rounded-lg border border-stone-300 bg-white text-xs font-bold" />
+              </div>
+            </div>
+          </div>
+          <div class="md:col-span-2 flex md:flex-col items-center justify-end gap-2">
+            <label class="inline-flex items-center gap-1 text-xs font-bold">
+              <input type="checkbox" ${b.active !== false ? 'checked' : ''} onchange="updateDraftBanner(${idx}, 'active', this.checked)" />
+              <span>Active</span>
+            </label>
+            <button type="button" onclick="removeDraftBanner(${idx})" class="px-2.5 py-1 rounded-lg bg-rose-100 text-rose-700 text-xs font-bold">Remove</button>
+          </div>
         </div>
-        <div class="md:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-2">
-          <input type="text" value="${API.escapeHTML(b.title)}" onchange="updateDraftBanner(${idx}, 'title', this.value)" placeholder="Slide Headline" class="px-2.5 py-1.5 rounded-lg border border-stone-300 text-xs font-bold bg-white" />
-          <input type="text" value="${API.escapeHTML(b.subtitle || '')}" onchange="updateDraftBanner(${idx}, 'subtitle', this.value)" placeholder="Subtitle" class="px-2.5 py-1.5 rounded-lg border border-stone-300 text-xs bg-white" />
-          <input type="text" value="${API.escapeHTML(b.imageUrl || '')}" onchange="updateDraftBanner(${idx}, 'imageUrl', this.value)" placeholder="GPhoto / Drive Image URL" class="sm:col-span-2 px-2.5 py-1.5 rounded-lg border border-stone-300 text-xs bg-white" />
-        </div>
-        <div class="md:col-span-2 flex md:flex-col items-center justify-end gap-2">
-          <label class="inline-flex items-center gap-1 text-xs font-bold">
-            <input type="checkbox" ${b.active !== false ? 'checked' : ''} onchange="updateDraftBanner(${idx}, 'active', this.checked)" />
-            <span>Active</span>
-          </label>
-          <button type="button" onclick="removeDraftBanner(${idx})" class="px-2.5 py-1 rounded-lg bg-rose-100 text-rose-700 text-xs font-bold">Remove</button>
-        </div>
-      </div>
-    `).join('');
+      `;
+    }).join('');
   }
 
-  window.addBannerSlideRow = function () { draftBanners.push({ id: 'bnr-' + Date.now(), title: 'New Special Offer', subtitle: '', imageUrl: '', active: true }); renderDraftBanners(); };
+  window.addBannerSlideRow = function () { draftBanners.push({ id: 'bnr-' + Date.now(), title: 'New Special Offer', subtitle: '', imageUrl: '', linkType: 'none', linkTarget: '', couponCode: '', ctaLabel: '', active: true }); renderDraftBanners(); };
   window.updateDraftBanner = function (idx, field, val) {
     if (!draftBanners[idx]) return;
-    draftBanners[idx][field] = field === 'imageUrl' ? API.normalizeGPhotoUrl(val) : val;
+    if (field === 'linkType') {
+      draftBanners[idx].linkType = val;
+      draftBanners[idx].linkTarget = '';
+    } else {
+      draftBanners[idx][field] = field === 'imageUrl' ? API.normalizeGPhotoUrl(val) : val;
+    }
     renderDraftBanners();
   };
   window.removeDraftBanner = function (idx) { draftBanners.splice(idx, 1); renderDraftBanners(); };
@@ -7051,6 +7221,238 @@
     const order = (API.getState().orders || []).find(o => String(o.id) === String(orderId));
     if (!order) { showToast('Order not found', 'error'); return; }
     dispatchOrderToWhatsApp(order, null);
+  };
+
+
+  // ==========================================================================
+  // V6.20.93: BUYER WALLET MANAGER, LDG-15 RECONCILIATION, REFUND & DEEP-LINKS
+  // ==========================================================================
+  window.copyStorefrontDeepLink = async function (paramType, idVal, labelText) {
+    const base = window.location.origin || 'https://daily2kart.online';
+    const url = `${base}/?${encodeURIComponent(paramType)}=${encodeURIComponent(idVal)}`;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(url);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = url;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        ta.remove();
+      }
+      showToast(`🔗 Link copied for ${labelText || idVal}: ${url}`, 'success');
+    } catch (_) {
+      prompt('Copy shareable link:', url);
+    }
+  };
+
+  function computeWalletReconciliationSnapshot() {
+    const st = API.getState();
+    const buyers = Array.isArray(st.buyers) ? st.buyers : [];
+    const buyersSum = Number(buyers.reduce((s, b) => s + Number(b.current_balance || 0), 0).toFixed(2));
+    const entries = Array.isArray(st.accountingEntries) ? st.accountingEntries : [];
+    const ldg15 = (st.ledgers || []).find(l => String(l.id || '').trim() === 'LDG-15');
+    let ldg15Bal = ldg15 ? Number(ldg15.openingBalance || 0) : 0;
+    entries.forEach(e => {
+      if (String(e.ledgerId || '').trim() !== 'LDG-15') return;
+      const amt = Number(e.amount || 0);
+      ldg15Bal += (String(e.entrySide || '').trim() === 'Cr' ? amt : -amt);
+    });
+    ldg15Bal = Number(ldg15Bal.toFixed(2));
+    const diff = Number(Math.abs(buyersSum - ldg15Bal).toFixed(2));
+    return {
+      buyersCount: buyers.length,
+      activeCount: buyers.filter(b => Number(b.current_balance || 0) > 0).length,
+      buyersSum,
+      ldg15Bal,
+      diff,
+      matched: diff <= 0.01
+    };
+  }
+
+  function renderWalletReconciliationStrip() {
+    const strip = document.getElementById('acc-wallet-recon-strip');
+    if (!strip) return;
+    const r = computeWalletReconciliationSnapshot();
+    strip.className = r.matched
+      ? 'bg-emerald-50/70 rounded-2xl border border-emerald-200 px-4 py-2.5 shadow-sm flex flex-wrap items-center justify-between gap-2 text-xs'
+      : 'bg-rose-50 rounded-2xl border border-rose-300 px-4 py-2.5 shadow-sm flex flex-wrap items-center justify-between gap-2 text-xs';
+    strip.innerHTML = `
+      <div class="flex items-center gap-2 flex-wrap">
+        <span class="font-extrabold ${r.matched ? 'text-emerald-950' : 'text-rose-900'}">💰 Daily Wallet Reconciliation (LDG-15):</span>
+        <span class="font-mono font-bold text-stone-800">Sum(Buyers) ₹${r.buyersSum.toFixed(2)} vs LDG-15 Cr ₹${r.ldg15Bal.toFixed(2)}</span>
+        <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold ${r.matched ? 'bg-emerald-600 text-white' : 'bg-rose-600 text-white'}">
+          ${r.matched ? '✅ Matched' : `⚠️ Diff ₹${r.diff.toFixed(2)}`}
+        </span>
+      </div>
+      <button type="button" onclick="openBuyerWalletsManagerModal()" class="px-3 py-1 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-[11px] font-extrabold">
+        Manage Wallets &amp; Cashback →
+      </button>
+    `;
+  }
+
+  window.toggleJournalWalletBuyerPicker = function () {
+    const ldgSel = document.getElementById('acc-entry-ledger');
+    const modeSel = document.getElementById('acc-entry-mode');
+    const entryType = document.getElementById('acc-entry-type')?.value || 'expense_dr';
+    const wrap = document.getElementById('acc-entry-wallet-buyer-wrap');
+    const buyerSel = document.getElementById('acc-entry-wallet-buyer');
+    if (!wrap || !buyerSel) return;
+    const isLdg15 = (ldgSel && String(ldgSel.value || '').trim() === 'LDG-15') ||
+      (entryType === 'journal_jv' && modeSel && String(modeSel.value || '').trim() === 'LDG-15');
+    wrap.classList.toggle('hidden', !isLdg15);
+    if (isLdg15) {
+      const prev = buyerSel.value;
+      const buyers = (API.getState().buyers || []).slice().sort((a, b) => Number(b.current_balance || 0) - Number(a.current_balance || 0));
+      buyerSel.innerHTML = `<option value="">-- Select Buyer Wallet (Mandatory) --</option>` +
+        buyers.map(b => `<option value="${API.escapeHTML(String(b.buyerId))}">${API.escapeHTML(b.name || 'Buyer')} (${API.escapeHTML(b.phone || '')}) — Bal: ₹${Number(b.current_balance || 0).toFixed(2)}</option>`).join('');
+      if (prev && buyers.some(b => String(b.buyerId) === prev)) buyerSel.value = prev;
+    }
+  };
+
+  window.openBuyerWalletSubLedgerReport = function (buyerId) {
+    closeModal('modal-buyer-wallets');
+    openMultiLedgerReportModal();
+    const sel = document.getElementById('mlr-ledger-select');
+    if (sel) {
+      const targetVal = 'wlt:' + String(buyerId || '').trim();
+      if (Array.from(sel.options).some(o => o.value === targetVal)) {
+        sel.value = targetVal;
+        renderMultiLedgerReportView();
+      }
+    }
+  };
+
+  window.openBuyerWalletsManagerModal = function () {
+    renderBuyerWalletsManagerModal();
+    openModal('modal-buyer-wallets');
+  };
+
+  window.renderBuyerWalletsManagerModal = function () {
+    const st = API.getState();
+    const buyers = Array.isArray(st.buyers) ? [...st.buyers] : [];
+    buyers.sort((a, b) => Number(b.current_balance || 0) - Number(a.current_balance || 0));
+
+    const r = computeWalletReconciliationSnapshot();
+    const banner = document.getElementById('wlt-mgr-recon-banner');
+    if (banner) {
+      banner.className = r.matched
+        ? 'p-3 rounded-2xl border border-emerald-300 bg-emerald-50 text-emerald-950 text-xs font-extrabold flex flex-wrap items-center justify-between gap-2'
+        : 'p-3 rounded-2xl border border-rose-300 bg-rose-50 text-rose-900 text-xs font-extrabold flex flex-wrap items-center justify-between gap-2';
+      banner.innerHTML = `
+        <span>${r.matched ? '✅ RECONCILED' : '⚠️ MISMATCH ALERT'}: Sum(Buyers!current_balance) = ₹${r.buyersSum.toFixed(2)} | LDG-15 Closing Cr. = ₹${r.ldg15Bal.toFixed(2)}</span>
+        <span class="font-mono text-[11px]">${r.activeCount} funded / ${r.buyersCount} total wallets</span>
+      `;
+    }
+
+    const cbkSel = document.getElementById('wlt-cbk-buyer');
+    if (cbkSel) {
+      const prev = cbkSel.value;
+      cbkSel.innerHTML = `<option value="">-- Select Buyer --</option>` +
+        buyers.map(b => `<option value="${API.escapeHTML(String(b.buyerId))}">${API.escapeHTML(b.name || 'Buyer')} (${API.escapeHTML(b.phone || '')}) • ₹${Number(b.current_balance || 0).toFixed(0)}</option>`).join('');
+      if (prev && buyers.some(b => String(b.buyerId) === prev)) cbkSel.value = prev;
+    }
+
+    const q = String(document.getElementById('wlt-mgr-search')?.value || '').trim().toLowerCase();
+    const filtered = buyers.filter(b => {
+      if (!q) return true;
+      return `${b.name || ''} ${b.phone || ''} ${b.buyerId || ''} ${b.wallet_id || ''}`.toLowerCase().includes(q);
+    });
+
+    const tbody = document.getElementById('wlt-mgr-tbody');
+    if (!tbody) return;
+    if (!filtered.length) {
+      tbody.innerHTML = `<tr><td colspan="6" class="py-6 text-center text-stone-400">No buyer wallets found.</td></tr>`;
+      return;
+    }
+
+    tbody.innerHTML = filtered.map(b => {
+      const isFrozen = String(b.acstatus || 'ACTIVE').toUpperCase() === 'FROZEN';
+      return `
+        <tr class="hover:bg-stone-50">
+          <td class="py-2 px-3">
+            <div class="font-extrabold text-stone-900">${API.escapeHTML(b.name || 'Buyer')}</div>
+            <div class="text-[10px] font-mono text-stone-500">${API.escapeHTML(b.wallet_id || ('WLT-' + (b.phone || '')))} • ${API.escapeHTML(b.phone || '')}</div>
+          </td>
+          <td class="py-2 px-3 text-right font-mono font-bold text-stone-800">₹${Number(b.main_balance || 0).toFixed(2)}</td>
+          <td class="py-2 px-3 text-right font-mono font-bold text-amber-800">₹${Number(b.promo_balance || 0).toFixed(2)}</td>
+          <td class="py-2 px-3 text-right font-mono font-extrabold text-emerald-800">₹${Number(b.current_balance || 0).toFixed(2)}</td>
+          <td class="py-2 px-3 text-center">
+            <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold ${isFrozen ? 'bg-rose-100 text-rose-800' : 'bg-emerald-100 text-emerald-800'}">${isFrozen ? 'FROZEN' : 'ACTIVE'}</span>
+          </td>
+          <td class="py-2 px-3 text-right whitespace-nowrap space-x-1">
+            <button type="button" onclick="openBuyerWalletSubLedgerReport('${API.escapeHTML(String(b.buyerId))}')" class="px-2 py-1 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-900 border border-sky-200 text-[10px] font-bold">📜 Passbook</button>
+            <button type="button" onclick="toggleBuyerWalletStatusAction('${API.escapeHTML(String(b.buyerId))}', '${isFrozen ? 'ACTIVE' : 'FROZEN'}')" class="px-2 py-1 rounded-lg ${isFrozen ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : 'bg-rose-50 text-rose-800 border-rose-200'} border text-[10px] font-bold">${isFrozen ? '🔓 Unfreeze' : '❄️ Freeze'}</button>
+          </td>
+        </tr>
+      `;
+    }).join('');
+  };
+
+  window.submitIssueWalletCashback = async function () {
+    const buyerId = String(document.getElementById('wlt-cbk-buyer')?.value || '').trim();
+    const amount = Number(document.getElementById('wlt-cbk-amount')?.value || 0);
+    const expiryDays = Math.max(1, Number(document.getElementById('wlt-cbk-days')?.value || 30));
+    const note = String(document.getElementById('wlt-cbk-note')?.value || 'Promotional Cashback').trim();
+    if (!buyerId || amount <= 0) {
+      showToast('Select a Buyer and enter a positive cashback amount', 'error');
+      return;
+    }
+    const res = await API.pushMutation('issueWalletCashback', { buyerId, amount, expiryDays, note });
+    if (!res || res.ok === false) {
+      showToast((res && res.error) || 'Failed to issue cashback', 'error');
+      return;
+    }
+    document.getElementById('wlt-cbk-amount').value = '';
+    document.getElementById('wlt-cbk-note').value = '';
+    await API.pullFromCloud('syncAdmin');
+    renderBuyerWalletsManagerModal();
+    renderAccountingModule();
+    showSuccessOkPopup('Cashback Credited ✔', `Credited ₹${amount.toFixed(2)} Promo Cashback (${expiryDays}d validity) & posted Dr. LDG-16 / Cr. LDG-15!`);
+  };
+
+  window.toggleBuyerWalletStatusAction = async function (buyerId, nextStatus) {
+    if (!confirm(`Change wallet ${buyerId} status to ${nextStatus}?`)) return;
+    const res = await API.pushMutation('toggleBuyerWalletStatus', { buyerId, status: nextStatus });
+    if (!res || res.ok === false) {
+      showToast((res && res.error) || 'Status update failed', 'error');
+      return;
+    }
+    await API.pullFromCloud('syncAdmin');
+    renderBuyerWalletsManagerModal();
+    renderAccountingModule();
+    showToast(`Wallet ${buyerId} marked ${nextStatus}`, 'success');
+  };
+
+  window.runExpireWalletCashbackAction = async function () {
+    const res = await API.pushMutation('expireWalletCashbackNow', {});
+    if (!res || res.ok === false) {
+      showToast((res && res.error) || 'Expiry run failed', 'error');
+      return;
+    }
+    const r = (res && res.result) || {};
+    await API.pullFromCloud('syncAdmin');
+    renderBuyerWalletsManagerModal();
+    renderAccountingModule();
+    showSuccessOkPopup('Promo Expiry Checked ✔', `Expired ${r.expiredCount || 0} overdue promo credit(s) totaling ₹${Number(r.expiredAmount || 0).toFixed(2)} (Dr. LDG-15 / Cr. LDG-16).`);
+  };
+
+  window.refundOrderToWalletAction = async function (orderId) {
+    const ord = (API.getState().orders || []).find(o => String(o.id) === String(orderId));
+    if (!ord) return;
+    const defaultAmt = Number(ord.totalAmount || 0).toFixed(2);
+    const reason = prompt(`Refund Order #${ord.token} (₹${defaultAmt}) to Buyer Wallet (${ord.buyerName || ord.buyerPhone})?\n\nEnter refund reason:`, 'Order Cancelled / Returned — Refunded to Wallet');
+    if (reason === null) return;
+    const res = await API.pushMutation('refundOrderToWallet', { orderId, reason });
+    if (!res || res.ok === false) {
+      showToast((res && res.error) || 'Wallet refund failed', 'error');
+      return;
+    }
+    const r = (res && res.result) || {};
+    await API.pullFromCloud('syncAdmin');
+    renderAllModules();
+    showSuccessOkPopup('Refunded to Wallet ✔', `Credited ₹${Number(r.refundedAmount || defaultAmt).toFixed(2)} to ${ord.buyerName || ord.buyerPhone}'s Main Wallet (${r.voucherNo || 'LDG-15 Cr.'})!`);
   };
 
   window.addEventListener('DOMContentLoaded', () => {

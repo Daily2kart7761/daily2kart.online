@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.92 - LIVE)
+ * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.93 - LIVE)
  * ============================================================================
  */
 
@@ -154,7 +154,10 @@
         { id: 'LDG-11', name: 'Others Expenses', accountType: 'Expense', openingBalance: 0, createdAt: now, updatedAt: now },
         { id: 'LDG-12', name: 'Input GST (CGST/SGST/IGST)', accountType: 'Asset', openingBalance: 0, createdAt: now, updatedAt: now },
         { id: 'LDG-13', name: 'Owner Capital A/c', accountType: 'Capital', openingBalance: 0, createdAt: now, updatedAt: now },
-        { id: 'LDG-14', name: 'Output GST Payable', accountType: 'Liability', openingBalance: 0, createdAt: now, updatedAt: now }
+        { id: 'LDG-14', name: 'Output GST Payable', accountType: 'Liability', openingBalance: 0, createdAt: now, updatedAt: now },
+        { id: 'LDG-15', name: 'Customer Wallet Liability', accountType: 'Liability', openingBalance: 0, createdAt: now, updatedAt: now },
+        { id: 'LDG-16', name: 'Promotional / Cashback Expense', accountType: 'Expense', openingBalance: 0, createdAt: now, updatedAt: now },
+        { id: 'LDG-17', name: 'Customer Order Hold / Advance', accountType: 'Liability', openingBalance: 0, createdAt: now, updatedAt: now }
       ]));
     }
 
@@ -464,6 +467,8 @@
       staffAttendance: JSON.parse((K.STAFF_ATTENDANCE && localStorage.getItem(K.STAFF_ATTENDANCE)) || '[]'),
       staffPayroll: JSON.parse((K.STAFF_PAYROLL && localStorage.getItem(K.STAFF_PAYROLL)) || '[]'),
       supportTickets: expireStaleSupportTicketsLocal(JSON.parse((K.SUPPORT_TICKETS && localStorage.getItem(K.SUPPORT_TICKETS)) || '[]')),
+      buyers: JSON.parse(localStorage.getItem('cc_erp_admin_buyers_list_v6') || '[]'),
+      walletTransactions: JSON.parse(localStorage.getItem(K.WALLET_TRANSACTIONS || 'cc_erp_wallet_txns_v6') || '[]'),
       settings: {
         delivery_config: {
           feeAmount: 25,
@@ -525,6 +530,12 @@
           localStorage.setItem(K.BUYERS_DB, JSON.stringify(db));
         }
       } catch (_) {}
+    }
+    if (Array.isArray(partial.buyers)) {
+      try { localStorage.setItem('cc_erp_admin_buyers_list_v6', JSON.stringify(partial.buyers)); } catch (_) {}
+    }
+    if (Array.isArray(partial.walletTransactions)) {
+      try { localStorage.setItem(K.WALLET_TRANSACTIONS || 'cc_erp_wallet_txns_v6', JSON.stringify(partial.walletTransactions)); } catch (_) {}
     }
     if (Array.isArray(partial.orders)) {
       let existingLocalOrders = [];
@@ -682,7 +693,7 @@
   }
 
   function enqueueOfflineMutation(action, payload) {
-    if (!action || ['createPaymentSession', 'verifyPaymentSession', 'testCashfreeConnection', 'sendBuyerResetOtp', 'verifyBuyerResetOtp', 'cleanupLegacyCodDuplicates', 'adminLogin', 'riderLogin', 'staffLogin', 'buyerLogin', 'getLottieJson', 'generateOrderBillPdf', 'testTelegramAlert'].includes(action)) {
+    if (!action || ['createPaymentSession', 'verifyPaymentSession', 'testCashfreeConnection', 'sendBuyerResetOtp', 'verifyBuyerResetOtp', 'cleanupLegacyCodDuplicates', 'adminLogin', 'riderLogin', 'staffLogin', 'buyerLogin', 'getLottieJson', 'generateOrderBillPdf', 'testTelegramAlert', 'refundOrderToWallet', 'issueWalletCashback', 'toggleBuyerWalletStatus', 'expireWalletCashbackNow'].includes(action)) {
       return;
     }
     const q = getOfflineOutbox();
@@ -894,7 +905,7 @@
         emitSyncStatus('synced', 'Sheet Synced');
         return { ok: true, queuedRetry: true, result: localResult };
       }
-      const isAuthOrValidation = ['adminLogin', 'riderLogin', 'staffLogin', 'buyerLogin', 'generateOrderBillPdf', 'testTelegramAlert', 'cleanupLegacyCodDuplicates', 'reverseAccountingVoucher', 'saveAdmin', 'saveDeliveryRider'].includes(action) ||
+      const isAuthOrValidation = ['adminLogin', 'riderLogin', 'staffLogin', 'buyerLogin', 'generateOrderBillPdf', 'testTelegramAlert', 'cleanupLegacyCodDuplicates', 'reverseAccountingVoucher', 'saveAdmin', 'saveDeliveryRider', 'refundOrderToWallet', 'issueWalletCashback', 'toggleBuyerWalletStatus', 'expireWalletCashbackNow', 'addAccountingEntry'].includes(action) ||
         msgLower.includes('unauthorized') || msgLower.includes('duplicate utr') || msgLower.includes('golden check') || msgLower.includes('locked') || msgLower.includes('invalid') || msgLower.includes('passcode');
       if (isAuthOrValidation) {
         emitSyncStatus('synced', 'Sheet Synced');

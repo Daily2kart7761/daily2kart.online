@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/buyer.js — LUXURY BUYER PORTAL + CASHFREE PG SDK CHECKOUT & REDIRECT (V6.20.92 - LIVE)
+ * js/buyer.js — LUXURY BUYER PORTAL + CASHFREE PG SDK CHECKOUT & REDIRECT (V6.20.93 - LIVE)
  * ============================================================================
  */
 
@@ -164,6 +164,10 @@
   let cartMode = 'Dine-In';
   let cartPayment = 'UPI';
   let appliedCoupon = null;
+  let useWalletBalance = false;
+  let buyerAuthTab = 'login';
+  let bannerHoverPaused = false;
+  let pendingDeepLinkProcessed = false;
   let dismissedNoticeSig = '';
   let currentBannerIdx = 0;
   let bannerAutoTimer = null;
@@ -417,21 +421,38 @@
     const slide = activeBanners[currentBannerIdx];
     const imgUrl = API.normalizeGPhotoUrl(slide.imageUrl);
 
+    const hasLink = slide.linkType && slide.linkType !== 'none' && String(slide.linkTarget || '').trim() !== '';
+    const defaultCta = slide.linkType === 'combo' ? 'Add Combo →' : (slide.linkType === 'item' ? 'Order Now →' : (slide.linkType === 'category' ? 'Explore Menu →' : 'View Offer →'));
+    const ctaText = String(slide.ctaLabel || '').trim() || defaultCta;
+
     carousel.innerHTML = `
-      <div class="relative hero-banner-frame w-full bg-gradient-to-r from-[#2c1810] via-[#4a2515] to-[#78350f] banner-slide-anim">
+      <div ${hasLink ? `onclick="handleBannerSlideClick(${currentBannerIdx})"` : ''}
+        onmouseenter="pauseBannerAutoSlide(true)" onmouseleave="pauseBannerAutoSlide(false)"
+        ontouchstart="pauseBannerAutoSlide(true)"
+        class="relative hero-banner-frame w-full bg-gradient-to-r from-[#2c1810] via-[#4a2515] to-[#78350f] banner-slide-anim ${hasLink ? 'cursor-pointer group' : ''}">
         ${API.isImageUrl(imgUrl) ? `
-          <img referrerpolicy="no-referrer" src="${API.escapeHTML(imgUrl)}" alt="${API.escapeHTML(slide.title)}" class="hero-banner-img opacity-80" onerror="this.style.display='none'" />
+          <img referrerpolicy="no-referrer" src="${API.escapeHTML(imgUrl)}" alt="${API.escapeHTML(slide.title)}" class="hero-banner-img opacity-80 ${hasLink ? 'group-hover:scale-[1.01] transition-transform duration-300' : ''}" onerror="this.style.display='none'" />
           <div class="absolute inset-0 bg-gradient-to-r from-black/75 via-black/45 to-transparent"></div>
         ` : ''}
-        <div class="absolute inset-0 p-5 sm:p-8 flex flex-col justify-center max-w-2xl text-white space-y-1.5">
-          <span class="inline-block w-fit px-2.5 py-0.5 rounded-full bg-amber-400 text-stone-950 text-[10px] font-extrabold uppercase tracking-wider">Featured</span>
-          <h2 class="text-lg sm:text-2xl md:text-3xl font-extrabold leading-tight drop-shadow">${API.escapeHTML(slide.title)}</h2>
-          ${slide.subtitle ? `<p class="text-xs sm:text-sm text-amber-100/90 line-clamp-2">${API.escapeHTML(slide.subtitle)}</p>` : ''}
+        <div class="absolute inset-0 p-4 sm:p-8 flex flex-col justify-center max-w-2xl text-white space-y-1.5">
+          <div class="flex items-center gap-1.5 flex-wrap">
+            <span class="inline-block w-fit px-2.5 py-0.5 rounded-full bg-amber-400 text-stone-950 text-[10px] font-extrabold uppercase tracking-wider">Featured</span>
+            ${slide.couponCode ? `<span class="inline-block w-fit px-2 py-0.5 rounded-full bg-emerald-500 text-white text-[10px] font-mono font-extrabold">🎟️ ${API.escapeHTML(slide.couponCode)}</span>` : ''}
+          </div>
+          <h2 class="text-base sm:text-2xl md:text-3xl font-extrabold leading-tight drop-shadow">${API.escapeHTML(slide.title)}</h2>
+          ${slide.subtitle ? `<p class="text-[11px] sm:text-sm text-amber-100/90 line-clamp-2">${API.escapeHTML(slide.subtitle)}</p>` : ''}
+          ${hasLink ? `
+            <div class="pt-1">
+              <span class="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-xl bg-amber-500 group-hover:bg-amber-400 text-stone-950 text-[11px] sm:text-xs font-extrabold shadow-lg transition">
+                ${API.escapeHTML(ctaText)}
+              </span>
+            </div>
+          ` : ''}
         </div>
         ${activeBanners.length > 1 ? `
-          <div class="absolute bottom-3 right-4 flex items-center gap-1.5">
+          <div class="absolute bottom-3 right-4 flex items-center gap-1.5" onclick="event.stopPropagation()">
             ${activeBanners.map((_, i) => `
-              <button type="button" onclick="setBannerSlide(${i})" class="h-2 rounded-full transition-all ${i === currentBannerIdx ? 'w-6 bg-amber-400' : 'w-2 bg-white/50'}"></button>
+              <button type="button" onclick="event.stopPropagation(); setBannerSlide(${i})" class="h-2 rounded-full transition-all ${i === currentBannerIdx ? 'w-6 bg-amber-400' : 'w-2 bg-white/50'}"></button>
             `).join('')}
           </div>
         ` : ''}
@@ -439,8 +460,9 @@
     `;
 
     if (bannerAutoTimer) clearInterval(bannerAutoTimer);
-    if (activeBanners.length > 1) {
+    if (activeBanners.length > 1 && !bannerHoverPaused) {
       bannerAutoTimer = setInterval(() => {
+        if (bannerHoverPaused) return;
         currentBannerIdx = (currentBannerIdx + 1) % activeBanners.length;
         renderDynamicHeaderAndBanners();
       }, 5000);
@@ -857,7 +879,19 @@
     `).join('');
   }
 
-  window.setCategoryFilter = function (catId) { selectedCategory = catId; renderCategoryTabs(); renderBuyerMenu(); };
+  window.setCategoryFilter = function (catId) {
+    selectedCategory = catId;
+    renderCategoryTabs();
+    renderBuyerMenu();
+    try {
+      const u = new URL(window.location.href);
+      if (catId && catId !== 'all') u.searchParams.set('cat', catId);
+      else u.searchParams.delete('cat');
+      u.searchParams.delete('item');
+      u.searchParams.delete('combo');
+      if (window.history && window.history.replaceState) window.history.replaceState({}, document.title, u.toString());
+    } catch (_) {}
+  };
 
   const itemSlideIndexMap = {};
   const itemVariantIndexMap = {};
@@ -998,7 +1032,7 @@
       const tagStyle = getTagBadgeStyle(item.tag);
 
       return `
-        <div class="bg-white rounded-2xl border ${isSoldOut ? 'border-stone-200 opacity-80' : 'border-stone-200/90 hover:border-amber-400'} p-2.5 sm:p-3.5 shadow-sm flex flex-col justify-between gap-2.5">
+        <div data-item-card-id="${API.escapeHTML(String(item.id))}" class="bg-white rounded-2xl border ${isSoldOut ? 'border-stone-200 opacity-80' : 'border-stone-200/90 hover:border-amber-400'} p-2.5 sm:p-3.5 shadow-sm flex flex-col justify-between gap-2.5">
           <div class="space-y-2">
             <!-- Top 4:3 Media Box with 3-Photo Carousel, Swipe, Floating Tag & Heart -->
             <div onclick="openProductGalleryModal('${item.id}')"
@@ -1014,8 +1048,12 @@
                 ${avgRating ? `<span class="px-1.5 py-0.5 rounded-md bg-stone-900/85 text-amber-300 text-[9px] sm:text-[10px] font-extrabold">★ ${avgRating}</span>` : ''}
               </div>
 
-              <button type="button" onclick="event.stopPropagation(); toggleFavorite('${item.id}')" aria-label="Favorite"
-                class="absolute top-1.5 right-1.5 w-7 h-7 rounded-full bg-white/95 hover:bg-white border border-stone-200/90 shadow-sm flex items-center justify-center text-xs transition active:scale-90">${isFav ? '❤️' : '🤍'}</button>
+              <div class="absolute top-1.5 right-1.5 flex items-center gap-1">
+                <button type="button" onclick="copyBuyerItemShareLink('${API.escapeHTML(String(item.id))}', '${API.escapeHTML(cleanName)}', event)" title="Copy Shareable Item Link" aria-label="Share Item Link"
+                  class="w-7 h-7 rounded-full bg-white/95 hover:bg-white border border-stone-200/90 shadow-sm flex items-center justify-center text-[11px] transition active:scale-90">🔗</button>
+                <button type="button" onclick="event.stopPropagation(); toggleFavorite('${item.id}')" aria-label="Favorite"
+                  class="w-7 h-7 rounded-full bg-white/95 hover:bg-white border border-stone-200/90 shadow-sm flex items-center justify-center text-xs transition active:scale-90">${isFav ? '❤️' : '🤍'}</button>
+              </div>
 
               ${hasMulti ? `
                 <button type="button" onclick="stepProductCardPhoto('${item.id}', -1, event)" aria-label="Previous photo"
@@ -1219,7 +1257,15 @@
       ? ((freeAbove > 0 && discountedSub >= freeAbove) ? 0 : baseDelFee)
       : 0;
     const grandTotal = Number((discountedSub + packagingFee + deliveryFee).toFixed(2));
-    return { subtotal, discountAmount, packagingFee, deliveryFee, freeAbove, grandTotal };
+    const activeB = getActiveBuyer();
+    const wltAvail = (activeB && String(activeB.acstatus || 'ACTIVE').toUpperCase() !== 'FROZEN')
+      ? Math.max(0, Number(activeB.current_balance || 0))
+      : 0;
+    const walletUsed = (useWalletBalance && wltAvail > 0 && grandTotal > 0)
+      ? Number(Math.min(wltAvail, grandTotal).toFixed(2))
+      : 0;
+    const balancePayable = Number(Math.max(0, grandTotal - walletUsed).toFixed(2));
+    return { subtotal, discountAmount, packagingFee, deliveryFee, freeAbove, grandTotal, wltAvail, walletUsed, balancePayable };
   }
 
 
@@ -1349,6 +1395,10 @@
       if (delRow) delRow.classList.toggle('hidden', cartMode !== 'Delivery');
       if (delFeeEl) delFeeEl.textContent = '₹0.00';
       document.getElementById('cart-grand-total').textContent = '₹0.00';
+      if (document.getElementById('cart-wallet-box')) document.getElementById('cart-wallet-box').classList.add('hidden');
+      if (document.getElementById('cart-wallet-deduct-row')) document.getElementById('cart-wallet-deduct-row').classList.add('hidden');
+      if (document.getElementById('cart-full-wallet-badge')) document.getElementById('cart-full-wallet-badge').classList.add('hidden');
+      if (document.getElementById('cart-pay-buttons-grid')) document.getElementById('cart-pay-buttons-grid').classList.remove('hidden');
       list.innerHTML = `<div class="py-6 text-center text-xs text-stone-400">Your tray is empty. Tap + Add on menu items.</div>`;
       renderDesktopEmptyTrayQuickStack();
       return;
@@ -1377,7 +1427,35 @@
       `;
     }).join('');
 
-    const { subtotal, discountAmount, packagingFee, deliveryFee, freeAbove, grandTotal } = computeTrayTotals(rawSub);
+    const { subtotal, discountAmount, packagingFee, deliveryFee, freeAbove, grandTotal, wltAvail, walletUsed, balancePayable } = computeTrayTotals(rawSub);
+
+    const wBox = document.getElementById('cart-wallet-box');
+    const wChk = document.getElementById('cart-use-wallet-chk');
+    const wSub = document.getElementById('cart-wallet-avail-sub');
+    const wPill = document.getElementById('cart-wallet-apply-pill');
+    const wDedRow = document.getElementById('cart-wallet-deduct-row');
+    const wDedAmt = document.getElementById('cart-wallet-deduct-amount');
+    const fullWBadge = document.getElementById('cart-full-wallet-badge');
+    const payGridEl = document.getElementById('cart-pay-buttons-grid');
+    const grandLbl = document.getElementById('cart-grand-total-label');
+
+    if (wBox) {
+      wBox.classList.toggle('hidden', wltAvail <= 0);
+      if (wChk) wChk.checked = Boolean(useWalletBalance && wltAvail > 0);
+      if (wSub) {
+        const promoB = Number((buyer && buyer.promo_balance) || 0);
+        wSub.textContent = `Available: ₹${wltAvail.toFixed(2)}${promoB > 0 ? ` (Incl. ₹${promoB.toFixed(0)} Promo)` : ''}`;
+      }
+      if (wPill) wPill.textContent = walletUsed > 0 ? `-₹${walletUsed.toFixed(0)}` : `₹${wltAvail.toFixed(0)}`;
+    }
+    if (wDedRow && wDedAmt) {
+      wDedRow.classList.toggle('hidden', walletUsed <= 0);
+      wDedAmt.textContent = `-₹${walletUsed.toFixed(2)}`;
+    }
+    const isFullWallet = walletUsed > 0 && balancePayable <= 0;
+    if (fullWBadge) fullWBadge.classList.toggle('hidden', !isFullWallet);
+    if (payGridEl) payGridEl.classList.toggle('hidden', isFullWallet);
+    if (grandLbl) grandLbl.textContent = walletUsed > 0 ? 'Balance Payable' : 'Total Payable';
 
     document.getElementById('cart-total-qty').textContent = totalQty;
     document.getElementById('cart-subtotal').textContent = `₹${subtotal.toFixed(2)}`;
@@ -1398,8 +1476,8 @@
         delFeeEl.textContent = deliveryFee > 0 ? `+₹${deliveryFee.toFixed(2)}` : '₹0.00 (Free)';
       }
     }
-    document.getElementById('cart-grand-total').textContent = `₹${grandTotal.toFixed(2)}`;
-    document.getElementById('mobile-cart-summary').textContent = `${totalQty} Item(s) • ₹${grandTotal.toFixed(2)}`;
+    document.getElementById('cart-grand-total').textContent = `₹${balancePayable.toFixed(2)}`;
+    document.getElementById('mobile-cart-summary').textContent = `${totalQty} Item(s) • ₹${balancePayable.toFixed(2)}`;
     renderDesktopEmptyTrayQuickStack();
   }
 
@@ -1635,7 +1713,7 @@
 
     const totalQty = cart.reduce((s, i) => s + i.qty, 0);
     const rawSub = cart.reduce((s, i) => s + i.price * i.qty, 0);
-    const { subtotal, discountAmount, packagingFee, deliveryFee, grandTotal } = computeTrayTotals(rawSub);
+    const { subtotal, discountAmount, packagingFee, deliveryFee, grandTotal, walletUsed, balancePayable } = computeTrayTotals(rawSub);
 
     const guardKey = `${buyerPhone}::${buyerName.toLowerCase()}::${cartMode}::${cartPayment}::${grandTotal}`;
     const nowTs = Date.now();
@@ -1660,8 +1738,11 @@
       discountAmount,
       couponCode: [appliedCoupon ? appliedCoupon.code : '', activeComboOffer ? 'COMBO' : ''].filter(Boolean).join('+'),
       totalAmount: grandTotal,
-      paymentMethod: cartPayment,
-      status: (cartPayment === 'UPI' && (API.getState().settings.payment_gateway_config?.enabled) && (API.getState().settings.payment_gateway_config?.provider !== 'Direct UPI Only')) ? 'Awaiting Payment' : 'Pending',
+      useWallet: Boolean(useWalletBalance && walletUsed > 0),
+      walletUsed: walletUsed,
+      balancePayable: balancePayable,
+      paymentMethod: balancePayable <= 0 ? 'Wallet' : cartPayment,
+      status: (balancePayable > 0 && cartPayment === 'UPI' && (API.getState().settings.payment_gateway_config?.enabled) && (API.getState().settings.payment_gateway_config?.provider !== 'Direct UPI Only')) ? 'Awaiting Payment' : 'Pending',
       note,
       buyerName,
       buyerPhone,
@@ -1682,7 +1763,7 @@
 
     const latestStPre = API.getState();
     const gwPre = latestStPre.settings.payment_gateway_config || {};
-    const isOnlinePayPre = cartPayment === 'UPI';
+    const isOnlinePayPre = cartPayment === 'UPI' && balancePayable > 0;
     const needsGateway = Boolean(gwPre.enabled && gwPre.provider && gwPre.provider !== 'Direct UPI Only' && isOnlinePayPre);
 
     const optRes = await API.pushMutation('createOrder', { order: orderPayload });
@@ -1695,6 +1776,7 @@
     cart = [];
     appliedCoupon = null;
     activeComboOffer = null;
+    useWalletBalance = false;
     persistCartStateToStorage();
     capturedGpsState = { lat: '', lng: '', gpsLink: '', routeName: '', autoFilledAddress: '' };
     const routeInpEl = document.getElementById('cart-route-name');
@@ -1746,7 +1828,9 @@
     const st = API.getState();
     const activeBuyer = getActiveBuyer();
     const cafeName = st.settings.header_cms?.cafeName || 'DAILY2KART';
-    const finalAmtStr = Number(order.totalAmount || 0).toFixed(2);
+    const wUsedRec = Number(order.walletUsed || 0);
+    const balPayRec = (order.balancePayable !== undefined && order.balancePayable !== '') ? Number(order.balancePayable) : Math.max(0, Number((Number(order.totalAmount || 0) - wUsedRec).toFixed(2)));
+    const finalAmtStr = balPayRec.toFixed(2);
     const resolvedBuyerName = String(order.buyerName || activeBuyer?.name || 'Guest').trim();
     const resolvedBuyerPhone = normalizePhone10(order.buyerPhone || activeBuyer?.phone || '');
     const copyAllPayload = `Amount: ₹${finalAmtStr} | Phone: ${resolvedBuyerPhone || 'N/A'} | Name: ${resolvedBuyerName} | Token #${order.token}`;
@@ -1790,7 +1874,7 @@
       </div>
       ${(() => {
         const gw = st.settings.payment_gateway_config || {};
-        const showGw = gw.enabled && gw.provider && gw.provider !== 'Direct UPI Only' && order.paymentMethod === 'UPI';
+        const showGw = gw.enabled && gw.provider && gw.provider !== 'Direct UPI Only' && order.paymentMethod === 'UPI' && balPayRec > 0;
         return showGw ? `
           <div class="pt-3 border-t border-dashed border-stone-300 space-y-2.5 no-print font-sans">
             <div class="rounded-2xl bg-gradient-to-br from-amber-50 via-orange-50 to-sky-50 border border-amber-300 p-3 text-left space-y-2 shadow-sm">
@@ -1845,7 +1929,7 @@
       })()}
     `;
     const gwCfg = st.settings.payment_gateway_config || {};
-    const isGwPendingModal = gwCfg.enabled && gwCfg.provider && gwCfg.provider !== 'Direct UPI Only' && order.paymentMethod === 'UPI';
+    const isGwPendingModal = gwCfg.enabled && gwCfg.provider && gwCfg.provider !== 'Direct UPI Only' && order.paymentMethod === 'UPI' && balPayRec > 0;
     const cashActionsEl = document.getElementById('receipt-cash-actions');
     if (cashActionsEl) {
       cashActionsEl.classList.toggle('hidden', Boolean(isGwPendingModal));
@@ -1872,7 +1956,8 @@
       const isB2B = buyer.accountType === 'B2B';
       const cleanName = String(buyer.name || 'Buyer').trim();
       const firstInitial = (cleanName.match(/[A-Za-z0-9]/) || [cleanName.charAt(0) || 'B'])[0].toUpperCase();
-      slot.innerHTML = `<button onclick="openBuyerProfileModal()" class="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl ${isB2B ? 'bg-indigo-500/30 text-indigo-100 border-indigo-300/40' : 'bg-emerald-500/25 text-emerald-200 border-emerald-400/35'} border text-xs font-bold"><span class="w-5 h-5 rounded-full bg-white/20 inline-flex items-center justify-center font-mono text-[11px] font-extrabold">${API.escapeHTML(firstInitial)}</span><span class="hidden sm:inline">${API.escapeHTML(cleanName)}</span>${isB2B ? '<span class="hidden sm:inline">• B2B</span>' : ''}</button>`;
+      const wBalHdr = Number(buyer.current_balance || 0);
+      slot.innerHTML = `<div class="inline-flex items-center gap-1.5">${wBalHdr > 0 ? `<button type="button" onclick="openBuyerProfileModal()" title="Wallet Balance" class="px-2 py-1 rounded-xl bg-emerald-500/25 hover:bg-emerald-500/35 text-emerald-200 border border-emerald-400/40 font-mono text-[11px] font-extrabold">💰 ₹${wBalHdr.toFixed(0)}</button>` : ''}<button onclick="openBuyerProfileModal()" class="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl ${isB2B ? 'bg-indigo-500/30 text-indigo-100 border-indigo-300/40' : 'bg-emerald-500/25 text-emerald-200 border-emerald-400/35'} border text-xs font-bold"><span class="w-5 h-5 rounded-full bg-white/20 inline-flex items-center justify-center font-mono text-[11px] font-extrabold">${API.escapeHTML(firstInitial)}</span><span class="hidden sm:inline">${API.escapeHTML(cleanName)}</span>${isB2B ? '<span class="hidden sm:inline">• B2B</span>' : ''}</button></div>`;
       badge.innerHTML = `Signed in as <strong>${API.escapeHTML(cleanName)}</strong> (${isB2B ? `B2B • ${API.escapeHTML(buyer.gstin || '')}` : 'Public'})`;
     }
   }
@@ -1904,6 +1989,7 @@
   window.openBuyerLoginModal = function () {
     document.getElementById('buyer-login-error').textContent = '';
     switchBuyerAuthMode('login');
+    switchBuyerAuthTab('login');
     openModal('modal-buyer-login');
   };
 
@@ -2040,6 +2126,23 @@
     }
   };
 
+  window.switchBuyerAuthTab = function (tab) {
+    buyerAuthTab = tab === 'signup' ? 'signup' : 'login';
+    const isSignup = buyerAuthTab === 'signup';
+    const bLogin = document.getElementById('btn-auth-tab-login');
+    const bSignup = document.getElementById('btn-auth-tab-signup');
+    const nameInp = document.getElementById('buyer-login-name');
+    const emailWrap = document.getElementById('buyer-signup-email-wrap');
+    const subBtn = document.getElementById('btn-buyer-auth-submit');
+    const errEl = document.getElementById('buyer-login-error');
+    if (bLogin) bLogin.className = !isSignup ? 'py-1.5 rounded-lg text-xs font-extrabold bg-stone-900 text-white shadow-sm transition' : 'py-1.5 rounded-lg text-xs font-bold text-stone-600 hover:text-stone-900 transition';
+    if (bSignup) bSignup.className = isSignup ? 'py-1.5 rounded-lg text-xs font-extrabold bg-amber-600 text-white shadow-sm transition' : 'py-1.5 rounded-lg text-xs font-bold text-stone-600 hover:text-stone-900 transition';
+    if (nameInp) nameInp.classList.toggle('hidden', !isSignup);
+    if (emailWrap) emailWrap.classList.toggle('hidden', !isSignup);
+    if (subBtn) subBtn.textContent = isSignup ? '✨ Create Account →' : '🔑 Sign In →';
+    if (errEl) errEl.textContent = '';
+  };
+
   window.submitBuyerLogin = async function () {
     const phone = normalizePhone10(document.getElementById('buyer-login-phone').value);
     const name = document.getElementById('buyer-login-name').value.trim();
@@ -2048,25 +2151,48 @@
     const err = document.getElementById('buyer-login-error');
     err.className = 'text-xs font-semibold text-rose-600 min-h-[16px]';
 
-    if (phone.length < 8 || !/^[0-9]{4}$/.test(pin)) {
-      err.textContent = 'Enter valid 10-digit phone and 4-digit PIN.';
+    if (phone.length !== 10 || !/^[0-9]{4}$/.test(pin)) {
+      err.textContent = 'Enter valid 10-digit mobile number and 4-digit PIN.';
       return;
     }
 
+    if (buyerAuthTab === 'signup') {
+      if (!name) {
+        err.textContent = 'Please enter your Full Name.';
+        return;
+      }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailInput)) {
+        err.textContent = 'Valid Email / Gmail address is mandatory for Sign-Up.';
+        document.getElementById('buyer-login-email')?.focus();
+        return;
+      }
+    }
+
     let buyer = null;
+    let needsEmailUpdate = false;
     if (API.hasCloudEndpoint()) {
-      err.textContent = 'Verifying...';
-      const res = await API.pushMutation('buyerLogin', { phone, name, email: emailInput, pin });
+      err.textContent = buyerAuthTab === 'signup' ? 'Creating account...' : 'Verifying...';
+      const res = await API.pushMutation('buyerLogin', { mode: buyerAuthTab, phone, name, email: emailInput, pin });
       const payload = (res && res.result) || res || {};
       if (!res || res.ok === false || payload.ok === false || !payload.buyer) {
-        err.textContent = payload.error || res.error || 'Incorrect PIN or login failed.';
+        err.textContent = payload.error || res.error || 'Login failed. Please check details.';
         return;
       }
       if (payload.authToken) API.setAuthToken('buyer', payload.authToken);
       buyer = payload.buyer;
+      needsEmailUpdate = Boolean(payload.needsEmailUpdate || !buyer.email);
     } else {
       const dbLocal = getBuyersDB();
-      buyer = dbLocal[phone] || { buyerId: buildBuyerId(phone), phone, email: emailInput, name: name || 'Buyer', accountType: 'Public', gstin: '', businessName: '', favorites: [], prefs: { mode: 'Dine-In', payment: 'UPI', address: '', note: '' } };
+      if (buyerAuthTab === 'signup' && dbLocal[phone]) {
+        err.textContent = 'Account already exists. Please use Sign In tab.';
+        return;
+      }
+      if (buyerAuthTab === 'login' && !dbLocal[phone]) {
+        err.textContent = 'Account not found. Please switch to New Sign Up tab.';
+        return;
+      }
+      buyer = dbLocal[phone] || { buyerId: buildBuyerId(phone), phone, email: emailInput, name: name || 'Buyer', accountType: 'Public', gstin: '', businessName: '', favorites: [], prefs: { mode: 'Dine-In', payment: 'UPI', address: '', note: '' }, wallet_id: 'WLT-' + phone, main_balance: 0, promo_balance: 0, current_balance: 0, acstatus: 'ACTIVE' };
+      needsEmailUpdate = !Boolean(buyer.email);
     }
 
     const db = getBuyersDB();
@@ -2080,7 +2206,19 @@
     closeModal('modal-buyer-login');
     await API.pullFromCloud('syncBuyer');
     syncBuyerUI();
-    showToast(`Welcome, ${buyer.name} (${buyer.accountType || 'Public'})!`, 'success');
+    showToast(`Welcome, ${buyer.name}!`, 'success');
+
+    // 1-Time Legacy Email Check for older accounts missing an email address
+    if (needsEmailUpdate && !sessionStorage.getItem('d2k_email_prompt_shown_' + phone)) {
+      sessionStorage.setItem('d2k_email_prompt_shown_' + phone, '1');
+      setTimeout(() => {
+        const inp = document.getElementById('legacy-buyer-email-input');
+        const eErr = document.getElementById('legacy-buyer-email-err');
+        if (inp) inp.value = '';
+        if (eErr) eErr.textContent = '';
+        openModal('modal-buyer-add-email');
+      }, 350);
+    }
   };
 
   function applyBuyerPrefsToTray(buyer) {
@@ -2171,6 +2309,7 @@
     const listEl = document.getElementById('profile-orders-list');
     if (!buyer || !listEl) return;
 
+    renderBuyerProfileWalletCard(buyer);
     document.getElementById('profile-loyalty-banner').innerHTML = renderLoyaltyStampCard(buyer);
     const allStateOrders = API.getState().orders || [];
     const myOrders = getBuyerOrders(buyer);
@@ -2508,7 +2647,7 @@
         let sessionRes = await API.pushMutation('createPaymentSession', {
           orderId: order.id,
           token: order.token || '',
-          amount: Number(order.totalAmount || 0),
+          amount: (order.balancePayable !== undefined && order.balancePayable !== '') ? Number(order.balancePayable) : Math.max(0, Number((Number(order.totalAmount || 0) - Number(order.walletUsed || 0)).toFixed(2))),
           buyerName: order.buyerName || 'Customer',
           buyerPhone: order.buyerPhone || '',
           paymentMethod: order.paymentMethod || 'UPI',
@@ -2521,7 +2660,7 @@
           sessionRes = await API.pushMutation('createPaymentSession', {
             orderId: order.id,
             token: order.token || '',
-            amount: Number(order.totalAmount || 0),
+            amount: (order.balancePayable !== undefined && order.balancePayable !== '') ? Number(order.balancePayable) : Math.max(0, Number((Number(order.totalAmount || 0) - Number(order.walletUsed || 0)).toFixed(2))),
             buyerName: order.buyerName || 'Customer',
             buyerPhone: order.buyerPhone || '',
             paymentMethod: order.paymentMethod || 'UPI',
@@ -2997,9 +3136,248 @@
     } catch (_) {}
   }
 
+
+  // ==========================================================================
+  // V6.20.93: CLICKABLE BANNERS, URL DEEP-LINKING, SHARE LINKS & WALLET UI
+  // ==========================================================================
+  window.pauseBannerAutoSlide = function (paused) {
+    bannerHoverPaused = Boolean(paused);
+    if (bannerHoverPaused && bannerAutoTimer) {
+      clearInterval(bannerAutoTimer);
+      bannerAutoTimer = null;
+    } else if (!bannerHoverPaused) {
+      renderDynamicHeaderAndBanners();
+    }
+  };
+
+  function autoApplyCouponByCode(rawCode) {
+    const code = String(rawCode || '').trim().toUpperCase();
+    if (!code) return;
+    const inp = document.getElementById('cart-coupon-input');
+    if (inp) inp.value = code;
+    applyCouponCode();
+  }
+
+  window.handleBannerSlideClick = function (slideIdx) {
+    const h = API.getState().settings.header_cms || {};
+    const activeBanners = (h.banners || []).filter(b => b.active !== false && (b.title || b.imageUrl));
+    const slide = activeBanners[slideIdx];
+    if (!slide || !slide.linkType || slide.linkType === 'none' || !slide.linkTarget) return;
+
+    const lType = String(slide.linkType).trim();
+    const target = String(slide.linkTarget).trim();
+
+    if (lType === 'category') {
+      activateDeepLinkCategory(target);
+      if (slide.couponCode) autoApplyCouponByCode(slide.couponCode);
+    } else if (lType === 'item') {
+      activateDeepLinkItem(target, true);
+      if (slide.couponCode) autoApplyCouponByCode(slide.couponCode);
+    } else if (lType === 'combo') {
+      addSignatureCombo(target);
+      if (slide.couponCode) autoApplyCouponByCode(slide.couponCode);
+      scrollToOrderTray();
+    } else if (lType === 'url' && /^https?:\/\//i.test(target)) {
+      window.open(target, '_blank', 'noopener');
+    }
+  };
+
+  function activateDeepLinkCategory(catId) {
+    const st = API.getState();
+    const cat = (st.categories || []).find(c => String(c.id).trim() === String(catId).trim());
+    if (!cat || cat.visible === false) {
+      showToast('This category is currently unavailable.', 'info');
+      return false;
+    }
+    setCategoryFilter(cat.id);
+    const menuSec = document.getElementById('buyer-storefront-section');
+    if (menuSec) menuSec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    return true;
+  }
+
+  function activateDeepLinkItem(itemId, addToTrayNow) {
+    const st = API.getState();
+    const item = (st.items || []).find(i => String(i.id).trim() === String(itemId).trim());
+    if (!item) return false;
+    const cat = (st.categories || []).find(c => String(c.id) === String(item.categoryId));
+    if (cat && cat.visible === false) {
+      showToast('This offer/item is currently unavailable.', 'info');
+      return true;
+    }
+    if (item.stock === 'sold_out') {
+      showToast(`Sorry! "${item.name}" is currently sold out.`, 'error');
+      return true;
+    }
+    selectedCategory = item.categoryId || 'all';
+    selectedDietary = 'All';
+    renderCategoryTabs();
+    renderDietaryFilters();
+    renderBuyerMenu();
+    if (addToTrayNow) {
+      addToCart(item.id);
+      showToast(`Added "${item.name}" to your tray!`, 'success');
+    }
+    setTimeout(() => {
+      const card = document.querySelector(`[data-item-card-id="${CSS.escape(String(item.id))}"]`);
+      if (card) {
+        card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        card.classList.add('ring-4', 'ring-amber-400');
+        setTimeout(() => card.classList.remove('ring-4', 'ring-amber-400'), 2800);
+      }
+      if (!addToTrayNow && API.isImageUrl(API.parseItemPhotos(item.icon)[0])) {
+        openProductGalleryModal(item.id);
+      }
+    }, 120);
+    return true;
+  }
+
+  function applyBuyerDeepLinkParams(isPostCloudSync = false) {
+    if (pendingDeepLinkProcessed) return;
+    try {
+      const params = new URLSearchParams(window.location.search || '');
+      const catP = String(params.get('cat') || '').trim();
+      const itemP = String(params.get('item') || '').trim();
+      const comboP = String(params.get('combo') || '').trim();
+      const couponP = String(params.get('coupon') || '').trim();
+      const addFlag = params.get('add') === '1' || params.get('add') === 'true';
+      if (!catP && !itemP && !comboP && !couponP) {
+        pendingDeepLinkProcessed = true;
+        return;
+      }
+
+      const st = API.getState();
+      if (itemP) {
+        const exists = (st.items || []).some(i => String(i.id).trim() === itemP);
+        if (!exists && !isPostCloudSync) return; // Wait for fresh cloud sync!
+        pendingDeepLinkProcessed = true;
+        if (!exists) showToast('Linked item is no longer available.', 'info');
+        else activateDeepLinkItem(itemP, addFlag);
+      } else if (comboP) {
+        const exists = (st.settings?.signature_pairings || []).some(p => String(p.id).trim() === comboP);
+        if (!exists && !isPostCloudSync) return;
+        pendingDeepLinkProcessed = true;
+        if (!exists) showToast('This combo offer is no longer active.', 'info');
+        else { addSignatureCombo(comboP); scrollToOrderTray(); }
+      } else if (catP) {
+        const exists = (st.categories || []).some(c => String(c.id).trim() === catP);
+        if (!exists && !isPostCloudSync) return;
+        pendingDeepLinkProcessed = true;
+        activateDeepLinkCategory(catP);
+      } else {
+        pendingDeepLinkProcessed = true;
+      }
+
+      if (couponP) autoApplyCouponByCode(couponP);
+    } catch (_) {}
+  }
+
+  window.copyBuyerItemShareLink = async function (itemId, itemName, ev) {
+    if (ev && typeof ev.stopPropagation === 'function') ev.stopPropagation();
+    const url = `${window.location.origin}/?item=${encodeURIComponent(itemId)}`;
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: itemName, text: `Order ${itemName} on DAILY2KART`, url });
+        return;
+      }
+      if (navigator.clipboard && navigator.clipboard.writeText) await navigator.clipboard.writeText(url);
+      showToast(`🔗 Share link copied for ${itemName}!`, 'success');
+    } catch (_) {
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) await navigator.clipboard.writeText(url);
+        showToast(`🔗 Link copied for ${itemName}!`, 'success');
+      } catch (__) {}
+    }
+  };
+
+  window.toggleUseWalletBalance = function () {
+    const chk = document.getElementById('cart-use-wallet-chk');
+    useWalletBalance = Boolean(chk && chk.checked);
+    renderCart();
+  };
+
+  window.toggleBuyerPassbookList = function () {
+    const el = document.getElementById('profile-wallet-passbook');
+    if (el) el.classList.toggle('hidden');
+  };
+
+  function renderBuyerProfileWalletCard(buyer) {
+    const card = document.getElementById('profile-wallet-card');
+    if (!card || !buyer) return;
+    const totalB = Number(buyer.current_balance || 0);
+    const mainB = Number(buyer.main_balance || 0);
+    const promoB = Number(buyer.promo_balance || 0);
+    const isFrozen = String(buyer.acstatus || 'ACTIVE').toUpperCase() === 'FROZEN';
+    const wId = buyer.wallet_id || ('WLT-' + normalizePhone10(buyer.phone));
+    const txns = (API.getState().walletTransactions || []).filter(t =>
+      String(t.buyerId || '') === String(buyer.buyerId || '') || String(t.wallet_id || '') === String(wId)
+    );
+
+    card.innerHTML = `
+      <div class="flex items-center justify-between gap-2">
+        <div>
+          <div class="text-[10px] font-extrabold uppercase tracking-wider text-emerald-900">💰 DAILY2KART Store Wallet</div>
+          <div class="text-xl font-mono font-extrabold text-emerald-800 mt-0.5">₹${totalB.toFixed(2)}</div>
+          <div class="text-[10px] font-mono text-stone-500">${API.escapeHTML(wId)} • Closed-Loop Credit</div>
+        </div>
+        <div class="text-right space-y-1">
+          <span class="inline-block px-2 py-0.5 rounded-full text-[10px] font-extrabold ${isFrozen ? 'bg-rose-100 text-rose-800' : 'bg-emerald-600 text-white'}">${isFrozen ? '❄️ FROZEN' : '✅ ACTIVE'}</span>
+          <div>
+            <button type="button" onclick="toggleBuyerPassbookList()" class="text-[11px] font-extrabold text-emerald-800 underline">📜 Passbook (${txns.length})</button>
+          </div>
+        </div>
+      </div>
+      <div class="grid grid-cols-2 gap-2 pt-1.5 border-t border-emerald-200/80 text-[11px]">
+        <div class="bg-white rounded-xl p-2 border border-emerald-200/70">
+          <div class="text-[9px] font-bold uppercase text-stone-400">Refund / Main Balance</div>
+          <div class="font-mono font-extrabold text-stone-900">₹${mainB.toFixed(2)}</div>
+        </div>
+        <div class="bg-white rounded-xl p-2 border border-amber-200/70">
+          <div class="text-[9px] font-bold uppercase text-amber-700">Promo Cashback (30d)</div>
+          <div class="font-mono font-extrabold text-amber-800">₹${promoB.toFixed(2)}</div>
+        </div>
+      </div>
+      <div id="profile-wallet-passbook" class="hidden pt-2 border-t border-emerald-200 space-y-1.5 max-h-44 overflow-y-auto">
+        ${txns.length ? txns.slice(0, 25).map(t => {
+          const isCr = String(t.txn_type || '').toUpperCase() === 'CREDIT';
+          return `
+            <div class="p-2 rounded-xl bg-white border border-stone-200 flex items-center justify-between gap-2 text-[11px]">
+              <div class="min-w-0">
+                <div class="font-bold text-stone-900 truncate">${API.escapeHTML(t.source_type || '')} ${t.reference_id ? `• ${API.escapeHTML(t.reference_id)}` : ''}</div>
+                <div class="text-[10px] text-stone-500 truncate">${API.escapeHTML(t.note || '')} ${t.expires_at ? `(Exp: ${API.escapeHTML(t.expires_at)})` : ''}</div>
+              </div>
+              <div class="text-right font-mono shrink-0">
+                <div class="font-extrabold ${isCr ? 'text-emerald-700' : 'text-rose-700'}">${isCr ? '+' : '-'}₹${Number(t.amount || 0).toFixed(2)}</div>
+                <div class="text-[9px] text-stone-400">Bal ₹${Number(t.balance_after || 0).toFixed(2)}</div>
+              </div>
+            </div>
+          `;
+        }).join('') : `<div class="text-center text-[11px] text-stone-400 py-2">No wallet transactions yet.</div>`}
+      </div>
+    `;
+  }
+
+  window.saveLegacyBuyerEmailAction = async function () {
+    const email = String(document.getElementById('legacy-buyer-email-input')?.value || '').trim().toLowerCase();
+    const errEl = document.getElementById('legacy-buyer-email-err');
+    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) {
+      if (errEl) errEl.textContent = 'Enter a valid Email / Gmail address (e.g. name@gmail.com).';
+      return;
+    }
+    const buyer = getActiveBuyer();
+    if (!buyer) { closeModal('modal-buyer-add-email'); return; }
+    buyer.email = email;
+    const db = getBuyersDB();
+    db[buyer.phone] = buyer;
+    setBuyersDB(db);
+    await API.pushMutation('upsertBuyer', { buyer });
+    closeModal('modal-buyer-add-email');
+    showToast('✅ Email saved! OTP PIN reset & Order emails enabled.', 'success');
+  };
+
   window.addEventListener('DOMContentLoaded', () => {
     applyBuyerThemeColors();
     checkGatewayReturnParamsOnLoad();
+    setTimeout(() => applyBuyerDeepLinkParams(false), 180);
     try {
       const vParam = new URLSearchParams(window.location.search || '').get('view');
       if (vParam === 'profile' && getActiveBuyer()) setTimeout(() => openBuyerProfileModal(), 250);
@@ -3016,7 +3394,7 @@
     API.startAutoSync({
       role: 'syncBuyer',
       intervalMs: CFG.BUYER_SYNC_INTERVAL_MS,
-      onUpdate: () => syncBuyerUI(),
+      onUpdate: (_st, meta) => { syncBuyerUI(); if (meta && meta.source === 'cloud') applyBuyerDeepLinkParams(true); },
       onStatusChange: (status, detail) => {
         const pill = document.getElementById('buyer-sync-badge');
         const txt = document.getElementById('buyer-sync-text');

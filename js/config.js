@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/config.js — CENTRAL CONFIGURATION FOR BUYER & ADMIN PORTALS (V6.20.92 - LIVE)
+ * js/config.js — CENTRAL CONFIGURATION FOR BUYER & ADMIN PORTALS (V6.20.93 - LIVE)
  * ============================================================================
  */
 window.POS_CONFIG = {
@@ -15,7 +15,7 @@ window.POS_CONFIG = {
   },
 
   // Deployed Google Apps Script Web App URL
-  DEFAULT_GAS_URL: 'https://script.google.com/macros/s/AKfycbySIeZatn97YI6No1BVe0xkbFv9ZjQ4vCWP17T97SHybMQrJqrN4DRc7owajgS2aZ6M/exec',
+  DEFAULT_GAS_URL: 'https://script.google.com/macros/s/AKfycbzPRNTWkYNTfOxi-D3eeREU1RQKl2J-IZQ5NU4napiWEvF94nvqMUwajBQQKyoQSMH4/exec',
 
   // Optional direct Google Sheet URL for quick-open button
   DEFAULT_SHEET_URL: 'https://docs.google.com/spreadsheets/d/17qZTXGvpJeq73e_a0KMsFYdJyxcuyM6qcEt77CDBWLg/edit',
@@ -59,6 +59,7 @@ window.POS_CONFIG = {
     AUTH_TOKEN_STAFF: 'cc_erp_auth_token_staff_v6',
     AUTH_TOKEN_BUYER: 'cc_erp_auth_token_buyer_v6',
     BUYER_THEME_CACHE: 'cc_erp_buyer_theme_cache_v6',
-    LOTTIE_CACHE: 'cc_erp_lottie_json_cache_v6'
+    LOTTIE_CACHE: 'cc_erp_lottie_json_cache_v6',
+    WALLET_TRANSACTIONS: 'cc_erp_wallet_txns_v6'
   }
 };
