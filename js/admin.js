@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.95 - LIVE)
+ * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.96 - LIVE)
  * ============================================================================
  */
 
@@ -293,7 +293,7 @@
 
 
   window.backupDatabaseJson = function () {
-    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.95', state: API.getState() };
+    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.96', state: API.getState() };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -449,6 +449,11 @@
       } else {
         logoBox.textContent = logoNorm || '☕';
       }
+    }
+    const sbxBadge = document.getElementById('admin-sandbox-mode-badge');
+    if (sbxBadge) {
+      const gwMode = (st.settings && st.settings.payment_gateway_config && st.settings.payment_gateway_config.mode) || 'Live';
+      sbxBadge.classList.toggle('hidden', !/sandbox|test/i.test(String(gwMode)));
     }
   }
 
@@ -3076,7 +3081,7 @@
       : `<span class="px-2 py-0.5 rounded bg-rose-100 text-rose-800 font-mono text-[10px]">⚠️ Wallet Diff ₹${wRecon.diff.toFixed(2)} (Buyers ₹${wRecon.buyersSum.toFixed(2)} vs LDG-15 ₹${wRecon.ldg15Bal.toFixed(2)})</span>`;
     banner.innerHTML = (isMatched
       ? `<span>✅ GOLDEN CHECK PASSED: Voucher Total Dr (₹${tb.totalVoucherDr.toFixed(2)}) == Total Cr (₹${tb.totalVoucherCr.toFixed(2)})</span><span class="font-mono">Closing Dr: ₹${tb.grandCloseDr.toFixed(2)} | Cr: ₹${tb.grandCloseCr.toFixed(2)}</span>`
-      : `<span>⚠️ LEGACY UNBALANCED VOUCHERS FOUND (${tb.unbalancedVouchers.length}): Voucher Dr ₹${tb.totalVoucherDr.toFixed(2)} vs Cr ₹${tb.totalVoucherCr.toFixed(2)} (Diff: ₹${tb.voucherDiff.toFixed(2)})</span><span class="font-mono text-[11px]">New V6.20.95 vouchers enforce Dr == Cr</span>`) + `<div class="w-full pt-1">${wBadge}</div>`;
+      : `<span>⚠️ LEGACY UNBALANCED VOUCHERS FOUND (${tb.unbalancedVouchers.length}): Voucher Dr ₹${tb.totalVoucherDr.toFixed(2)} vs Cr ₹${tb.totalVoucherCr.toFixed(2)} (Diff: ₹${tb.voucherDiff.toFixed(2)})</span><span class="font-mono text-[11px]">New V6.20.96 vouchers enforce Dr == Cr</span>`) + `<div class="w-full pt-1">${wBadge}</div>`;
 
     body.innerHTML = `
       <div class="overflow-x-auto border border-stone-200 rounded-xl">
@@ -3128,7 +3133,7 @@
       </div>
       ${tb.unbalancedVouchers.length ? `
         <div class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-[11px] space-y-1">
-          <div class="font-extrabold text-amber-950">Historical Single-Leg / Unbalanced Vouchers (Pre-V6.20.95):</div>
+          <div class="font-extrabold text-amber-950">Historical Single-Leg / Unbalanced Vouchers (Pre-V6.20.96):</div>
           <div class="font-mono text-stone-700 max-h-28 overflow-y-auto">
             ${tb.unbalancedVouchers.slice(0, 20).map(v => `<div>${API.escapeHTML(v.date)} • <strong>${API.escapeHTML(v.voucherNo)}</strong> — Dr: ₹${v.dr.toFixed(2)} | Cr: ₹${v.cr.toFixed(2)}</div>`).join('')}
           </div>
@@ -3153,7 +3158,7 @@
         </div>
       </div>
       <div class="${isMatched ? 'badge-ok' : 'badge-warn'}">
-        ${isMatched ? 'GOLDEN CHECK PASSED: Total Dr == Total Cr' : `LEGACY MISMATCH: Diff &#8377;${tb.voucherDiff.toFixed(2)} (${tb.unbalancedVouchers.length} pre-V6.20.95 vouchers)`}
+        ${isMatched ? 'GOLDEN CHECK PASSED: Total Dr == Total Cr' : `LEGACY MISMATCH: Diff &#8377;${tb.voucherDiff.toFixed(2)} (${tb.unbalancedVouchers.length} pre-V6.20.96 vouchers)`}
       </div>
       <table>
         <thead>
@@ -4915,21 +4920,73 @@
     const cashChk = document.getElementById('bs-pay-cash');
     if (cashChk) cashChk.checked = pm.cash !== false;
 
+    const gwCfgCur = st.settings.payment_gateway_config || {};
+    const cfModeSel = document.getElementById('bs-cf-mode');
+    const normMode = /sandbox|test/i.test(String(gwCfgCur.mode || '')) ? 'Sandbox' : 'Live';
+    if (cfModeSel && document.activeElement !== cfModeSel) {
+      cfModeSel.value = normMode;
+    }
+    updateCashfreeModeUiHints(cfModeSel ? cfModeSel.value : normMode);
+
     populateThemeStudioInputs(st);
     populateWhatsappAlertsInputs(st);
-
-
-
   }
 
+  function updateCashfreeModeUiHints(modeVal) {
+    const isSbx = /sandbox|test/i.test(String(modeVal || ''));
+    const sbxAlert = document.getElementById('bs-cf-sandbox-alert');
+    const subEl = document.getElementById('cf-health-subtitle');
+    const badgeEl = document.getElementById('cf-health-status-badge');
+    if (sbxAlert) sbxAlert.classList.toggle('hidden', !isSbx);
+    if (subEl) {
+      subEl.textContent = isSbx
+        ? 'Verifies Sandbox Script Properties & Cashfree SANDBOX testing endpoint'
+        : 'Verifies Script Properties credentials & Cashfree PRODUCTION endpoint';
+    }
+    if (badgeEl && badgeEl.className === 'cf-health-status-idle') {
+      badgeEl.textContent = isSbx
+        ? 'Ready to test Cashfree SANDBOX connection'
+        : 'Ready to test Cashfree PRODUCTION connection';
+    }
+  }
+
+  window.handleCashfreeModeDropdownChange = function (selEl) {
+    if (!selEl) return;
+    if (selEl.value === 'Sandbox') {
+      const ok = confirm('⚠️ Switch Cashfree Gateway to SANDBOX (Testing) mode?\n\nReal customer UPI payments will be paused until you switch back to Production (Live). Test orders will be tagged [SANDBOX].\n\nClick OK to select Sandbox, then click Save & Sync Payment Settings.');
+      if (!ok) {
+        selEl.value = 'Live';
+      }
+    }
+    updateCashfreeModeUiHints(selEl.value);
+  };
 
   window.saveBuyerSettingsAll = async function () {
     const cash = Boolean(document.getElementById('bs-pay-cash')?.checked);
-    await API.pushMutation('saveSetting', {
-      key: 'buyer_payment_methods',
-      value: { upi: true, cash }
+    const selectedMode = (document.getElementById('bs-cf-mode')?.value === 'Sandbox') ? 'Sandbox' : 'Live';
+    const curGw = (API.getState().settings && API.getState().settings.payment_gateway_config) || {};
+    const nextGw = {
+      enabled: true,
+      provider: 'Cashfree',
+      merchantId: curGw.merchantId || '890403b7b32bf08b6a35629cd9304098',
+      checkoutUrl: curGw.checkoutUrl || 'https://cfpe.me/nirmalkumarparida',
+      buttonLabel: curGw.buttonLabel || 'PAY ONLINE',
+      mode: selectedMode
+    };
+    const res = await API.pushMutation('saveSettings', {
+      settings: {
+        buyer_payment_methods: { upi: true, cash },
+        payment_gateway_config: nextGw
+      }
     });
-    showSuccessOkPopup('Successful ✔', `Payment settings saved (UPI & ${cash ? 'Cash' : 'UPI Only'})!`);
+    if (res && res.ok === false && res.error) {
+      showToast(res.error, 'error');
+      return;
+    }
+    renderAdminHeaderBranding();
+    updateCashfreeModeUiHints(selectedMode);
+    const modeTxt = selectedMode === 'Sandbox' ? '🧪 SANDBOX (Testing)' : '🟢 PRODUCTION (Live)';
+    showSuccessOkPopup('Successful ✔', `Payment settings saved: ${modeTxt} • UPI & ${cash ? 'Cash' : 'UPI Only'}!`);
   };
 
   function renderSignaturePairingsAdmin() {
@@ -7339,7 +7396,7 @@
 
 
   // ==========================================================================
-  // V6.20.95: BUYER WALLET MANAGER, LDG-15 RECONCILIATION, REFUND & DEEP-LINKS
+  // V6.20.96: BUYER WALLET MANAGER, LDG-15 RECONCILIATION, REFUND & DEEP-LINKS
   // ==========================================================================
   window.copyStorefrontDeepLink = async function (paramType, idVal, labelText) {
     const base = window.location.origin || 'https://daily2kart.online';
@@ -7598,7 +7655,7 @@
   };
 
 
-  // Audit-Level Bug Fix (V6.20.95): Expose inline-referenced admin filter/search renderers to window
+  // Audit-Level Bug Fix (V6.20.96): Expose inline-referenced admin filter/search renderers to window
   window.renderAccountingModule = renderAccountingModule;
   window.renderCatalogItems = renderCatalogItems;
   window.renderHrmModule = renderHrmModule;

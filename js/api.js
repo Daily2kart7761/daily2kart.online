@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.95 - LIVE)
+ * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.96 - LIVE)
  * ============================================================================
  */
 
@@ -68,7 +68,7 @@
     const encoded = encodeURI(clean);
     if (!bustCache) return encoded;
     const sep = encoded.includes('?') ? '&' : '?';
-    return `${encoded}${sep}v=62095`;
+    return `${encoded}${sep}v=62096`;
   }
 
   async function probeLocalAssetExists(rawUrl) {
@@ -303,7 +303,8 @@
           merchantId: '890403b7b32bf08b6a35629cd9304098',
           checkoutUrl: 'https://cfpe.me/nirmalkumarparida',
           buttonLabel: 'PAY ONLINE',
-          ...(CFG.PAYMENT_GATEWAY || {})
+          ...(CFG.PAYMENT_GATEWAY || {}),
+          ...(rawSettings.payment_gateway_config && typeof rawSettings.payment_gateway_config === 'object' ? rawSettings.payment_gateway_config : {})
         },
         pinned_notice: { active: true, text: 'Fresh batch of hot samosas & steamed momos ready now! UPI & Cash accepted.', tone: 'Info' },
         upi_config: { upiId: 'daily2kart@upi', payeeName: 'DAILY2KART' },
@@ -919,6 +920,31 @@
         if (sIdx !== -1) {
           st.staffMembers[sIdx] = json.result;
           localStorage.setItem(K.STAFF_MEMBERS, JSON.stringify(st.staffMembers));
+        }
+      }
+
+      if (action === 'createPaymentSession' && json.result && json.result.ok && json.result.cfOrderId && payload && payload.orderId) {
+        const stCf = getState();
+        const oIdx = stCf.orders.findIndex(o => String(o.id) === String(payload.orderId));
+        if (oIdx !== -1) {
+          stCf.orders[oIdx].cfOrderId = String(json.result.cfOrderId).trim();
+          localStorage.setItem(K.ORDERS, JSON.stringify(stCf.orders));
+        }
+      }
+
+      if (action === 'verifyPaymentSession' && json.result && json.result.verified) {
+        const stVer = getState();
+        const targetOid = String(json.result.orderId || (payload && payload.orderId) || '').trim();
+        const targetCf = String(json.result.cfOrderId || (payload && payload.cfOrderId) || '').trim();
+        const oIdx = stVer.orders.findIndex(o => (targetOid && String(o.id) === targetOid) || (targetCf && String(o.cfOrderId || '') === targetCf));
+        if (oIdx !== -1) {
+          if (stVer.orders[oIdx].status === 'Awaiting Payment') {
+            stVer.orders[oIdx].status = json.result.status || 'Pending';
+          }
+          if (json.result.utrNo) stVer.orders[oIdx].utrNo = String(json.result.utrNo).trim();
+          if (targetCf) stVer.orders[oIdx].cfOrderId = targetCf;
+          stVer.orders[oIdx].updatedAt = new Date().toISOString();
+          localStorage.setItem(K.ORDERS, JSON.stringify(stVer.orders));
         }
       }
 

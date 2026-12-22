@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/buyer.js — LUXURY BUYER PORTAL + CASHFREE PG SDK CHECKOUT & REDIRECT (V6.20.95 - LIVE)
+ * js/buyer.js — LUXURY BUYER PORTAL + CASHFREE PG SDK CHECKOUT & REDIRECT (V6.20.96 - LIVE)
  * ============================================================================
  */
 
@@ -1567,6 +1567,11 @@
         : 'grid grid-cols-2 gap-1.5';
     }
 
+    const sbxCartBadge = document.getElementById('cart-sandbox-mode-badge');
+    if (sbxCartBadge) {
+      const gwMode = (API.getState().settings.payment_gateway_config && API.getState().settings.payment_gateway_config.mode) || 'Live';
+      sbxCartBadge.classList.toggle('hidden', !/sandbox|test/i.test(String(gwMode)));
+    }
     if (!allowed[cartPayment]) {
       cartPayment = 'UPI';
     }
@@ -2190,42 +2195,71 @@
         : ''
     };
 
+    if (window.__d2kPlacingOrderLock) return;
+    window.__d2kPlacingOrderLock = true;
+
     const latestStPre = API.getState();
     const gwPre = latestStPre.settings.payment_gateway_config || {};
     const isOnlinePayPre = cartPayment === 'UPI' && balancePayable > 0;
     const needsGateway = Boolean(gwPre.enabled && gwPre.provider && gwPre.provider !== 'Direct UPI Only' && isOnlinePayPre);
 
-    const optRes = await API.pushMutation('createOrder', { order: orderPayload });
-    const created = (optRes && optRes.result) || orderPayload;
-
-    lastOrderGuard = { key: guardKey, ts: Date.now() };
-    localStorage.setItem(K.PERSONAL_PIN, JSON.stringify({ token: String(created.token), note: note || `${cartMode} • ${cartPayment}` }));
-    rememberToken(created.token);
-
-    cart = [];
-    appliedCoupon = null;
-    activeComboOffer = null;
-    useWalletBalance = false;
-    persistCartStateToStorage();
-    capturedGpsState = { lat: '', lng: '', gpsLink: '', routeName: '', autoFilledAddress: '' };
-    const routeInpEl = document.getElementById('cart-route-name');
-    if (routeInpEl) routeInpEl.value = '';
-    const gpsBarEl = document.getElementById('cart-gps-status-bar');
-    if (gpsBarEl) gpsBarEl.classList.add('hidden');
-    document.getElementById('cart-coupon-input').value = '';
-    document.getElementById('cart-coupon-status').classList.add('hidden');
-    renderBuyerMenu();
-    renderCart();
-    renderPersonalPin();
-    closeMobileCheckoutSheet();
-    openReceiptModal(created);
-    showToast(`Order placed! Token #${created.token}`, 'success');
-
     if (needsGateway) {
-      try {
-        await launchGatewayCheckoutForOrder(created);
-      } catch (gwErr) {
-        console.warn('[Gateway Launch Warning]:', gwErr);
+      orderPayload.createCashfreeSession = true;
+      orderPayload.returnUrl = `${window.location.origin}${window.location.pathname}`;
+    }
+
+    const placeBtnEl = document.getElementById('btn-place-order');
+    const prevBtnHtml = placeBtnEl ? placeBtnEl.innerHTML : '';
+    if (placeBtnEl) {
+      placeBtnEl.disabled = true;
+      placeBtnEl.innerHTML = needsGateway
+        ? '<span>⏳ Creating Order &amp; UPI Session...</span>'
+        : '<span>⏳ Generating Token...</span>';
+    }
+
+    try {
+      const optRes = await API.pushMutation('createOrder', { order: orderPayload });
+      if (optRes && optRes.ok === false && optRes.error && !optRes.offline) {
+        showToast(optRes.error, 'error');
+        return;
+      }
+      const created = (optRes && optRes.result) || orderPayload;
+
+      lastOrderGuard = { key: guardKey, ts: Date.now() };
+      localStorage.setItem(K.PERSONAL_PIN, JSON.stringify({ token: String(created.token), note: note || `${cartMode} • ${cartPayment}` }));
+      rememberToken(created.token);
+
+      cart = [];
+      appliedCoupon = null;
+      activeComboOffer = null;
+      useWalletBalance = false;
+      persistCartStateToStorage();
+      capturedGpsState = { lat: '', lng: '', gpsLink: '', routeName: '', autoFilledAddress: '' };
+      const routeInpEl = document.getElementById('cart-route-name');
+      if (routeInpEl) routeInpEl.value = '';
+      const gpsBarEl = document.getElementById('cart-gps-status-bar');
+      if (gpsBarEl) gpsBarEl.classList.add('hidden');
+      document.getElementById('cart-coupon-input').value = '';
+      document.getElementById('cart-coupon-status').classList.add('hidden');
+      renderBuyerMenu();
+      renderCart();
+      renderPersonalPin();
+      closeMobileCheckoutSheet();
+      openReceiptModal(created);
+      showToast(`Order placed! Token #${created.token}`, 'success');
+
+      if (needsGateway) {
+        try {
+          await launchGatewayCheckoutForOrder(created);
+        } catch (gwErr) {
+          console.warn('[Gateway Launch Warning]:', gwErr);
+        }
+      }
+    } finally {
+      window.__d2kPlacingOrderLock = false;
+      if (placeBtnEl && prevBtnHtml) {
+        placeBtnEl.innerHTML = prevBtnHtml;
+        placeBtnEl.disabled = !cart.length;
       }
     }
   };
@@ -2745,7 +2779,7 @@
     const myOrders = getBuyerOrders(buyer);
 
     const nextSig = myOrders.map(o =>
-      `${o.id}|${o.token}|${o.status}|${o.deliveryStage || ''}|${o.deliveryEta || ''}|${Number(o.totalAmount || 0).toFixed(2)}|${o.updatedAt || ''}`
+      `${o.id}|${o.token}|${o.status}|${isOrderBeingVerifiedNow(o.id) ? 'V' : 'I'}|${o.deliveryStage || ''}|${o.deliveryEta || ''}|${Number(o.totalAmount || 0).toFixed(2)}|${o.updatedAt || ''}`
     ).join(';;');
 
     if (nextSig === lastProfileOrdersSig && listEl.innerHTML.trim() !== '') {
@@ -2772,17 +2806,32 @@
                 <span>Token #${o.token} • ${API.escapeHTML(o.date)} ${API.escapeHTML(o.time || '')}</span>
                 ${renderStatusPill(effectiveStatus)}
               </div>
-              ${canPayNow ? `
-                <div class="flex flex-wrap items-center justify-between gap-2 px-2.5 py-2 rounded-xl bg-amber-100/90 border border-amber-300">
-                  <div class="text-[11px] font-bold text-amber-950">
-                    ⏳ Awaiting UPI Payment • <span class="font-mono text-rose-700">${API.escapeHTML(winInfo.remainingLabel)}</span>
+              ${canPayNow ? (() => {
+                const isVerNow = isOrderBeingVerifiedNow(o.id);
+                const payAmtStr = ((o.balancePayable !== undefined && o.balancePayable !== '') ? Number(o.balancePayable) : Number(o.totalAmount || 0)).toFixed(2);
+                return isVerNow ? `
+                  <div class="flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl bg-sky-50 border border-sky-300">
+                    <div class="text-[11px] font-extrabold text-sky-900 animate-pulse">⏳ Verifying UPI Payment with Cashfree...</div>
+                    <span class="px-2 py-0.5 rounded-lg bg-sky-200 text-sky-950 font-mono text-[10px] font-bold">Checking</span>
                   </div>
-                  <button type="button" onclick="payAwaitingOrderFromHistory('${API.escapeHTML(String(o.id))}')"
-                    class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white text-[11px] font-extrabold shadow-sm transition">
-                    💳 Pay Now (₹${amtText})
-                  </button>
-                </div>
-              ` : ''}
+                ` : `
+                  <div class="flex flex-wrap items-center justify-between gap-2 px-2.5 py-2 rounded-xl bg-amber-100/90 border border-amber-300">
+                    <div class="text-[11px] font-bold text-amber-950">
+                      ⏳ Awaiting UPI Payment • <span class="font-mono text-rose-700">${API.escapeHTML(winInfo.remainingLabel)}</span>
+                    </div>
+                    <div class="flex items-center gap-1.5">
+                      <button type="button" onclick="checkOrderPaymentStatusNow('${API.escapeHTML(String(o.id))}')"
+                        class="px-2.5 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 active:scale-95 text-white text-[11px] font-extrabold shadow-sm transition">
+                        🔄 Check Status
+                      </button>
+                      <button type="button" onclick="payAwaitingOrderFromHistory('${API.escapeHTML(String(o.id))}')"
+                        class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white text-[11px] font-extrabold shadow-sm transition">
+                        💳 Pay Now (₹${payAmtStr})
+                      </button>
+                    </div>
+                  </div>
+                `;
+              })() : ''}
               ${(winInfo.isAwaiting && winInfo.isExpired) ? `
                 <div class="text-[11px] font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-2.5 py-1">
                   Auto-cancelled: Payment not completed within 6 hours
@@ -2842,6 +2891,7 @@
 
     renderProfileOrdersList();
     openModal('modal-buyer-profile');
+    autoVerifyAwaitingOrdersInBackground(false);
   };
 
   window.reorderPastOrder = function (orderId) {
@@ -3074,20 +3124,127 @@
     await launchGatewayCheckoutForOrder(lastReceiptOrder);
   };
 
+  const verifyingOrderIds = new Set();
+  const lastAutoVerifyAtByOrder = {};
+
+  function isOrderBeingVerifiedNow(orderId) {
+    return verifyingOrderIds.has(String(orderId || '').trim());
+  }
+
+  async function verifyOrderPaymentWithServer(orderOrId, opts = {}) {
+    const orderId = String((typeof orderOrId === 'object' && orderOrId ? orderOrId.id : orderOrId) || '').trim();
+    if (!orderId || !API.hasCloudEndpoint()) return { verified: false };
+    const st = API.getState();
+    const ordObj = (typeof orderOrId === 'object' && orderOrId)
+      ? orderOrId
+      : (st.orders || []).find(o => String(o.id) === orderId);
+    const pendingMeta = (() => {
+      try { return JSON.parse(sessionStorage.getItem('cc_pending_gw_order') || '{}') || {}; }
+      catch (_) { return {}; }
+    })();
+    const cfOrderId = String(
+      opts.cfOrderId ||
+      (ordObj && ordObj.cfOrderId) ||
+      (pendingMeta && String(pendingMeta.orderId) === orderId ? pendingMeta.cfOrderId : '') ||
+      ''
+    ).trim();
+
+    if (verifyingOrderIds.has(orderId)) return { verified: false, busy: true };
+    verifyingOrderIds.add(orderId);
+    lastAutoVerifyAtByOrder[orderId] = Date.now();
+    renderProfileOrdersList();
+
+    const maxRetries = Math.max(0, Number(opts.maxRetries || 0));
+    try {
+      for (let attempt = 0; attempt <= maxRetries; attempt++) {
+        const res = await API.pushMutation('verifyPaymentSession', { orderId, cfOrderId });
+        const info = (res && res.result) || res || {};
+        if (info && info.verified) {
+          sessionStorage.removeItem('cc_pending_gw_order');
+          await API.pullFromCloud('syncBuyer');
+          syncBuyerUI();
+          return { verified: true, info };
+        }
+        if (attempt < maxRetries) {
+          await new Promise(r => setTimeout(r, 2200));
+        } else {
+          return { verified: false, info };
+        }
+      }
+    } catch (err) {
+      return { verified: false, error: err.message };
+    } finally {
+      verifyingOrderIds.delete(orderId);
+      renderProfileOrdersList();
+    }
+    return { verified: false };
+  }
+
+  window.checkOrderPaymentStatusNow = async function (orderId) {
+    const st = API.getState();
+    const ord = (st.orders || []).find(o => String(o.id) === String(orderId));
+    if (!ord) {
+      showToast('Order not found', 'error');
+      return;
+    }
+    showToast(`⏳ Checking UPI payment status for Token #${ord.token}...`, 'info');
+    const vRes = await verifyOrderPaymentWithServer(ord, { maxRetries: 1 });
+    if (vRes && vRes.verified) {
+      showToast(`✅ Payment Confirmed! Token #${ord.token} is now Placed.`, 'success');
+      renderProfileOrdersList();
+      renderPersonalPin();
+    } else {
+      const reason = (vRes && vRes.info && (vRes.info.reason || vRes.info.orderStatus)) || 'Still pending at Cashfree';
+      showToast(`Payment not confirmed yet (${reason}). If debited, wait 10s & tap Check Status again.`, 'info');
+    }
+  };
+
+  async function autoVerifyAwaitingOrdersInBackground(force = false) {
+    if (!API.hasCloudEndpoint()) return;
+    const buyer = getActiveBuyer();
+    if (!buyer) return;
+    const myAwaiting = getBuyerOrders(buyer).filter(o => {
+      if (o.status !== 'Awaiting Payment') return false;
+      const w = getAwaitingPaymentWindowInfo(o);
+      if (w.isExpired) return false;
+      if (!o.cfOrderId) {
+        try {
+          const pm = JSON.parse(sessionStorage.getItem('cc_pending_gw_order') || '{}') || {};
+          if (String(pm.orderId) !== String(o.id) || !pm.cfOrderId) return false;
+        } catch (_) { return false; }
+      }
+      const lastAt = Number(lastAutoVerifyAtByOrder[String(o.id)] || 0);
+      return force || (Date.now() - lastAt) >= 12000;
+    });
+
+    for (let i = 0; i < Math.min(2, myAwaiting.length); i++) {
+      const ord = myAwaiting[i];
+      const vRes = await verifyOrderPaymentWithServer(ord, { maxRetries: 0 });
+      if (vRes && vRes.verified) {
+        showToast(`✅ UPI Payment Confirmed for Token #${ord.token}!`, 'success');
+      }
+    }
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) {
+      autoVerifyAwaitingOrdersInBackground(false).catch(() => {});
+    }
+  });
+
   window.launchGatewayCheckoutForOrder = async function (order) {
     if (!order) return;
     const st = API.getState();
     const gw = st.settings.payment_gateway_config || {};
     if (!gw.enabled || !gw.provider || gw.provider === 'Direct UPI Only') return;
 
-    const minLoaderTimer = new Promise(resolve => setTimeout(resolve, 2600));
-    showCafePourLoader('Brewing Cashfree Checkout...', 'Opening same-page UPI & QR payment (~3s)...', 0);
+    const isSandboxCfg = /sandbox|test/i.test(String(gw.mode || ''));
     onGatewayPayLinkOpened(order.id, order.token || '');
 
     const payBtn = document.getElementById('btn-launch-gw-checkout');
     if (payBtn) {
       payBtn.disabled = true;
-      payBtn.textContent = '⏳ PAY ONLINE...';
+      payBtn.textContent = '⏳ Opening Cashfree...';
     }
 
     try {
@@ -3096,17 +3253,28 @@
 
       const sessCacheKey = `d2k_cf_sess_${String(order.id || '').trim()}`;
       let payload = null;
-      try {
-        const cachedRaw = sessionStorage.getItem(sessCacheKey);
-        if (cachedRaw) {
-          const cachedObj = JSON.parse(cachedRaw);
-          if (cachedObj && cachedObj.paymentSessionId && (Date.now() - Number(cachedObj.cachedAt || 0)) < 10 * 60 * 1000) {
-            payload = cachedObj;
-          }
-        }
-      } catch (_) {}
 
+      // 1. FAST PATH: Reuse inline Cashfree session returned by createOrder (0 extra Apps Script calls!)
+      if (order.paymentSession && order.paymentSession.ok && order.paymentSession.paymentSessionId) {
+        payload = order.paymentSession;
+      }
+
+      // 2. SessionStorage cache (for retry clicks within 10 mins)
       if (!payload || !payload.paymentSessionId) {
+        try {
+          const cachedRaw = sessionStorage.getItem(sessCacheKey);
+          if (cachedRaw) {
+            const cachedObj = JSON.parse(cachedRaw);
+            if (cachedObj && cachedObj.paymentSessionId && (Date.now() - Number(cachedObj.cachedAt || 0)) < 10 * 60 * 1000) {
+              payload = cachedObj;
+            }
+          }
+        } catch (_) {}
+      }
+
+      // 3. Fallback: createPaymentSession API call (e.g., Pay Now from Order History)
+      if (!payload || !payload.paymentSessionId) {
+        showCafePourLoader('Opening Cashfree Checkout...', isSandboxCfg ? '🧪 Sandbox Test UPI & QR...' : 'Connecting live UPI & QR...', 0);
         let sessionRes = await API.pushMutation('createPaymentSession', {
           orderId: order.id,
           token: order.token || '',
@@ -3119,7 +3287,7 @@
 
         payload = (sessionRes && sessionRes.result) || sessionRes || {};
         if ((!payload || !payload.paymentSessionId) && String(payload.error || '').toLowerCase().includes('lock')) {
-          await new Promise(r => setTimeout(r, 900));
+          await new Promise(r => setTimeout(r, 800));
           sessionRes = await API.pushMutation('createPaymentSession', {
             orderId: order.id,
             token: order.token || '',
@@ -3131,56 +3299,60 @@
           });
           payload = (sessionRes && sessionRes.result) || sessionRes || {};
         }
-
-        if (payload && payload.paymentSessionId) {
-          try {
-            sessionStorage.setItem(sessCacheKey, JSON.stringify({
-              paymentSessionId: payload.paymentSessionId,
-              cfOrderId: payload.cfOrderId || '',
-              cachedAt: Date.now()
-            }));
-          } catch (_) {}
-        }
       }
 
-      await minLoaderTimer;
+      if (payload && payload.paymentSessionId) {
+        try {
+          sessionStorage.setItem(sessCacheKey, JSON.stringify({
+            paymentSessionId: payload.paymentSessionId,
+            cfOrderId: payload.cfOrderId || order.cfOrderId || '',
+            env: payload.env || (isSandboxCfg ? 'sandbox' : 'production'),
+            cachedAt: Date.now()
+          }));
+        } catch (_) {}
+      }
 
-      const formattedAmt = Number(order.totalAmount || 0).toFixed(2);
+      const formattedAmt = ((order.balancePayable !== undefined && order.balancePayable !== '') ? Number(order.balancePayable) : Number(order.totalAmount || 0)).toFixed(2);
       if (gw.provider === 'Cashfree' && payload && payload.paymentSessionId && typeof window.Cashfree === 'function') {
+        const cfOrdIdVal = String(payload.cfOrderId || order.cfOrderId || '');
+        order.cfOrderId = cfOrdIdVal;
         sessionStorage.setItem('cc_pending_gw_order', JSON.stringify({
           orderId: String(order.id || ''),
           token: String(order.token || ''),
-          cfOrderId: String(payload.cfOrderId || '')
+          cfOrderId: cfOrdIdVal
         }));
 
-        const cfInstance = window.Cashfree({ mode: 'production' });
+        const sdkMode = (payload.env === 'sandbox' || isSandboxCfg) ? 'sandbox' : 'production';
+        const cfInstance = window.Cashfree({ mode: sdkMode });
         if (cfInstance && typeof cfInstance.checkout === 'function') {
           hideCafePourLoader();
-          showToast(`Cashfree UPI & QR ready (₹${formattedAmt})`, 'info');
+          showToast(sdkMode === 'sandbox' ? `🧪 Cashfree SANDBOX ready (₹${formattedAmt})` : `Cashfree UPI & QR ready (₹${formattedAmt})`, 'info');
           const checkoutPromise = cfInstance.checkout({
             paymentSessionId: payload.paymentSessionId,
             redirectTarget: '_modal'
           });
-          if (checkoutPromise && typeof checkoutPromise.then === 'function') {
-            checkoutPromise.then((res) => {
-              const hasPaidMsg = Boolean(res && res.paymentDetails && res.paymentDetails.paymentMessage);
-              const isSuccessStatus = Boolean(res && res.paymentDetails && /^(success|paid|completed)$/i.test(String(res.paymentDetails.paymentStatus || '')));
-              if (hasPaidMsg || isSuccessStatus) {
-                const utrFromSdk = String(
-                  (res && res.paymentDetails && (res.paymentDetails.bankReference || res.paymentDetails.cfPaymentId || res.paymentDetails.paymentId)) ||
-                  payload.cfOrderId ||
-                  ''
-                ).trim();
-                if (utrFromSdk && typeof API.pushMutationBackground === 'function') {
-                  API.pushMutationBackground('updateOrderStatus', { orderId: order.id, status: 'Pending', utrNo: utrFromSdk });
-                }
-                window.triggerPaymentSuccessRedirect(order.id, order.token || '');
-                return;
-              }
-              window.openThankYouReturnPopup(order);
-            }).catch(() => {
-              window.openThankYouReturnPopup(order);
+
+          const handleModalClosedOrDone = async (res) => {
+            const hasPaidHint = Boolean(
+              (res && res.paymentDetails && res.paymentDetails.paymentMessage) ||
+              (res && res.paymentDetails && /^(success|paid|completed)$/i.test(String(res.paymentDetails.paymentStatus || '')))
+            );
+            showCafePourLoader('Verifying UPI Payment...', 'Confirming live payment status with Cashfree...', 0);
+            const vRes = await verifyOrderPaymentWithServer(order, {
+              cfOrderId: cfOrdIdVal,
+              maxRetries: hasPaidHint ? 2 : 1
             });
+            hideCafePourLoader();
+
+            if (vRes && vRes.verified) {
+              window.triggerPaymentSuccessRedirect(order.id, order.token || '');
+              return;
+            }
+            window.openThankYouReturnPopup(order);
+          };
+
+          if (checkoutPromise && typeof checkoutPromise.then === 'function') {
+            checkoutPromise.then(handleModalClosedOrDone).catch(() => handleModalClosedOrDone(null));
           }
           return;
         }
@@ -3479,13 +3651,6 @@
     let matchedOrder = null;
     if (orderId) {
       matchedOrder = (API.getState().orders || []).find(o => String(o.id) === String(orderId)) || null;
-      if (matchedOrder && matchedOrder.status === 'Awaiting Payment') {
-        if (typeof API.pushMutationBackground === 'function') {
-          API.pushMutationBackground('updateOrderStatus', { orderId: matchedOrder.id, status: 'Pending' });
-        } else {
-          API.pushMutation('updateOrderStatus', { orderId: matchedOrder.id, status: 'Pending' });
-        }
-      }
     }
     closeModal('modal-receipt');
 
@@ -3580,7 +3745,7 @@
     }, 1000);
   };
 
-  function checkGatewayReturnParamsOnLoad() {
+  async function checkGatewayReturnParamsOnLoad() {
     try {
       const params = new URLSearchParams(window.location.search || '');
       const status = String(params.get('payment_status') || params.get('status') || '').toLowerCase();
@@ -3589,19 +3754,24 @@
         const orderId = params.get('orderId') || params.get('order_id') || '';
         const token = params.get('token') || '';
         const cfOrderId = params.get('cf_order_id') || '';
-        if (cfOrderId) {
-          API.pushMutation('verifyPaymentSession', { cfOrderId, orderId }).catch(() => {});
-        }
-        setTimeout(() => {
+        showCafePourLoader('Verifying UPI Payment...', 'Confirming payment status with Cashfree...', 0);
+        const vRes = await verifyOrderPaymentWithServer(orderId, { cfOrderId, maxRetries: 2 });
+        hideCafePourLoader();
+        if (vRes && vRes.verified) {
           triggerPaymentSuccessRedirect(orderId, token);
-        }, 150);
+        } else {
+          const ord = (API.getState().orders || []).find(o => String(o.id) === String(orderId)) || { id: orderId, token, totalAmount: 0 };
+          openThankYouReturnPopup(ord);
+        }
       }
-    } catch (_) {}
+    } catch (_) {
+      hideCafePourLoader();
+    }
   }
 
 
   // ==========================================================================
-  // V6.20.95: CLICKABLE BANNERS, URL DEEP-LINKING, SHARE LINKS & WALLET UI
+  // V6.20.96: CLICKABLE BANNERS, URL DEEP-LINKING, SHARE LINKS & WALLET UI
   // ==========================================================================
   window.pauseBannerAutoSlide = function (paused) {
     bannerHoverPaused = Boolean(paused);
@@ -3871,7 +4041,7 @@
 
 
   // ==========================================================================
-  // V6.20.95: BLINKIT / ZEPTO MOBILE APP NAVIGATION, SHEETS, SEARCH, SKELETON & PWA
+  // V6.20.96: BLINKIT / ZEPTO MOBILE APP NAVIGATION, SHEETS, SEARCH, SKELETON & PWA
   // ==========================================================================
   let buyerSearchDebounceTimer = null;
   let activeMobileNavTab = 'home';
@@ -4247,8 +4417,8 @@
     restoreCartStateFromStorage(buyer);
     if (buyer) applyBuyerPrefsToTray(buyer);
 
-    if (!sessionStorage.getItem('d2k_site_opened_v95')) {
-      sessionStorage.setItem('d2k_site_opened_v95', '1');
+    if (!sessionStorage.getItem('d2k_site_opened_v96')) {
+      sessionStorage.setItem('d2k_site_opened_v96', '1');
       showCafePourLoader('Welcome to DAILY2KART', 'Loading fresh menu & live tokens...', 1400);
     }
     if (!(API.getState().items || []).length) {
