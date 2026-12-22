@@ -120,7 +120,7 @@ header {
   animation: cafeSteamRise 1.6s ease-out infinite;
 }
 
-/* === BUYER THEME STUDIO LIVE CSS VARIABLES (V6.20.93) === */
+/* === BUYER THEME STUDIO LIVE CSS VARIABLES (V6.20.94) === */
 :root {
   --d2k-header: #24120a;
   --d2k-header-text: #ffffff;
@@ -157,4 +157,35 @@ body.d2k-custom-theme #buyer-hero-carousel .bg-amber-400,
 body.d2k-custom-theme #mobile-floating-cart-bar button {
   background: var(--d2k-accent) !important;
   color: var(--d2k-accent-text) !important;
+}
+
+
+/* === PRODUCT QUICK-VIEW BOTTOM SHEET & CART PULSE (V6.20.94) === */
+@keyframes qvSheetSlideUp {
+  from { opacity: 0; transform: translateY(36px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes qvModalPop {
+  from { opacity: 0; transform: scale(0.95); }
+  to { opacity: 1; transform: scale(1); }
+}
+.qv-sheet-anim {
+  animation: qvSheetSlideUp 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+@media (min-width: 640px) {
+  .qv-sheet-anim {
+    animation: qvModalPop 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+}
+@keyframes trayBarHighlightPulse {
+  0% { transform: scale(1); box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.7); }
+  50% { transform: scale(1.025); box-shadow: 0 0 0 10px rgba(245, 158, 11, 0); }
+  100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(245, 158, 11, 0); }
+}
+.tray-bar-pulse {
+  animation: trayBarHighlightPulse 0.75s ease-out 2;
+}
+body.d2k-custom-theme #qv-primary-cta-btn {
+  background: var(--d2k-primary) !important;
+  color: var(--d2k-primary-text) !important;
 }

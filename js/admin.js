@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.93 - LIVE)
+ * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.94 - LIVE)
  * ============================================================================
  */
 
@@ -203,7 +203,7 @@
 
 
   window.backupDatabaseJson = function () {
-    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.93', state: API.getState() };
+    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.94', state: API.getState() };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -2986,7 +2986,7 @@
       : `<span class="px-2 py-0.5 rounded bg-rose-100 text-rose-800 font-mono text-[10px]">⚠️ Wallet Diff ₹${wRecon.diff.toFixed(2)} (Buyers ₹${wRecon.buyersSum.toFixed(2)} vs LDG-15 ₹${wRecon.ldg15Bal.toFixed(2)})</span>`;
     banner.innerHTML = (isMatched
       ? `<span>✅ GOLDEN CHECK PASSED: Voucher Total Dr (₹${tb.totalVoucherDr.toFixed(2)}) == Total Cr (₹${tb.totalVoucherCr.toFixed(2)})</span><span class="font-mono">Closing Dr: ₹${tb.grandCloseDr.toFixed(2)} | Cr: ₹${tb.grandCloseCr.toFixed(2)}</span>`
-      : `<span>⚠️ LEGACY UNBALANCED VOUCHERS FOUND (${tb.unbalancedVouchers.length}): Voucher Dr ₹${tb.totalVoucherDr.toFixed(2)} vs Cr ₹${tb.totalVoucherCr.toFixed(2)} (Diff: ₹${tb.voucherDiff.toFixed(2)})</span><span class="font-mono text-[11px]">New V6.20.93 vouchers enforce Dr == Cr</span>`) + `<div class="w-full pt-1">${wBadge}</div>`;
+      : `<span>⚠️ LEGACY UNBALANCED VOUCHERS FOUND (${tb.unbalancedVouchers.length}): Voucher Dr ₹${tb.totalVoucherDr.toFixed(2)} vs Cr ₹${tb.totalVoucherCr.toFixed(2)} (Diff: ₹${tb.voucherDiff.toFixed(2)})</span><span class="font-mono text-[11px]">New V6.20.94 vouchers enforce Dr == Cr</span>`) + `<div class="w-full pt-1">${wBadge}</div>`;
 
     body.innerHTML = `
       <div class="overflow-x-auto border border-stone-200 rounded-xl">
@@ -3038,7 +3038,7 @@
       </div>
       ${tb.unbalancedVouchers.length ? `
         <div class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-[11px] space-y-1">
-          <div class="font-extrabold text-amber-950">Historical Single-Leg / Unbalanced Vouchers (Pre-V6.20.93):</div>
+          <div class="font-extrabold text-amber-950">Historical Single-Leg / Unbalanced Vouchers (Pre-V6.20.94):</div>
           <div class="font-mono text-stone-700 max-h-28 overflow-y-auto">
             ${tb.unbalancedVouchers.slice(0, 20).map(v => `<div>${API.escapeHTML(v.date)} • <strong>${API.escapeHTML(v.voucherNo)}</strong> — Dr: ₹${v.dr.toFixed(2)} | Cr: ₹${v.cr.toFixed(2)}</div>`).join('')}
           </div>
@@ -3063,7 +3063,7 @@
         </div>
       </div>
       <div class="${isMatched ? 'badge-ok' : 'badge-warn'}">
-        ${isMatched ? 'GOLDEN CHECK PASSED: Total Dr == Total Cr' : `LEGACY MISMATCH: Diff &#8377;${tb.voucherDiff.toFixed(2)} (${tb.unbalancedVouchers.length} pre-V6.20.93 vouchers)`}
+        ${isMatched ? 'GOLDEN CHECK PASSED: Total Dr == Total Cr' : `LEGACY MISMATCH: Diff &#8377;${tb.voucherDiff.toFixed(2)} (${tb.unbalancedVouchers.length} pre-V6.20.94 vouchers)`}
       </div>
       <table>
         <thead>
@@ -4110,6 +4110,7 @@
           </select>
           <div class="flex gap-1.5">
             <button type="button" onclick="copyStorefrontDeepLink('item', '${API.escapeHTML(String(item.id))}', '${API.escapeHTML(item.name)}')" title="Copy Shareable Item Link" class="px-2.5 py-1 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200 text-xs font-bold">🔗 Link</button>
+            <button type="button" onclick="shareCatalogItemToWhatsApp('${API.escapeHTML(String(item.id))}')" title="Broadcast Item on WhatsApp" class="px-2 py-1 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-bold">💬 WA</button>
             <button onclick="openItemEditorModal('${item.id}')" class="px-2.5 py-1 rounded-xl bg-stone-100 hover:bg-stone-200 text-xs font-bold">✏️ Edit</button>
             <button onclick="deleteItemAction('${item.id}')" class="px-2.5 py-1 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold">🗑️</button>
           </div>
@@ -7225,7 +7226,7 @@
 
 
   // ==========================================================================
-  // V6.20.93: BUYER WALLET MANAGER, LDG-15 RECONCILIATION, REFUND & DEEP-LINKS
+  // V6.20.94: BUYER WALLET MANAGER, LDG-15 RECONCILIATION, REFUND & DEEP-LINKS
   // ==========================================================================
   window.copyStorefrontDeepLink = async function (paramType, idVal, labelText) {
     const base = window.location.origin || 'https://daily2kart.online';
@@ -7245,6 +7246,34 @@
     } catch (_) {
       prompt('Copy shareable link:', url);
     }
+  };
+
+  window.shareCatalogItemToWhatsApp = function (itemId) {
+    const st = API.getState();
+    const item = (st.items || []).find(i => String(i.id) === String(itemId));
+    if (!item) { showToast('Item not found', 'error'); return; }
+    if (item.stock === 'sold_out') {
+      if (!confirm(`⚠️ "${item.name}" is currently marked SOLD OUT.\n\nDo you still want to share it on WhatsApp?`)) return;
+    }
+    const base = window.location.origin || 'https://daily2kart.online';
+    const url = `${base}/?item=${encodeURIComponent(item.id)}`;
+    const cafeName = (st.settings && st.settings.header_cms && st.settings.header_cms.cafeName) || 'DAILY2KART';
+    const variants = Array.isArray(item.variants) ? item.variants.filter(v => v && v.stock !== 'sold_out') : [];
+    let priceLabel = `₹${Number(item.price || 0)}`;
+    if (variants.length > 0) {
+      const prices = [Number(item.price || 0), ...variants.map(v => Number(v.price || 0))].filter(p => p > 0);
+      const minP = Math.min(...prices);
+      const maxP = Math.max(...prices);
+      priceLabel = minP === maxP ? `₹${minP}` : `₹${minP} – ₹${maxP}`;
+    }
+    const descLine = String(item.desc || '').trim();
+    const msg = [
+      `🍽️ *${item.name}* — *${priceLabel}*`,
+      descLine ? descLine : '',
+      `✨ ${cafeName} par abhi 1-tap mein order karein:`,
+      url
+    ].filter(Boolean).join('\n');
+    window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank', 'noopener');
   };
 
   function computeWalletReconciliationSnapshot() {
@@ -7454,6 +7483,15 @@
     renderAllModules();
     showSuccessOkPopup('Refunded to Wallet ✔', `Credited ₹${Number(r.refundedAmount || defaultAmt).toFixed(2)} to ${ord.buyerName || ord.buyerPhone}'s Main Wallet (${r.voucherNo || 'LDG-15 Cr.'})!`);
   };
+
+
+  // Audit-Level Bug Fix (V6.20.94): Expose inline-referenced admin filter/search renderers to window
+  window.renderAccountingModule = renderAccountingModule;
+  window.renderCatalogItems = renderCatalogItems;
+  window.renderHrmModule = renderHrmModule;
+  window.renderInhouseCart = renderInhouseCart;
+  window.renderInhouseCatalog = renderInhouseCatalog;
+  window.renderReportsModule = renderReportsModule;
 
   window.addEventListener('DOMContentLoaded', () => {
     try {

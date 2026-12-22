@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/buyer.js — LUXURY BUYER PORTAL + CASHFREE PG SDK CHECKOUT & REDIRECT (V6.20.93 - LIVE)
+ * js/buyer.js — LUXURY BUYER PORTAL + CASHFREE PG SDK CHECKOUT & REDIRECT (V6.20.94 - LIVE)
  * ============================================================================
  */
 
@@ -489,20 +489,7 @@
     } catch (_) {}
   }
 
-  const origOpenModalBuyer = window.openModal;
-  const origCloseModalBuyer = window.closeModal;
-  window.openModal = function (id) {
-    origOpenModalBuyer(id);
-    if (id === 'modal-buyer-profile') setBuyerUrlView('profile');
-    else if (id === 'modal-buyer-support') setBuyerUrlView('support');
-    else if (id === 'modal-buyer-reel') setBuyerUrlView('reels');
-  };
-  window.closeModal = function (id) {
-    origCloseModalBuyer(id);
-    if (id === 'modal-buyer-profile' || id === 'modal-buyer-support' || id === 'modal-buyer-reel') {
-      setBuyerUrlView('');
-    }
-  };
+
   let activeInlineReelId = '';
 
   function buildEmbeddableReelUrl(rawUrl) {
@@ -953,25 +940,401 @@
     }
   };
 
-  window.openProductGalleryModal = function (itemId) {
-    const item = API.getState().items.find(i => String(i.id) === String(itemId));
+  let activeQuickViewItemId = '';
+  let quickViewDraftQty = 1;
+  let qvTouchStartX = 0;
+
+  function clearProductDeepLinkFromUrl() {
+    try {
+      const u = new URL(window.location.href);
+      if (u.searchParams.has('item') || u.searchParams.has('product')) {
+        u.searchParams.delete('item');
+        u.searchParams.delete('product');
+        u.searchParams.delete('add');
+        if (window.history && window.history.replaceState) {
+          window.history.replaceState({}, document.title, u.toString());
+        }
+      }
+    } catch (_) {}
+  }
+
+  function buildBuyerSharePayload(item) {
+    const cleanName = String(item.name || 'Item').trim();
+    const variants = Array.isArray(item.variants) ? item.variants : [];
+    const rawSel = itemVariantIndexMap[String(item.id)];
+    const selIdx = (variants.length > 0 && rawSel !== undefined && rawSel !== null && Number(rawSel) >= 0)
+      ? Math.min(Number(rawSel), variants.length - 1)
+      : -1;
+    const activeVar = selIdx >= 0 ? variants[selIdx] : null;
+    const displayName = activeVar ? formatCleanVariantCartName(item, activeVar) : cleanName;
+    const livePrice = activeVar ? (Number(activeVar.price) || Number(item.price)) : Number(item.price || 0);
+    const cafeName = (API.getState().settings.header_cms && API.getState().settings.header_cms.cafeName) || 'DAILY2KART';
+    const url = `${window.location.origin}/?item=${encodeURIComponent(item.id)}`;
+    const shareText = `🍽️ ${displayName} — ₹${livePrice}\n${cafeName} par turant order karein:\n${url}`;
+    return { displayName, livePrice, cafeName, url, shareText };
+  }
+
+  window.handleQvTouchStart = function (e) {
+    if (e && e.touches && e.touches[0]) qvTouchStartX = e.touches[0].clientX;
+  };
+  window.handleQvTouchEnd = function (e) {
+    if (!activeQuickViewItemId || !e || !e.changedTouches || !e.changedTouches[0]) return;
+    const dx = e.changedTouches[0].clientX - qvTouchStartX;
+    if (Math.abs(dx) > 32) stepQuickViewPhoto(dx < 0 ? 1 : -1);
+  };
+
+  window.setQuickViewPhoto = function (idx) {
+    if (!activeQuickViewItemId) return;
+    itemSlideIndexMap[activeQuickViewItemId] = Math.max(0, Number(idx) || 0);
+    renderProductQuickViewModal(activeQuickViewItemId, false);
+  };
+
+  window.stepQuickViewPhoto = function (delta) {
+    if (!activeQuickViewItemId) return;
+    const item = API.getState().items.find(i => String(i.id) === String(activeQuickViewItemId));
     if (!item) return;
     const photos = API.parseItemPhotos(item.icon);
-    if (!photos.length || !API.isImageUrl(photos[0])) return;
-    const idx = Math.min(itemSlideIndexMap[itemId] || 0, photos.length - 1);
-    document.getElementById('gallery-modal-title').textContent = item.name;
-    document.getElementById('gallery-modal-sub').textContent = `₹${item.price} • ${item.tag || 'Veg'}${item.desc ? ' • ' + item.desc : ''}`;
-    document.getElementById('gallery-modal-stage').innerHTML = `
-      <img referrerpolicy="no-referrer" src="${API.escapeHTML(photos[idx])}" alt="${API.escapeHTML(item.name)}" class="w-full h-full object-cover object-center" />
-    `;
-    document.getElementById('gallery-modal-thumbs').innerHTML = photos.length > 1
-      ? photos.map((u, i) => `
-          <button type="button" onclick="itemSlideIndexMap['${API.escapeHTML(String(item.id))}']=${i}; openProductGalleryModal('${API.escapeHTML(String(item.id))}')"
-            class="w-14 h-11 rounded-xl overflow-hidden border-2 ${i === idx ? 'border-amber-500 ring-2 ring-amber-200' : 'border-stone-200 opacity-70'}">
+    if (photos.length <= 1) return;
+    const cur = itemSlideIndexMap[activeQuickViewItemId] || 0;
+    itemSlideIndexMap[activeQuickViewItemId] = (cur + delta + photos.length) % photos.length;
+    renderProductQuickViewModal(activeQuickViewItemId, false);
+  };
+
+  window.selectQuickViewVariant = function (varIdx) {
+    if (!activeQuickViewItemId) return;
+    itemVariantIndexMap[String(activeQuickViewItemId)] = Number(varIdx);
+    quickViewDraftQty = 1;
+    renderBuyerMenu();
+    renderProductQuickViewModal(activeQuickViewItemId, false);
+  };
+
+  window.adjustQuickViewDraftQty = function (delta) {
+    quickViewDraftQty = Math.max(1, Math.min(20, (Number(quickViewDraftQty) || 1) + Number(delta || 0)));
+    if (activeQuickViewItemId) renderProductQuickViewModal(activeQuickViewItemId, false);
+  };
+
+  window.toggleQuickViewFavorite = async function (itemId) {
+    await window.toggleFavorite(itemId);
+    if (activeQuickViewItemId) renderProductQuickViewModal(activeQuickViewItemId, false);
+  };
+
+  window.pulseMobileFloatingTrayBar = function () {
+    const bar = document.getElementById('mobile-floating-cart-bar');
+    if (!bar || bar.classList.contains('hidden')) return;
+    bar.classList.remove('tray-bar-pulse');
+    void bar.offsetWidth;
+    bar.classList.add('tray-bar-pulse');
+  };
+
+  window.addQuickViewItemToTray = function () {
+    if (!activeQuickViewItemId) return;
+    const item = API.getState().items.find(i => String(i.id) === String(activeQuickViewItemId));
+    if (!item || item.stock === 'sold_out') return;
+    const count = Math.max(1, Number(quickViewDraftQty) || 1);
+    for (let k = 0; k < count; k++) {
+      addToCart(item.id, true);
+    }
+    const payload = buildBuyerSharePayload(item);
+    renderBuyerMenu();
+    renderCart();
+    closeModal('modal-product-gallery');
+    pulseMobileFloatingTrayBar();
+    showToast(`✅ Added ${count}× ${payload.displayName} to your tray!`, 'success');
+  };
+
+  window.quickViewUpdateCartQty = function (lineKey, delta) {
+    updateCartQty(lineKey, delta);
+    if (activeQuickViewItemId) renderProductQuickViewModal(activeQuickViewItemId, false);
+  };
+
+  window.quickViewOpenTrayNow = function () {
+    closeModal('modal-product-gallery');
+    scrollToOrderTray();
+  };
+
+  window.quickViewViewFullMenu = function () {
+    closeModal('modal-product-gallery');
+    const menuSec = document.getElementById('buyer-storefront-section');
+    if (menuSec) menuSec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  window.shareQuickViewWhatsApp = function (itemId) {
+    const item = API.getState().items.find(i => String(i.id) === String(itemId || activeQuickViewItemId));
+    if (!item) return;
+    const p = buildBuyerSharePayload(item);
+    window.open(`https://wa.me/?text=${encodeURIComponent(p.shareText)}`, '_blank', 'noopener');
+  };
+
+  window.copyQuickViewDirectLink = async function (itemId) {
+    const item = API.getState().items.find(i => String(i.id) === String(itemId || activeQuickViewItemId));
+    if (!item) return;
+    const p = buildBuyerSharePayload(item);
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(p.url);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = p.url;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        ta.remove();
+      }
+      showToast(`📋 Link copied for ${p.displayName}!`, 'success', {
+        label: '💬 WhatsApp',
+        onClick: () => window.open(`https://wa.me/?text=${encodeURIComponent(p.shareText)}`, '_blank', 'noopener')
+      });
+    } catch (_) {
+      prompt('Copy shareable product link:', p.url);
+    }
+  };
+
+  function renderProductQuickViewModal(itemId, resetDraft = true) {
+    const st = API.getState();
+    const item = (st.items || []).find(i => String(i.id) === String(itemId));
+    if (!item) return;
+
+    activeQuickViewItemId = String(item.id);
+    if (resetDraft) quickViewDraftQty = 1;
+
+    const cleanName = String(item.name || '').trim();
+    const cleanDesc = String(item.desc || '').trim();
+    const cat = (st.categories || []).find(c => String(c.id) === String(item.categoryId));
+    const variants = Array.isArray(item.variants) ? item.variants : [];
+    const hasVars = variants.length > 0;
+    const rawSelIdx = itemVariantIndexMap[String(item.id)];
+    let selVarIdx = (hasVars && rawSelIdx !== undefined && rawSelIdx !== null)
+      ? Math.max(-1, Math.min(Number(rawSelIdx), variants.length - 1))
+      : -1;
+    if (hasVars && selVarIdx >= 0 && variants[selVarIdx]?.stock === 'sold_out') {
+      selVarIdx = -1;
+      itemVariantIndexMap[String(item.id)] = -1;
+    }
+    const activeVar = (hasVars && selVarIdx >= 0) ? variants[selVarIdx] : null;
+    const effectivePrice = activeVar ? (Number(activeVar.price) || Number(item.price)) : Number(item.price || 0);
+    const effectiveStock = item.stock === 'sold_out'
+      ? 'sold_out'
+      : (activeVar ? (activeVar.stock || 'in_stock') : (item.stock || 'in_stock'));
+    const isSoldOut = effectiveStock === 'sold_out';
+    const isLow = effectiveStock === 'low_stock';
+    const activeCartKey = activeVar ? `${item.id}::v${selVarIdx}` : String(item.id);
+    const inCart = cart.find(c => String(c.itemId) === activeCartKey);
+
+    const ratings = st.settings.item_ratings || {};
+    const rObj = ratings[item.id];
+    const avgRating = rObj && rObj.count > 0 ? (Number(rObj.sum) / Number(rObj.count)).toFixed(1) : null;
+    const buyer = getActiveBuyer();
+    const isFav = Boolean(buyer && (buyer.favorites || []).map(String).includes(String(item.id)));
+
+    const photos = API.parseItemPhotos(item.icon);
+    const validImgPhotos = photos.filter(u => API.isImageUrl(u));
+    const slideIdx = Math.min(itemSlideIndexMap[item.id] || 0, Math.max(0, validImgPhotos.length - 1));
+    const hasMulti = validImgPhotos.length > 1;
+    const tagStyle = getTagBadgeStyle(item.tag);
+
+    const cafeName = (st.settings.header_cms && st.settings.header_cms.cafeName) || 'DAILY2KART';
+    document.title = `${cleanName} (₹${effectivePrice}) — ${cafeName}`;
+
+    // Header Badges + Title
+    const badgesEl = document.getElementById('qv-badges-row');
+    if (badgesEl) {
+      badgesEl.innerHTML = `
+        <span class="px-2 py-0.5 rounded-md border text-[10px] font-extrabold ${tagStyle}">${API.escapeHTML(item.tag || 'Veg')}</span>
+        ${cat ? `<span class="px-2 py-0.5 rounded-md bg-stone-100 text-stone-700 text-[10px] font-bold">${API.escapeHTML(cat.emoji || '')} ${API.escapeHTML(cat.name)}</span>` : ''}
+        ${avgRating ? `<span class="px-2 py-0.5 rounded-md bg-stone-900 text-amber-300 text-[10px] font-extrabold">★ ${avgRating} (${rObj.count})</span>` : ''}
+        ${isSoldOut ? `<span class="px-2 py-0.5 rounded-md bg-rose-600 text-white text-[10px] font-extrabold uppercase">⛔ Currently Sold Out</span>` : (isLow ? `<span class="px-2 py-0.5 rounded-md bg-amber-100 text-amber-900 text-[10px] font-extrabold">⚠️ Few Left</span>` : '')}
+      `;
+    }
+    document.getElementById('gallery-modal-title').textContent = cleanName;
+    document.getElementById('gallery-modal-sub').textContent = activeVar ? `Selected: ${activeVar.name}` : (cat ? cat.name : 'Freshly prepared');
+
+    // Stage: Photo Carousel OR Styled Emoji Preview Card
+    const stageEl = document.getElementById('gallery-modal-stage');
+    if (validImgPhotos.length > 0) {
+      stageEl.innerHTML = `
+        <div ontouchstart="handleQvTouchStart(event)" ontouchend="handleQvTouchEnd(event)" class="relative w-full h-full">
+          <img referrerpolicy="no-referrer" src="${API.escapeHTML(validImgPhotos[slideIdx])}" alt="${API.escapeHTML(cleanName)}" class="w-full h-full object-cover object-center" />
+          <button type="button" onclick="toggleQuickViewFavorite('${API.escapeHTML(String(item.id))}')" aria-label="Favorite"
+            class="absolute top-2.5 right-2.5 w-8 h-8 rounded-full bg-white/95 hover:bg-white shadow-md flex items-center justify-center text-sm">${isFav ? '❤️' : '🤍'}</button>
+          ${hasMulti ? `
+            <button type="button" onclick="stepQuickViewPhoto(-1)" aria-label="Previous" class="absolute left-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-black/55 hover:bg-black/75 text-white text-base font-extrabold flex items-center justify-center">‹</button>
+            <button type="button" onclick="stepQuickViewPhoto(1)" aria-label="Next" class="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-black/55 hover:bg-black/75 text-white text-base font-extrabold flex items-center justify-center">›</button>
+            <div class="absolute bottom-2 left-1/2 -translate-x-1/2 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/45">
+              ${validImgPhotos.map((_, i) => `<button type="button" onclick="setQuickViewPhoto(${i})" class="h-1.5 rounded-full transition-all ${i === slideIdx ? 'w-4 bg-amber-400' : 'w-1.5 bg-white/70'}"></button>`).join('')}
+            </div>
+          ` : ''}
+          ${isSoldOut ? `<div class="absolute inset-0 bg-stone-950/55 flex items-center justify-center"><span class="px-3.5 py-1.5 rounded-xl bg-rose-600 text-white text-xs font-extrabold uppercase tracking-wider shadow-lg">⛔ Currently Sold Out</span></div>` : ''}
+        </div>
+      `;
+    } else {
+      const emojiChar = photos[0] || '🍽️';
+      stageEl.innerHTML = `
+        <div class="relative w-full h-full flex flex-col items-center justify-center gap-2 p-4 text-center">
+          <div class="text-6xl drop-shadow-sm">${API.escapeHTML(emojiChar)}</div>
+          <div class="text-xs font-extrabold text-amber-950/80">${API.escapeHTML(cleanName)}</div>
+          <button type="button" onclick="toggleQuickViewFavorite('${API.escapeHTML(String(item.id))}')" aria-label="Favorite"
+            class="absolute top-2.5 right-2.5 w-8 h-8 rounded-full bg-white/95 hover:bg-white shadow-md flex items-center justify-center text-sm">${isFav ? '❤️' : '🤍'}</button>
+          ${isSoldOut ? `<div class="absolute inset-0 bg-stone-950/55 flex items-center justify-center"><span class="px-3.5 py-1.5 rounded-xl bg-rose-600 text-white text-xs font-extrabold uppercase tracking-wider shadow-lg">⛔ Currently Sold Out</span></div>` : ''}
+        </div>
+      `;
+    }
+
+    // Thumbnails
+    const thumbsEl = document.getElementById('gallery-modal-thumbs');
+    thumbsEl.innerHTML = hasMulti
+      ? validImgPhotos.map((u, i) => `
+          <button type="button" onclick="setQuickViewPhoto(${i})"
+            class="w-14 h-11 rounded-xl overflow-hidden border-2 transition ${i === slideIdx ? 'border-amber-500 ring-2 ring-amber-200 scale-105' : 'border-stone-200 opacity-70 hover:opacity-100'}">
             <img referrerpolicy="no-referrer" src="${API.escapeHTML(u)}" class="w-full h-full object-cover" />
           </button>
         `).join('')
       : '';
+
+    // Details + Variant Selector Pills
+    const detailsEl = document.getElementById('qv-details-body');
+    if (detailsEl) {
+      detailsEl.innerHTML = `
+        <div class="flex items-baseline justify-between gap-2">
+          <div class="font-mono font-extrabold text-2xl text-stone-900">₹${effectivePrice.toFixed(0)}</div>
+          ${inCart ? `<span class="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-extrabold">✅ ${inCart.qty} in your tray</span>` : `<span class="text-[11px] text-stone-500 font-semibold">Inclusive of taxes</span>`}
+        </div>
+        ${cleanDesc ? `<p class="text-xs sm:text-sm text-stone-600 leading-relaxed">${API.escapeHTML(cleanDesc)}</p>` : ''}
+        ${hasVars ? `
+          <div class="space-y-1.5 pt-1">
+            <div class="text-[10px] font-extrabold uppercase tracking-wider text-stone-500">Choose Option / Variant</div>
+            <div class="flex flex-wrap gap-1.5">
+              <button type="button" onclick="selectQuickViewVariant(-1)"
+                class="px-3 py-1.5 rounded-xl border text-xs font-extrabold transition ${selVarIdx === -1 ? 'bg-stone-900 text-amber-300 border-stone-900 shadow-sm' : 'bg-amber-50 hover:bg-amber-100 text-stone-800 border-amber-200'}">
+                ${API.escapeHTML(cleanName)} • ₹${Number(item.price)}
+              </button>
+              ${variants.map((v, vIdx) => {
+                const vOut = item.stock === 'sold_out' || v.stock === 'sold_out';
+                const isSel = vIdx === selVarIdx;
+                const vPrice = Number(v.price || item.price);
+                return `
+                  <button type="button" ${vOut ? 'disabled' : ''} onclick="selectQuickViewVariant(${vIdx})"
+                    class="px-3 py-1.5 rounded-xl border text-xs font-extrabold transition ${isSel ? 'bg-stone-900 text-amber-300 border-stone-900 shadow-sm' : (vOut ? 'bg-stone-100 text-stone-400 border-stone-200 line-through cursor-not-allowed' : 'bg-amber-50 hover:bg-amber-100 text-stone-800 border-amber-200')}">
+                    ${API.escapeHTML(v.name)} • ₹${vPrice}${vOut ? ' (Out)' : ''}
+                  </button>
+                `;
+              }).join('')}
+            </div>
+          </div>
+        ` : ''}
+      `;
+    }
+
+    // Bottom Actions: Live Cart Stepper / Draft Add OR Sold-Out Similar Items
+    const actionsEl = document.getElementById('qv-actions-area');
+    if (actionsEl) {
+      if (isSoldOut) {
+        const hiddenCats = new Set((st.categories || []).filter(c => c.visible === false).map(c => String(c.id)));
+        let similar = (st.items || []).filter(x =>
+          String(x.id) !== String(item.id) &&
+          x.stock !== 'sold_out' &&
+          !hiddenCats.has(String(x.categoryId)) &&
+          String(x.categoryId) === String(item.categoryId)
+        );
+        if (similar.length < 3) {
+          const extras = (st.items || []).filter(x =>
+            String(x.id) !== String(item.id) &&
+            x.stock !== 'sold_out' &&
+            !hiddenCats.has(String(x.categoryId)) &&
+            !similar.some(s => String(s.id) === String(x.id))
+          );
+          similar = similar.concat(extras);
+        }
+        similar = similar.slice(0, 3);
+        actionsEl.innerHTML = `
+          <div class="p-3 rounded-2xl bg-rose-50 border border-rose-200 text-xs text-rose-900 font-bold text-center">
+            ⛔ This item is currently Sold Out. Try one of these fresh alternatives:
+          </div>
+          ${similar.length ? `
+            <div class="space-y-1.5">
+              <div class="text-[10px] font-extrabold uppercase tracking-wider text-stone-500">✨ Explore Similar Items</div>
+              <div class="grid grid-cols-1 gap-1.5">
+                ${similar.map(sim => {
+                  const sPhotos = API.parseItemPhotos(sim.icon);
+                  const sThumb = API.isImageUrl(sPhotos[0])
+                    ? `<img referrerpolicy="no-referrer" src="${API.escapeHTML(sPhotos[0])}" class="w-10 h-10 rounded-xl object-cover shrink-0 border border-amber-200" />`
+                    : `<span class="w-10 h-10 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-center text-lg shrink-0">${API.escapeHTML(sPhotos[0] || '🍽️')}</span>`;
+                  return `
+                    <button type="button" onclick="openProductGalleryModal('${API.escapeHTML(String(sim.id))}')"
+                      class="w-full p-2 rounded-xl bg-stone-50 hover:bg-amber-50 border border-stone-200 hover:border-amber-300 flex items-center justify-between gap-2.5 text-left transition">
+                      <div class="flex items-center gap-2.5 min-w-0">
+                        ${sThumb}
+                        <div class="min-w-0">
+                          <div class="font-bold text-xs text-stone-900 truncate">${API.escapeHTML(sim.name)}</div>
+                          <div class="font-mono text-[11px] font-extrabold text-amber-800">₹${Number(sim.price || 0)}</div>
+                        </div>
+                      </div>
+                      <span class="px-2.5 py-1 rounded-lg bg-amber-600 text-white text-[10px] font-extrabold shrink-0">View →</span>
+                    </button>
+                  `;
+                }).join('')}
+              </div>
+            </div>
+          ` : ''}
+        `;
+      } else if (inCart) {
+        const lineSub = Number(inCart.price || effectivePrice) * Number(inCart.qty || 1);
+        actionsEl.innerHTML = `
+          <div class="flex items-center gap-2.5">
+            <div class="inline-flex items-center gap-2 bg-amber-50 border-2 border-amber-400 rounded-2xl px-2.5 py-1.5 shrink-0">
+              <button type="button" onclick="quickViewUpdateCartQty('${API.escapeHTML(activeCartKey)}', -1)" class="w-8 h-8 rounded-xl bg-white border border-amber-200 font-extrabold text-base shadow-sm active:scale-90">−</button>
+              <span class="font-mono font-extrabold text-sm min-w-[20px] text-center">${inCart.qty}</span>
+              <button type="button" onclick="quickViewUpdateCartQty('${API.escapeHTML(activeCartKey)}', 1)" class="w-8 h-8 rounded-xl bg-amber-600 text-white font-extrabold text-base shadow-sm active:scale-90">+</button>
+            </div>
+            <button type="button" id="qv-primary-cta-btn" onclick="quickViewOpenTrayNow()"
+              class="flex-1 py-3 px-4 rounded-2xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white text-xs sm:text-sm font-extrabold shadow-md transition">
+              ✅ In Tray (₹${lineSub.toFixed(0)}) • View Tray →
+            </button>
+          </div>
+        `;
+      } else {
+        const draftTot = effectivePrice * quickViewDraftQty;
+        actionsEl.innerHTML = `
+          <div class="flex items-center gap-2.5">
+            <div class="inline-flex items-center gap-2 bg-stone-100 border border-stone-300 rounded-2xl px-2 py-1.5 shrink-0">
+              <button type="button" onclick="adjustQuickViewDraftQty(-1)" class="w-8 h-8 rounded-xl bg-white border border-stone-200 font-extrabold text-base shadow-sm active:scale-90">−</button>
+              <span class="font-mono font-extrabold text-sm min-w-[20px] text-center">${quickViewDraftQty}</span>
+              <button type="button" onclick="adjustQuickViewDraftQty(1)" class="w-8 h-8 rounded-xl bg-stone-900 text-white font-extrabold text-base shadow-sm active:scale-90">+</button>
+            </div>
+            <button type="button" id="qv-primary-cta-btn" onclick="addQuickViewItemToTray()"
+              class="flex-1 py-3 px-4 rounded-2xl bg-gradient-to-r from-amber-600 to-orange-600 hover:from-amber-500 hover:to-orange-500 active:scale-[0.99] text-white text-xs sm:text-sm font-extrabold shadow-lg transition">
+              + Add to Tray • ₹${draftTot.toFixed(0)}
+            </button>
+          </div>
+        `;
+      }
+    }
+
+    // Footer Share & View Full Menu Bar
+    const footerEl = document.getElementById('qv-footer-bar');
+    if (footerEl) {
+      footerEl.innerHTML = `
+        <div class="flex items-center gap-1.5">
+          <button type="button" onclick="shareQuickViewWhatsApp('${API.escapeHTML(String(item.id))}')"
+            class="px-3 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-300 font-extrabold transition">
+            💬 WhatsApp
+          </button>
+          <button type="button" onclick="copyQuickViewDirectLink('${API.escapeHTML(String(item.id))}')"
+            class="px-3 py-2 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-900 border border-sky-200 font-extrabold transition">
+            📋 Copy Link
+          </button>
+        </div>
+        <button type="button" onclick="quickViewViewFullMenu()"
+          class="px-3 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-800 font-extrabold transition">
+          🍽️ Full Menu
+        </button>
+      `;
+    }
+  }
+
+  window.openProductGalleryModal = function (itemId) {
+    const item = API.getState().items.find(i => String(i.id) === String(itemId));
+    if (!item) return;
+    renderProductQuickViewModal(item.id, true);
     openModal('modal-product-gallery');
   };
 
@@ -1038,7 +1401,7 @@
             <div onclick="openProductGalleryModal('${item.id}')"
               ontouchstart="handleCardTouchStart(event)"
               ontouchend="handleCardTouchEnd('${item.id}', event)"
-              class="relative w-full aspect-[4/3] rounded-xl bg-amber-50/90 border border-amber-200/60 overflow-hidden flex items-center justify-center text-3xl sm:text-4xl ${API.isImageUrl(activeMedia) ? 'cursor-zoom-in' : ''}">
+              class="relative w-full aspect-[4/3] rounded-xl bg-amber-50/90 border border-amber-200/60 overflow-hidden flex items-center justify-center text-3xl sm:text-4xl cursor-pointer">
               ${API.isImageUrl(activeMedia)
                 ? `<img referrerpolicy="no-referrer" loading="lazy" src="${API.escapeHTML(activeMedia)}" alt="${API.escapeHTML(cleanName)}" class="w-full h-full object-cover object-center transition-opacity duration-200" onerror="this.outerHTML='🍽️'" />`
                 : `<span>${API.escapeHTML(activeMedia)}</span>`}
@@ -1073,7 +1436,7 @@
 
             <!-- Title, Variant Selector Pills & Crisp 2-Line Description -->
             <div class="space-y-1 min-w-0">
-              <h3 class="font-bold text-xs sm:text-sm text-stone-900 leading-snug line-clamp-2">${API.escapeHTML(cleanName)}</h3>
+              <h3 onclick="openProductGalleryModal('${API.escapeHTML(String(item.id))}')" class="cursor-pointer hover:text-amber-800 font-bold text-xs sm:text-sm text-stone-900 leading-snug line-clamp-2 transition">${API.escapeHTML(cleanName)}</h3>
               ${hasVars ? `
                 <div class="flex flex-wrap gap-1 pt-0.5">
                   <button type="button" onclick="selectProductCardVariant('${API.escapeHTML(String(item.id))}', -1, event)"
@@ -2499,19 +2862,47 @@
     return `<span class="px-2 py-0.5 rounded text-[10px] font-extrabold uppercase ${map[status] || 'bg-stone-100'}">${API.escapeHTML(status)}</span>`;
   }
 
-  window.openModal = function (id) { document.getElementById(id).classList.remove('hidden'); };
-  window.closeModal = function (id) { document.getElementById(id).classList.add('hidden'); };
+  window.openModal = function (id) {
+    const el = document.getElementById(id);
+    if (el) el.classList.remove('hidden');
+    if (id === 'modal-buyer-profile') setBuyerUrlView('profile');
+    else if (id === 'modal-buyer-support') setBuyerUrlView('support');
+    else if (id === 'modal-buyer-reel') setBuyerUrlView('reels');
+  };
+  window.closeModal = function (id) {
+    const el = document.getElementById(id);
+    if (el) el.classList.add('hidden');
+    if (id === 'modal-buyer-profile' || id === 'modal-buyer-support' || id === 'modal-buyer-reel') {
+      setBuyerUrlView('');
+    }
+    if (id === 'modal-product-gallery') {
+      activeQuickViewItemId = '';
+      clearProductDeepLinkFromUrl();
+      const cafeName = (API.getState().settings.header_cms && API.getState().settings.header_cms.cafeName) || 'DAILY2KART';
+      document.title = `${cafeName} — Order Online & Live Token Tracker`;
+    }
+  };
 
-  function showToast(msg, type = 'info') {
+  function showToast(msg, type = 'info', actionBtn = null) {
     const container = document.getElementById('toast-container');
     const el = document.createElement('div');
     const cls = type === 'success' ? 'bg-stone-900 text-white border-emerald-500/50' :
                 type === 'error' ? 'bg-rose-700 text-white border-rose-400' :
                 'bg-stone-800 text-white border-stone-600';
-    el.className = `pointer-events-auto rounded-2xl border px-4 py-3 shadow-xl text-xs font-bold ${cls}`;
-    el.textContent = msg;
+    el.className = `pointer-events-auto rounded-2xl border px-4 py-3 shadow-xl text-xs font-bold flex items-center justify-between gap-2.5 ${cls}`;
+    const span = document.createElement('span');
+    span.textContent = msg;
+    el.appendChild(span);
+    if (actionBtn && actionBtn.label && typeof actionBtn.onClick === 'function') {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'px-2.5 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-stone-950 text-[11px] font-extrabold shrink-0';
+      btn.textContent = actionBtn.label;
+      btn.onclick = () => { actionBtn.onClick(); if (el.parentNode) el.remove(); };
+      el.appendChild(btn);
+    }
     container.appendChild(el);
-    setTimeout(() => { if (el.parentNode) el.remove(); }, 3000);
+    setTimeout(() => { if (el.parentNode) el.remove(); }, actionBtn ? 5500 : 3000);
   }
 
   function syncCloudBuyersIntoLocalDb() {
@@ -2596,6 +2987,9 @@
     }
     if (!document.getElementById('modal-buyer-profile').classList.contains('hidden')) {
       renderProfileOrdersList();
+    }
+    if (activeQuickViewItemId && !document.getElementById('modal-product-gallery').classList.contains('hidden')) {
+      renderProductQuickViewModal(activeQuickViewItemId, false);
     }
     if (typeof window.syncBuyerSupportUI === 'function') {
       window.syncBuyerSupportUI();
@@ -3138,7 +3532,7 @@
 
 
   // ==========================================================================
-  // V6.20.93: CLICKABLE BANNERS, URL DEEP-LINKING, SHARE LINKS & WALLET UI
+  // V6.20.94: CLICKABLE BANNERS, URL DEEP-LINKING, SHARE LINKS & WALLET UI
   // ==========================================================================
   window.pauseBannerAutoSlide = function (paused) {
     bannerHoverPaused = Boolean(paused);
@@ -3195,6 +3589,14 @@
     return true;
   }
 
+  function findItemCardElement(itemId) {
+    const cards = document.querySelectorAll('[data-item-card-id]');
+    for (let i = 0; i < cards.length; i++) {
+      if (String(cards[i].getAttribute('data-item-card-id')) === String(itemId)) return cards[i];
+    }
+    return null;
+  }
+
   function activateDeepLinkItem(itemId, addToTrayNow) {
     const st = API.getState();
     const item = (st.items || []).find(i => String(i.id).trim() === String(itemId).trim());
@@ -3204,27 +3606,28 @@
       showToast('This offer/item is currently unavailable.', 'info');
       return true;
     }
-    if (item.stock === 'sold_out') {
-      showToast(`Sorry! "${item.name}" is currently sold out.`, 'error');
-      return true;
-    }
+
     selectedCategory = item.categoryId || 'all';
     selectedDietary = 'All';
     renderCategoryTabs();
     renderDietaryFilters();
     renderBuyerMenu();
-    if (addToTrayNow) {
+
+    if (addToTrayNow && item.stock !== 'sold_out') {
       addToCart(item.id);
+      pulseMobileFloatingTrayBar();
       showToast(`Added "${item.name}" to your tray!`, 'success');
     }
+
     setTimeout(() => {
-      const card = document.querySelector(`[data-item-card-id="${CSS.escape(String(item.id))}"]`);
+      const card = findItemCardElement(item.id);
       if (card) {
         card.scrollIntoView({ behavior: 'smooth', block: 'center' });
         card.classList.add('ring-4', 'ring-amber-400');
         setTimeout(() => card.classList.remove('ring-4', 'ring-amber-400'), 2800);
       }
-      if (!addToTrayNow && API.isImageUrl(API.parseItemPhotos(item.icon)[0])) {
+      // Open Full Product Quick-View Modal for ALL items (Photos, Emoji-only, AND Sold-Out with Similar Items!)
+      if (!addToTrayNow) {
         openProductGalleryModal(item.id);
       }
     }, 120);
@@ -3236,7 +3639,7 @@
     try {
       const params = new URLSearchParams(window.location.search || '');
       const catP = String(params.get('cat') || '').trim();
-      const itemP = String(params.get('item') || '').trim();
+      const itemP = String(params.get('item') || params.get('product') || '').trim();
       const comboP = String(params.get('combo') || '').trim();
       const couponP = String(params.get('coupon') || '').trim();
       const addFlag = params.get('add') === '1' || params.get('add') === 'true';
@@ -3250,7 +3653,7 @@
         const exists = (st.items || []).some(i => String(i.id).trim() === itemP);
         if (!exists && !isPostCloudSync) return; // Wait for fresh cloud sync!
         pendingDeepLinkProcessed = true;
-        if (!exists) showToast('Linked item is no longer available.', 'info');
+        if (!exists) showToast('Linked product is no longer available.', 'info');
         else activateDeepLinkItem(itemP, addFlag);
       } else if (comboP) {
         const exists = (st.settings?.signature_pairings || []).some(p => String(p.id).trim() === comboP);
@@ -3273,19 +3676,42 @@
 
   window.copyBuyerItemShareLink = async function (itemId, itemName, ev) {
     if (ev && typeof ev.stopPropagation === 'function') ev.stopPropagation();
-    const url = `${window.location.origin}/?item=${encodeURIComponent(itemId)}`;
-    try {
-      if (navigator.share) {
-        await navigator.share({ title: itemName, text: `Order ${itemName} on DAILY2KART`, url });
-        return;
-      }
-      if (navigator.clipboard && navigator.clipboard.writeText) await navigator.clipboard.writeText(url);
-      showToast(`🔗 Share link copied for ${itemName}!`, 'success');
-    } catch (_) {
+    const item = API.getState().items.find(i => String(i.id) === String(itemId));
+    const p = item
+      ? buildBuyerSharePayload(item)
+      : {
+          displayName: itemName || 'Item',
+          url: `${window.location.origin}/?item=${encodeURIComponent(itemId)}`,
+          shareText: `🍽️ ${itemName || 'Item'} — DAILY2KART par order karein:\n${window.location.origin}/?item=${encodeURIComponent(itemId)}`
+        };
+
+    const isMobileDevice = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+    if (isMobileDevice && navigator.share) {
       try {
-        if (navigator.clipboard && navigator.clipboard.writeText) await navigator.clipboard.writeText(url);
-        showToast(`🔗 Link copied for ${itemName}!`, 'success');
-      } catch (__) {}
+        await navigator.share({ title: p.displayName, text: p.shareText, url: p.url });
+        return;
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
+      }
+    }
+
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(p.url);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = p.url;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        ta.remove();
+      }
+      showToast(`📋 Link copied for ${p.displayName}!`, 'success', {
+        label: '💬 WhatsApp',
+        onClick: () => window.open(`https://wa.me/?text=${encodeURIComponent(p.shareText)}`, '_blank', 'noopener')
+      });
+    } catch (_) {
+      window.open(`https://wa.me/?text=${encodeURIComponent(p.shareText)}`, '_blank', 'noopener');
     }
   };
 
@@ -3359,7 +3785,7 @@
   window.saveLegacyBuyerEmailAction = async function () {
     const email = String(document.getElementById('legacy-buyer-email-input')?.value || '').trim().toLowerCase();
     const errEl = document.getElementById('legacy-buyer-email-err');
-    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       if (errEl) errEl.textContent = 'Enter a valid Email / Gmail address (e.g. name@gmail.com).';
       return;
     }
