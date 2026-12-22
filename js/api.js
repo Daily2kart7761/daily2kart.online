@@ -968,8 +968,8 @@
           fetch(getGasUrl(), {
             method: 'POST',
             headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-            body: JSON.stringify({ action, ...payload })
-          }).then(() => pullFromCloud('syncBuyer')).catch(() => {});
+            body: JSON.stringify({ action, authToken: getActiveAuthTokenForPost(action), ...payload })
+          }).then(() => pullFromCloud(currentSyncRole || 'syncBuyer')).catch(() => {});
         }, 1200);
         emitSyncStatus('synced', 'Sheet Synced');
         return { ok: true, queuedRetry: true, result: localResult };

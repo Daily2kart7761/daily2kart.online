@@ -15,7 +15,7 @@ window.POS_CONFIG = {
   },
 
   // Deployed Google Apps Script Web App URL
-  DEFAULT_GAS_URL: 'https://script.google.com/macros/s/AKfycbwAp1omDUPx0XcuyzhtrMsZiQzrimL1727TgOfwDMJrBoDDfABZNf7DCGp5Jv720KH0/exec',
+  DEFAULT_GAS_URL: 'https://script.google.com/macros/s/AKfycbyIlq85if6DJwBc_4U0x680wFKGXffUvCmttOne7t3gW1dHaKjTT95olnJTptnNQD3A/exec',
 
   // Optional direct Google Sheet URL for quick-open button
   DEFAULT_SHEET_URL: 'https://docs.google.com/spreadsheets/d/17qZTXGvpJeq73e_a0KMsFYdJyxcuyM6qcEt77CDBWLg/edit',

@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * modules/payment/admin-payment.js — ADMIN PAYMENT HEALTH CHECK & SETTINGS HELPERS (V6.20.93 - LIVE)
+ * modules/payment/admin-payment.js — ADMIN PAYMENT HEALTH CHECK & SETTINGS HELPERS (V6.20.95 - LIVE)
  * ============================================================================
  */
 
@@ -31,10 +31,21 @@
         return;
       }
 
+      const authToken = typeof API.getAuthToken === 'function' ? API.getAuthToken('admin') : '';
+      if (!authToken) {
+        const msg = 'Admin session token missing. Click Lock & unlock again as Owner.';
+        if (badge) {
+          badge.className = 'cf-health-status-err';
+          badge.textContent = `⚠️ ${msg}`;
+        }
+        if (typeof window.showToast === 'function') window.showToast(msg, 'error');
+        return;
+      }
+
       const res = await fetch(API.getGasUrl(), {
         method: 'POST',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({ action: 'testCashfreeConnection', mode: 'production' })
+        body: JSON.stringify({ action: 'testCashfreeConnection', mode: 'production', authToken })
       });
       const json = await res.json();
       const info = (json && json.result) || json || {};
