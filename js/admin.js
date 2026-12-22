@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.94 - LIVE)
+ * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.95 - LIVE)
  * ============================================================================
  */
 
@@ -24,21 +24,100 @@
     catch (_) { return null; }
   }
 
-  let adminInactivityTimer = null;
-  const ADMIN_IDLE_LOCK_MS = 30 * 60 * 1000;
+  let adminIdleCheckInterval = null;
+  let adminIdleThrottleAt = 0;
+  let lastUnlockedAdminId = '';
+
+  function getAdminIdleLockMinutes() {
+    const raw = localStorage.getItem(K.ADMIN_IDLE_LOCK_MINS || 'cc_admin_idle_lock_mins_v6');
+    if (raw === null || raw === '') return 10; // Default 10 minutes
+    const n = Number(raw);
+    return Number.isFinite(n) && n >= 0 ? n : 10;
+  }
+
+  function hideAdminIdleWarningBar() {
+    const bar = document.getElementById('admin-idle-warning-bar');
+    if (bar) bar.classList.add('hidden');
+  }
+
+  function recordAdminActivityNow(force = false) {
+    if (!getActiveAdmin()) return;
+    const now = Date.now();
+    if (!force && (now - adminIdleThrottleAt) < 2500) return;
+    adminIdleThrottleAt = now;
+    try { localStorage.setItem(K.ADMIN_LAST_ACTIVITY || 'cc_admin_last_activity_v6', String(now)); } catch (_) {}
+    hideAdminIdleWarningBar();
+  }
+
+  function evaluateAdminIdleLockNow() {
+    const active = getActiveAdmin();
+    if (!active) {
+      hideAdminIdleWarningBar();
+      return;
+    }
+    const mins = getAdminIdleLockMinutes();
+    if (mins <= 0) {
+      hideAdminIdleWarningBar();
+      return;
+    }
+    const limitMs = mins * 60 * 1000;
+    const lastTs = Number(localStorage.getItem(K.ADMIN_LAST_ACTIVITY || 'cc_admin_last_activity_v6') || 0);
+    if (!lastTs) {
+      recordAdminActivityNow(true);
+      return;
+    }
+    const elapsed = Date.now() - lastTs;
+    const remMs = limitMs - elapsed;
+
+    if (remMs <= 0) {
+      hideAdminIdleWarningBar();
+      lockAdminPortal(true);
+      showToast(`🔒 Auto-locked after ${mins} min of inactivity`, 'info');
+      return;
+    }
+    if (remMs <= 30000) {
+      const bar = document.getElementById('admin-idle-warning-bar');
+      const secEl = document.getElementById('admin-idle-countdown-sec');
+      if (secEl) secEl.textContent = String(Math.max(1, Math.ceil(remMs / 1000)));
+      if (bar) bar.classList.remove('hidden');
+    } else {
+      hideAdminIdleWarningBar();
+    }
+  }
+
+  function startAdminIdleMonitor() {
+    if (adminIdleCheckInterval) clearInterval(adminIdleCheckInterval);
+    recordAdminActivityNow(true);
+    adminIdleCheckInterval = setInterval(evaluateAdminIdleLockNow, 1000);
+  }
 
   function resetAdminInactivityTimer() {
-    if (adminInactivityTimer) clearTimeout(adminInactivityTimer);
-    if (!getActiveAdmin()) return;
-    adminInactivityTimer = setTimeout(() => {
-      if (getActiveAdmin()) {
-        lockAdminPortal();
-        showToast('🔒 Auto-locked after 30 minutes of inactivity', 'info');
-      }
-    }, ADMIN_IDLE_LOCK_MS);
+    startAdminIdleMonitor();
   }
-  ['mousemove', 'keydown', 'click', 'touchstart'].forEach(ev => {
-    window.addEventListener(ev, () => resetAdminInactivityTimer(), { passive: true });
+
+  window.stayLoggedInAdminIdle = function () {
+    recordAdminActivityNow(true);
+    showToast('✅ Session extended', 'success');
+  };
+
+  window.saveAdminIdleLockSetting = function (rawMins) {
+    const n = Math.max(0, Number(rawMins) || 0);
+    try { localStorage.setItem(K.ADMIN_IDLE_LOCK_MINS || 'cc_admin_idle_lock_mins_v6', String(n)); } catch (_) {}
+    recordAdminActivityNow(true);
+    showToast(n === 0 ? '⏱️ Idle Auto-Lock turned OFF for this device' : `🔒 Idle Auto-Lock set to ${n} minutes`, 'success');
+  };
+
+  ['mousemove', 'scroll', 'keydown', 'click', 'touchstart'].forEach(ev => {
+    window.addEventListener(ev, () => recordAdminActivityNow(false), { passive: true });
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) evaluateAdminIdleLockNow();
+  });
+  window.addEventListener('focus', () => evaluateAdminIdleLockNow());
+  window.addEventListener('storage', (e) => {
+    if (e.key === (K.ADMIN_LAST_ACTIVITY || 'cc_admin_last_activity_v6')) {
+      evaluateAdminIdleLockNow();
+    }
   });
 
   window.togglePasscodeVisibility = function (inputId, btnEl) {
@@ -81,6 +160,12 @@
         role: String(payload.admin.role || 'Owner').trim(),
         active: true
       };
+      // Unsaved POS Bill Protection: preserve posCart if same admin unlocks; reset if different admin logs in
+      if (lastUnlockedAdminId && lastUnlockedAdminId !== cleanSessionAdmin.id) {
+        posCart = [];
+      }
+      lastUnlockedAdminId = cleanSessionAdmin.id;
+
       API.setAuthToken('admin', payload.authToken);
       sessionStorage.setItem(K.ACTIVE_ADMIN_SESSION, JSON.stringify(cleanSessionAdmin));
 
@@ -89,11 +174,15 @@
       if (pinInp) pinInp.value = '';
       if (errEl) errEl.textContent = '';
 
+      // INSTANT UNLOCK UI: Render cached data right away, sync fresh cloud data in background!
       applyAdminRolePermissions(cleanSessionAdmin);
-      resetAdminInactivityTimer();
-      await API.pullFromCloud('syncAdmin');
+      startAdminIdleMonitor();
       renderAllModules();
       showToast(`Unlocked as ${cleanSessionAdmin.name} (${cleanSessionAdmin.role})`, 'success');
+
+      API.pullFromCloud('syncAdmin').then(() => {
+        renderAllModules();
+      }).catch(() => {});
     } catch (err) {
       if (errEl) errEl.textContent = err.message || 'Login verification failed.';
     } finally {
@@ -101,14 +190,15 @@
     }
   };
 
-  window.lockAdminPortal = function () {
+  window.lockAdminPortal = function (isAutoIdle = false) {
     sessionStorage.removeItem(K.ACTIVE_ADMIN_SESSION);
     API.clearAuthToken('admin');
-    if (adminInactivityTimer) clearTimeout(adminInactivityTimer);
+    if (adminIdleCheckInterval) { clearInterval(adminIdleCheckInterval); adminIdleCheckInterval = null; }
+    hideAdminIdleWarningBar();
     const pinInp = document.getElementById('lock-pin-input');
     const errEl = document.getElementById('lock-pin-error');
     if (pinInp) { pinInp.value = ''; pinInp.type = 'password'; }
-    if (errEl) errEl.textContent = '';
+    if (errEl) errEl.textContent = isAutoIdle ? '🔒 Locked automatically due to inactivity. Re-enter passcode.' : '';
     document.getElementById('admin-lock-screen').classList.remove('hidden');
   };
 
@@ -203,7 +293,7 @@
 
 
   window.backupDatabaseJson = function () {
-    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.94', state: API.getState() };
+    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.95', state: API.getState() };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -2986,7 +3076,7 @@
       : `<span class="px-2 py-0.5 rounded bg-rose-100 text-rose-800 font-mono text-[10px]">⚠️ Wallet Diff ₹${wRecon.diff.toFixed(2)} (Buyers ₹${wRecon.buyersSum.toFixed(2)} vs LDG-15 ₹${wRecon.ldg15Bal.toFixed(2)})</span>`;
     banner.innerHTML = (isMatched
       ? `<span>✅ GOLDEN CHECK PASSED: Voucher Total Dr (₹${tb.totalVoucherDr.toFixed(2)}) == Total Cr (₹${tb.totalVoucherCr.toFixed(2)})</span><span class="font-mono">Closing Dr: ₹${tb.grandCloseDr.toFixed(2)} | Cr: ₹${tb.grandCloseCr.toFixed(2)}</span>`
-      : `<span>⚠️ LEGACY UNBALANCED VOUCHERS FOUND (${tb.unbalancedVouchers.length}): Voucher Dr ₹${tb.totalVoucherDr.toFixed(2)} vs Cr ₹${tb.totalVoucherCr.toFixed(2)} (Diff: ₹${tb.voucherDiff.toFixed(2)})</span><span class="font-mono text-[11px]">New V6.20.94 vouchers enforce Dr == Cr</span>`) + `<div class="w-full pt-1">${wBadge}</div>`;
+      : `<span>⚠️ LEGACY UNBALANCED VOUCHERS FOUND (${tb.unbalancedVouchers.length}): Voucher Dr ₹${tb.totalVoucherDr.toFixed(2)} vs Cr ₹${tb.totalVoucherCr.toFixed(2)} (Diff: ₹${tb.voucherDiff.toFixed(2)})</span><span class="font-mono text-[11px]">New V6.20.95 vouchers enforce Dr == Cr</span>`) + `<div class="w-full pt-1">${wBadge}</div>`;
 
     body.innerHTML = `
       <div class="overflow-x-auto border border-stone-200 rounded-xl">
@@ -3038,7 +3128,7 @@
       </div>
       ${tb.unbalancedVouchers.length ? `
         <div class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-[11px] space-y-1">
-          <div class="font-extrabold text-amber-950">Historical Single-Leg / Unbalanced Vouchers (Pre-V6.20.94):</div>
+          <div class="font-extrabold text-amber-950">Historical Single-Leg / Unbalanced Vouchers (Pre-V6.20.95):</div>
           <div class="font-mono text-stone-700 max-h-28 overflow-y-auto">
             ${tb.unbalancedVouchers.slice(0, 20).map(v => `<div>${API.escapeHTML(v.date)} • <strong>${API.escapeHTML(v.voucherNo)}</strong> — Dr: ₹${v.dr.toFixed(2)} | Cr: ₹${v.cr.toFixed(2)}</div>`).join('')}
           </div>
@@ -3063,7 +3153,7 @@
         </div>
       </div>
       <div class="${isMatched ? 'badge-ok' : 'badge-warn'}">
-        ${isMatched ? 'GOLDEN CHECK PASSED: Total Dr == Total Cr' : `LEGACY MISMATCH: Diff &#8377;${tb.voucherDiff.toFixed(2)} (${tb.unbalancedVouchers.length} pre-V6.20.94 vouchers)`}
+        ${isMatched ? 'GOLDEN CHECK PASSED: Total Dr == Total Cr' : `LEGACY MISMATCH: Diff &#8377;${tb.voucherDiff.toFixed(2)} (${tb.unbalancedVouchers.length} pre-V6.20.95 vouchers)`}
       </div>
       <table>
         <thead>
@@ -4721,6 +4811,10 @@
       const prevOwner = ownerSel.value;
       ownerSel.innerHTML = owners.map(o => `<option value="${API.escapeHTML(String(o.id).trim())}">${API.escapeHTML(o.name)} (${API.escapeHTML(String(o.id).trim())})</option>`).join('');
       if (prevOwner && owners.some(o => String(o.id).trim() === prevOwner)) ownerSel.value = prevOwner;
+    }
+    const idleSel = document.getElementById('admin-idle-lock-select');
+    if (idleSel && document.activeElement !== idleSel) {
+      idleSel.value = String(getAdminIdleLockMinutes());
     }
 
     document.getElementById('settings-admins-list').innerHTML = (st.admins || []).map(a => {
@@ -7022,23 +7116,42 @@
       <div class="bg-white rounded-3xl border border-amber-200 shadow-2xl px-7 py-6 max-w-xs w-full text-center space-y-3">
         <div id="admin-lottie-stage" class="w-32 h-32 mx-auto flex items-center justify-center text-4xl">☕</div>
         <div class="text-sm font-extrabold text-stone-900">${API.escapeHTML(loadingText)}</div>
-        <div id="admin-lottie-status" class="text-[11px] text-stone-500">${lottieUrl ? 'Loading Google Drive Lottie JSON...' : 'Built-in DAILY2KART Chai Pour Animation'}</div>
+        <div id="admin-lottie-status" class="text-[11px] text-stone-500">Checking animation source...</div>
         <button type="button" onclick="document.getElementById('admin-lottie-preview-overlay')?.remove()" class="w-full py-2 rounded-xl bg-stone-900 text-white text-xs font-extrabold">Close Preview</button>
       </div>
     `;
     document.body.appendChild(ov);
 
-    if (lottieUrl && typeof window.lottie !== 'undefined') {
-      const res = await API.fetchLottieJson(lottieUrl);
-      const stg = document.getElementById('admin-lottie-stage');
-      const stTxt = document.getElementById('admin-lottie-status');
-      if (res && res.ok && res.lottie && stg) {
-        stg.innerHTML = '';
-        window.lottie.loadAnimation({ container: stg, renderer: 'svg', loop: true, autoplay: true, animationData: res.lottie });
-        if (stTxt) stTxt.textContent = '✅ Custom Google Drive Lottie JSON Live!';
-      } else if (stTxt) {
-        stTxt.textContent = '⚠️ ' + ((res && res.error) || 'Fallback to built-in Chai animation (Check Drive "Anyone with link -> Viewer")');
+    const stg = document.getElementById('admin-lottie-stage');
+    const stTxt = document.getElementById('admin-lottie-status');
+    const candidates = lottieUrl ? [lottieUrl] : ['assets/loader.lottie', 'assets/Coffee love.lottie', 'assets/loader.json'];
+
+    let played = false;
+    let lastErr = '';
+    for (let i = 0; i < candidates.length; i++) {
+      const cand = candidates[i];
+      const res = await API.fetchLottieJson(cand);
+      if (res && res.ok && stg) {
+        if (res.format === 'dotlottie' && res.src) {
+          stg.innerHTML = `<dotlottie-player src="${API.escapeHTML(res.src)}" background="transparent" speed="1" style="width:128px;height:128px;" loop autoplay></dotlottie-player>`;
+          if (stTxt) stTxt.textContent = `✅ Playing .lottie: ${cand}`;
+          played = true;
+          break;
+        } else if (res.lottie && typeof window.lottie !== 'undefined') {
+          stg.innerHTML = '';
+          window.lottie.loadAnimation({ container: stg, renderer: 'svg', loop: true, autoplay: true, animationData: res.lottie });
+          if (stTxt) stTxt.textContent = `✅ Playing Lottie JSON: ${cand}`;
+          played = true;
+          break;
+        }
+      } else if (res && res.error) {
+        lastErr = res.error;
       }
+    }
+    if (!played && stTxt) {
+      stTxt.textContent = lottieUrl
+        ? `⚠️ ${lastErr || 'Could not load animation'} (Falling back to built-in Chai Pour)`
+        : '☕ Built-in DAILY2KART Chai Pour Animation (No file in assets/ yet)';
     }
   };
 
@@ -7226,7 +7339,7 @@
 
 
   // ==========================================================================
-  // V6.20.94: BUYER WALLET MANAGER, LDG-15 RECONCILIATION, REFUND & DEEP-LINKS
+  // V6.20.95: BUYER WALLET MANAGER, LDG-15 RECONCILIATION, REFUND & DEEP-LINKS
   // ==========================================================================
   window.copyStorefrontDeepLink = async function (paramType, idVal, labelText) {
     const base = window.location.origin || 'https://daily2kart.online';
@@ -7485,7 +7598,7 @@
   };
 
 
-  // Audit-Level Bug Fix (V6.20.94): Expose inline-referenced admin filter/search renderers to window
+  // Audit-Level Bug Fix (V6.20.95): Expose inline-referenced admin filter/search renderers to window
   window.renderAccountingModule = renderAccountingModule;
   window.renderCatalogItems = renderCatalogItems;
   window.renderHrmModule = renderHrmModule;

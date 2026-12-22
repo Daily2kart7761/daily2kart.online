@@ -2,9 +2,13 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <link rel="icon" href="data:," />
-  <link rel="manifest" href="data:application/manifest+json,{"name":"DAILY2KART","short_name":"DAILY2KART","start_url":".","display":"standalone"}" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <link rel="icon" type="image/png" href="assets/icon-192.png" />
+  <link rel="apple-touch-icon" href="assets/icon-192.png" />
+  <link rel="manifest" href="manifest.json" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>DAILY2KART — Order Online &amp; Live Token Tracker</title>
   <meta name="description" content="Order fresh chai, crispy snacks, momos, cakes &amp; combos online on DAILY2KART with live kitchen token tracking." />
   <meta name="theme-color" content="#24120a" />
@@ -21,13 +25,14 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/lottie-web/5.12.2/lottie.min.js"></script>
+  <script type="module" src="https://unpkg.com/@dotlottie/player-component@2.7.12/dist/dotlottie-player.mjs"></script>
   <link rel="stylesheet" href="css/buyer.css" />
   <link rel="stylesheet" href="modules/payment/payment.css" />
   <link rel="stylesheet" href="modules/support/support.css" />
 </head>
-<body class="text-stone-900 min-h-screen flex flex-col pb-20 lg:pb-0 selection:bg-amber-300 selection:text-amber-950">
+<body class="text-stone-900 min-h-screen flex flex-col pb-36 lg:pb-0 selection:bg-amber-300 selection:text-amber-950">
 
-  <div id="toast-container" class="fixed bottom-20 lg:bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-[calc(100%-2rem)] pointer-events-none"></div>
+  <div id="toast-container" class="d2k-toast-stack fixed right-4 z-[65] flex flex-col gap-2 max-w-sm w-[calc(100%-2rem)] pointer-events-none"></div>
 
   <!-- DYNAMIC BUYER HEADER -->
   <header class="sticky top-0 z-40 bg-gradient-to-r from-[#1c0e08] via-[#3d1e12] to-[#24120a] text-amber-50 backdrop-blur-md border-b border-amber-500/25 shadow-lg">
@@ -57,6 +62,23 @@
   <div id="buyer-payment-success-banner" class="hidden"></div>
 
   <main class="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-6">
+    <!-- PWA INSTALL APP BANNER (AUTO-DETECTS ANDROID / CHROME / iOS) -->
+    <div id="pwa-install-banner" class="hidden rounded-2xl bg-gradient-to-r from-[#24120a] via-[#3d1e12] to-[#24120a] text-amber-50 border border-amber-400/40 px-3.5 py-2.5 shadow-md flex items-center justify-between gap-3">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <img src="assets/icon-192.png" alt="DAILY2KART App" class="w-9 h-9 rounded-xl border border-amber-400/40 shrink-0" />
+        <div class="min-w-0">
+          <div class="text-xs font-extrabold text-white truncate">Install DAILY2KART App</div>
+          <div id="pwa-install-sub" class="text-[10px] text-amber-200/90 truncate">1-tap home screen access &amp; instant ordering</div>
+        </div>
+      </div>
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button type="button" id="btn-pwa-install-now" onclick="triggerPwaInstallPrompt()" class="px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 text-xs font-extrabold shadow-sm">📲 Install</button>
+        <button type="button" onclick="dismissPwaInstallBanner()" aria-label="Dismiss" class="w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 text-amber-200 text-xs font-bold">✕</button>
+      </div>
+    </div>
+
+    <!-- LIVE ACTIVE ORDER TRACKER STRIP (MOBILE / TABLET QUICK PILL) -->
+    <div id="mobile-live-order-strip" class="lg:hidden hidden rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-600 text-white px-3.5 py-2.5 shadow-md flex items-center justify-between gap-2.5"></div>
     <!-- 1. HERO BANNER SLIDER -->
     <section id="buyer-hero-carousel" class="hidden relative rounded-3xl overflow-hidden shadow-lg border border-amber-300/70 bg-stone-900"></section>
 
@@ -113,12 +135,14 @@
           <div id="signature-combos-row" class="flex gap-2 overflow-x-auto no-scrollbar pb-1"></div>
         </div>
 
-        <div class="bg-white/90 backdrop-blur-sm rounded-2xl border border-amber-200/80 p-3.5 shadow-md shadow-amber-950/5 space-y-3">
-          <div class="flex flex-col sm:flex-row gap-2.5">
+        <div id="buyer-sticky-search-bar" class="sticky top-[56px] sm:top-[60px] z-30 bg-white/95 backdrop-blur-md rounded-2xl border border-amber-200/90 p-3 sm:p-3.5 shadow-md shadow-amber-950/10 space-y-2.5">
+          <div class="flex flex-col sm:flex-row gap-2">
             <div class="relative flex-1">
-              <span class="absolute left-3.5 top-1/2 -translate-y-1/2 text-stone-400">🔍</span>
-              <input id="buyer-search-input" type="text" oninput="renderBuyerMenu()" placeholder="Search chai, coffee, samosa, momos..."
-                class="w-full pl-10 pr-4 py-2.5 rounded-xl bg-stone-50 border border-stone-200 text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-500" />
+              <span class="absolute left-3.5 top-1/2 -translate-y-1/2 text-stone-400 pointer-events-none">🔍</span>
+              <input id="buyer-search-input" type="text" oninput="handleBuyerSearchInput()" placeholder="Search Chai, Samosa, Momos, Coffee..."
+                class="w-full pl-10 pr-9 py-2.5 rounded-xl bg-stone-50 border border-stone-200 text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-500" />
+              <button type="button" id="buyer-search-clear-btn" onclick="clearBuyerSearchInput()" aria-label="Clear search"
+                class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-stone-200 hover:bg-stone-300 text-stone-700 text-xs font-extrabold flex items-center justify-center">✕</button>
             </div>
             <div id="buyer-dietary-filters" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar"></div>
           </div>
@@ -129,7 +153,10 @@
         <div id="buyer-menu-grid" class="grid grid-cols-2 sm:grid-cols-2 xl:grid-cols-3 gap-2.5 sm:gap-3.5"></div>
       </div>
 
-      <aside id="buyer-order-tray-panel" class="lg:col-span-4 bg-white/95 backdrop-blur-md rounded-2xl border border-amber-300/80 shadow-xl shadow-amber-950/10 p-4 sm:p-5 lg:sticky lg:top-20 space-y-3.5">
+      <div class="lg:col-span-4 space-y-4">
+      <div id="mobile-tray-backdrop" onclick="closeMobileCheckoutSheet()" class="lg:hidden hidden fixed inset-0 z-40 bg-stone-950/70 backdrop-blur-xs transition-opacity"></div>
+      <aside id="buyer-order-tray-panel" class="d2k-tray-sheet bg-white/95 backdrop-blur-md rounded-t-3xl lg:rounded-2xl border-t lg:border border-amber-300/80 shadow-xl shadow-amber-950/10 p-4 sm:p-5 lg:sticky lg:top-20 space-y-3.5">
+        <div class="lg:hidden w-12 h-1.5 rounded-full bg-stone-300 mx-auto -mt-1 mb-1"></div>
         <div class="flex items-center justify-between pb-2.5 border-b border-stone-100">
           <div class="flex items-center gap-2">
             <span class="text-lg">🧺</span>
@@ -138,8 +165,14 @@
               <p id="cart-buyer-badge" class="text-[11px] text-stone-500">Ordering as Guest (Public)</p>
             </div>
           </div>
-          <button id="btn-clear-cart" onclick="clearCart()" class="text-xs font-semibold text-rose-600 hover:underline hidden">Clear All</button>
+          <div class="flex items-center gap-2">
+            <button id="btn-clear-cart" onclick="clearCart()" class="text-xs font-semibold text-rose-600 hover:underline hidden">Clear All</button>
+            <button type="button" onclick="closeMobileCheckoutSheet()" aria-label="Close Tray" class="lg:hidden w-8 h-8 rounded-full bg-stone-100 hover:bg-stone-200 text-stone-700 font-bold text-sm">✕</button>
+          </div>
         </div>
+
+        <!-- FREE DELIVERY PROGRESS BAR (BLINKIT / ZEPTO MOTIVATOR) -->
+        <div id="cart-free-delivery-progress" class="hidden p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 space-y-1.5 text-xs"></div>
 
         <div id="loyalty-stamp-widget" class="p-2.5 rounded-xl bg-gradient-to-r from-amber-50 to-orange-50 border border-amber-200/80 text-xs"></div>
 
@@ -246,18 +279,21 @@
             <span>💰 Wallet Used</span>
             <span id="cart-wallet-deduct-amount" class="font-mono">-₹0.00</span>
           </div>
-          <div class="flex justify-between text-base font-extrabold text-stone-900 pt-1 border-t border-dashed border-stone-200">
-            <span id="cart-grand-total-label">Total Payable</span>
-            <span id="cart-grand-total" class="font-mono text-lg text-amber-700">₹0.00</span>
+          <div id="tray-sticky-checkout-footer" class="sticky bottom-0 -mx-4 px-4 pt-2 pb-1 lg:static lg:mx-0 lg:px-0 lg:pb-0 bg-white/98 backdrop-blur-sm border-t border-amber-200/80 lg:border-t-0">
+            <div class="flex justify-between text-base font-extrabold text-stone-900 pt-1 border-t border-dashed border-stone-200 lg:border-t">
+              <span id="cart-grand-total-label">Total Payable</span>
+              <span id="cart-grand-total" class="font-mono text-lg text-amber-700">₹0.00</span>
+            </div>
+            <button id="btn-place-order" onclick="placeOrder()" disabled class="w-full mt-2 py-3.5 lg:py-3 px-4 rounded-2xl lg:rounded-xl bg-gradient-to-r from-amber-600 via-orange-600 to-amber-700 hover:from-amber-500 hover:to-orange-600 disabled:from-stone-200 disabled:to-stone-200 disabled:text-stone-400 text-white font-extrabold text-sm shadow-lg shadow-amber-700/25 transition flex items-center justify-center gap-2">
+              <span>Generate Token &amp; Place Order</span>
+              <span>→</span>
+            </button>
           </div>
-          <button id="btn-place-order" onclick="placeOrder()" disabled class="w-full mt-2 py-3 px-4 rounded-xl bg-gradient-to-r from-amber-600 via-orange-600 to-amber-700 hover:from-amber-500 hover:to-orange-600 disabled:from-stone-200 disabled:to-stone-200 disabled:text-stone-400 text-white font-extrabold text-sm shadow-lg shadow-amber-700/25 transition flex items-center justify-center gap-2">
-            <span>Generate Token &amp; Place Order</span>
-            <span>→</span>
-          </button>
         </div>
+      </aside>
 
-        <!-- OUTLET DISCOUNT ANNOUNCEMENT REELS / SHORTS SHOWCASE (RIGHT SIDEBAR SLOT) -->
-        <div id="buyer-home-feeds-card" class="hidden mt-4 bg-white/95 backdrop-blur-md rounded-2xl border border-amber-300/80 shadow-lg shadow-amber-950/10 p-4 space-y-3">
+      <!-- OUTLET DISCOUNT ANNOUNCEMENT REELS / SHORTS SHOWCASE (VISIBLE ON BOTH DESKTOP SIDEBAR & MOBILE HOME) -->
+      <div id="buyer-home-feeds-card" class="hidden bg-white/95 backdrop-blur-md rounded-2xl border border-amber-300/80 shadow-lg shadow-amber-950/10 p-4 space-y-3">
           <div class="flex items-center justify-between gap-2 pb-2 border-b border-stone-100">
             <div class="flex items-center gap-2 min-w-0">
               <span class="w-7 h-7 rounded-lg bg-rose-100 text-rose-700 flex items-center justify-center text-sm shrink-0">🎬</span>
@@ -269,20 +305,80 @@
             <span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10px] font-extrabold shrink-0">LIVE</span>
           </div>
           <div id="buyer-home-feeds-list" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-2.5"></div>
-        </div>
-      </aside>
+      </div>
+      </div>
     </section>
   </main>
 
-  <!-- MOBILE FLOATING CART BAR -->
-  <div id="mobile-floating-cart-bar" class="lg:hidden hidden fixed bottom-3 left-3 right-3 z-30 bg-[#23140e]/95 backdrop-blur-md text-white rounded-2xl px-4 py-3 shadow-2xl border border-amber-400/40 flex items-center justify-between gap-3">
-    <div>
-      <div id="mobile-cart-summary" class="text-xs font-extrabold text-amber-300">0 Items • ₹0.00</div>
-      <div class="text-[10px] text-amber-100/75">Tap to review tray &amp; checkout</div>
+  <!-- BLINKIT / ZEPTO FLOATING CART INDICATOR BAR (STACKED ABOVE BOTTOM NAV, <1024px) -->
+  <div id="mobile-floating-cart-bar" onclick="openMobileCheckoutSheet()" class="lg:hidden hidden d2k-floating-cart-bar fixed left-3 right-3 z-30 bg-gradient-to-r from-[#1f100a] via-[#341a10] to-[#1f100a] backdrop-blur-md text-white rounded-2xl px-4 py-2.5 shadow-2xl border border-amber-400/50 cursor-pointer active:scale-[0.99] transition">
+    <div class="flex items-center justify-between gap-3">
+      <div class="min-w-0">
+        <div id="mobile-cart-summary" class="text-xs font-extrabold text-amber-300 truncate">🛒 0 Items • ₹0.00</div>
+        <div id="mobile-cart-sub-hint" class="text-[10px] text-amber-100/85 truncate">Tap for 1-hand checkout</div>
+      </div>
+      <button type="button" onclick="event.stopPropagation(); openMobileCheckoutSheet()" class="px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 text-xs font-extrabold shadow shrink-0">
+        View Cart →
+      </button>
     </div>
-    <button type="button" onclick="scrollToOrderTray()" class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 text-xs font-extrabold shadow">
-      View Tray →
-    </button>
+  </div>
+
+  <!-- FIXED 5-TAB BOTTOM NAVIGATION BAR (MOBILE & TABLET <1024px, NOTCH-SAFE) -->
+  <nav id="mobile-bottom-nav" aria-label="Mobile Navigation" class="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white/98 backdrop-blur-md border-t border-amber-200/90 shadow-[0_-8px_24px_-8px_rgba(36,18,10,0.18)] d2k-safe-bottom">
+    <div class="grid grid-cols-5 h-[58px] max-w-xl mx-auto">
+      <button type="button" id="bnav-home" onclick="handleMobileNavTab('home')" class="d2k-bnav-btn flex flex-col items-center justify-center gap-0.5 text-amber-700 font-extrabold">
+        <span class="text-lg leading-none">🏠</span>
+        <span class="text-[10px]">Home</span>
+      </button>
+      <button type="button" id="bnav-categories" onclick="handleMobileNavTab('categories')" class="d2k-bnav-btn flex flex-col items-center justify-center gap-0.5 text-stone-500 font-semibold">
+        <span class="text-lg leading-none">🍔</span>
+        <span class="text-[10px]">Categories</span>
+      </button>
+      <button type="button" id="bnav-orders" onclick="handleMobileNavTab('orders')" class="d2k-bnav-btn relative flex flex-col items-center justify-center gap-0.5 text-stone-500 font-semibold">
+        <span class="text-lg leading-none">🍽️</span>
+        <span id="bnav-orders-dot" class="hidden absolute top-1.5 right-[28%] w-2 h-2 rounded-full bg-emerald-500 ring-2 ring-white animate-pulse"></span>
+        <span class="text-[10px]">Orders</span>
+      </button>
+      <button type="button" id="bnav-offers" onclick="handleMobileNavTab('offers')" class="d2k-bnav-btn flex flex-col items-center justify-center gap-0.5 text-stone-500 font-semibold">
+        <span class="text-lg leading-none">🎁</span>
+        <span class="text-[10px]">Offers</span>
+      </button>
+      <button type="button" id="bnav-profile" onclick="handleMobileNavTab('profile')" class="d2k-bnav-btn relative flex flex-col items-center justify-center gap-0.5 text-stone-500 font-semibold">
+        <span class="text-lg leading-none">👤</span>
+        <span id="bnav-wallet-pill" class="hidden absolute top-1 right-1 px-1 rounded-full bg-emerald-600 text-white font-mono text-[8px] font-extrabold">₹0</span>
+        <span class="text-[10px]">Profile</span>
+      </button>
+    </div>
+  </nav>
+
+  <!-- MOBILE CATEGORY PICKER BOTTOM SHEET -->
+  <div id="modal-mobile-categories" class="fixed inset-0 z-50 hidden bg-stone-950/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4" onclick="if(event.target===this) closeModal('modal-mobile-categories')">
+    <div class="qv-sheet-anim bg-white rounded-t-3xl sm:rounded-3xl max-w-md w-full max-h-[80vh] overflow-y-auto p-5 shadow-2xl border-t sm:border border-amber-200 space-y-3.5">
+      <div class="sm:hidden w-11 h-1.5 rounded-full bg-stone-300 mx-auto -mt-1"></div>
+      <div class="flex items-center justify-between">
+        <div>
+          <h3 class="text-base font-extrabold text-stone-900">🍔 Browse Categories</h3>
+          <p class="text-[11px] text-stone-500">Tap a category to filter menu instantly</p>
+        </div>
+        <button type="button" onclick="closeModal('modal-mobile-categories')" class="w-8 h-8 rounded-full bg-stone-100 hover:bg-stone-200 text-stone-600 font-bold">✕</button>
+      </div>
+      <div id="mobile-categories-sheet-grid" class="grid grid-cols-2 gap-2.5"></div>
+    </div>
+  </div>
+
+  <!-- MOBILE OFFERS, COUPONS & COMBOS BOTTOM SHEET -->
+  <div id="modal-mobile-offers" class="fixed inset-0 z-50 hidden bg-stone-950/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4" onclick="if(event.target===this) closeModal('modal-mobile-offers')">
+    <div class="qv-sheet-anim bg-white rounded-t-3xl sm:rounded-3xl max-w-md w-full max-h-[84vh] overflow-y-auto p-5 shadow-2xl border-t sm:border border-amber-200 space-y-4">
+      <div class="sm:hidden w-11 h-1.5 rounded-full bg-stone-300 mx-auto -mt-1"></div>
+      <div class="flex items-center justify-between pb-2 border-b border-stone-100">
+        <div>
+          <h3 class="text-base font-extrabold text-stone-900">🎁 Offers, Coupons &amp; Combos</h3>
+          <p class="text-[11px] text-stone-500">1-Tap apply promo codes &amp; add signature combos</p>
+        </div>
+        <button type="button" onclick="closeModal('modal-mobile-offers')" class="w-8 h-8 rounded-full bg-stone-100 hover:bg-stone-200 text-stone-600 font-bold">✕</button>
+      </div>
+      <div id="mobile-offers-sheet-body" class="space-y-4"></div>
+    </div>
   </div>
 
   <!-- DYNAMIC BUYER FOOTER -->

@@ -1,9 +1,25 @@
 {
-  "name": "DAILY2KART — Order Online & Live Token Tracker",
+  "name": "DAILY2KART \u2014 Order Online & Live Token Tracker",
   "short_name": "DAILY2KART",
-  "start_url": "./",
+  "description": "Order fresh chai, crispy snacks, momos, cakes & combos online on DAILY2KART with live kitchen token tracking.",
+  "start_url": "/",
+  "scope": "/",
   "display": "standalone",
+  "orientation": "portrait",
   "background_color": "#fffdf7",
-  "theme_color": "#23140e",
-  "icons": []
+  "theme_color": "#24120a",
+  "icons": [
+    {
+      "src": "assets/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "assets/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
 }

@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/buyer.js — LUXURY BUYER PORTAL + CASHFREE PG SDK CHECKOUT & REDIRECT (V6.20.94 - LIVE)
+ * js/buyer.js — LUXURY BUYER PORTAL + CASHFREE PG SDK CHECKOUT & REDIRECT (V6.20.95 - LIVE)
  * ============================================================================
  */
 
@@ -101,7 +101,10 @@
     document.body.classList.add('d2k-custom-theme');
   }
 
-  function showCafePourLoader(titleText, subText, durationMs = 3000) {
+  let cafeLoaderShownAt = 0;
+  let cafeLoaderHideTimer = null;
+
+  function showCafePourLoader(titleText, subText, durationMs = 1400) {
     const lCfg = (API.getState().settings && API.getState().settings.buyer_loader) || { enabled: true, lottieUrl: '', loadingText: 'Brewing DAILY2KART...' };
     if (lCfg.enabled === false && durationMs > 0) return;
 
@@ -135,19 +138,34 @@
     if (sEl) sEl.textContent = subText || 'Please wait a moment...';
     ov.classList.remove('hidden');
     ov.style.opacity = '1';
+    cafeLoaderShownAt = Date.now();
 
-    if (lCfg.lottieUrl && typeof window.lottie !== 'undefined' && typeof API.fetchLottieJson === 'function') {
-      API.fetchLottieJson(lCfg.lottieUrl).then(res => {
+    // Auto-loader priority: Admin custom URL -> assets/loader.lottie -> assets/Coffee love.lottie -> assets/loader.json -> built-in Chai Pour
+    (async () => {
+      if (typeof API.fetchLottieJson !== 'function') return;
+      const customUrl = String(lCfg.lottieUrl || '').trim();
+      const candidates = customUrl
+        ? [customUrl]
+        : ['assets/loader.lottie', 'assets/Coffee love.lottie', 'assets/loader.json'];
+      for (let i = 0; i < candidates.length; i++) {
+        const res = await API.fetchLottieJson(candidates[i]);
         const stg = document.getElementById('d2k-loader-anim-stage');
-        if (res && res.ok && res.lottie && stg && !ov.classList.contains('hidden')) {
-          stg.innerHTML = '';
-          window.lottie.loadAnimation({ container: stg, renderer: 'svg', loop: true, autoplay: true, animationData: res.lottie });
+        if (res && res.ok && stg && !ov.classList.contains('hidden')) {
+          if (res.format === 'dotlottie' && res.src) {
+            stg.innerHTML = `<dotlottie-player src="${API.escapeHTML(res.src)}" background="transparent" speed="1" style="width:112px;height:112px;" loop autoplay></dotlottie-player>`;
+            break;
+          } else if (res.lottie && typeof window.lottie !== 'undefined') {
+            stg.innerHTML = '';
+            window.lottie.loadAnimation({ container: stg, renderer: 'svg', loop: true, autoplay: true, animationData: res.lottie });
+            break;
+          }
         }
-      }).catch(() => {});
-    }
+      }
+    })().catch(() => {});
 
+    if (cafeLoaderHideTimer) { clearTimeout(cafeLoaderHideTimer); cafeLoaderHideTimer = null; }
     if (durationMs > 0) {
-      setTimeout(() => { hideCafePourLoader(); }, durationMs);
+      cafeLoaderHideTimer = setTimeout(() => { hideCafePourLoader(); }, durationMs);
     }
   }
 
@@ -1403,7 +1421,7 @@
               ontouchend="handleCardTouchEnd('${item.id}', event)"
               class="relative w-full aspect-[4/3] rounded-xl bg-amber-50/90 border border-amber-200/60 overflow-hidden flex items-center justify-center text-3xl sm:text-4xl cursor-pointer">
               ${API.isImageUrl(activeMedia)
-                ? `<img referrerpolicy="no-referrer" loading="lazy" src="${API.escapeHTML(activeMedia)}" alt="${API.escapeHTML(cleanName)}" class="w-full h-full object-cover object-center transition-opacity duration-200" onerror="this.outerHTML='🍽️'" />`
+                ? `<img referrerpolicy="no-referrer" loading="lazy" decoding="async" src="${API.escapeHTML(activeMedia)}" alt="${API.escapeHTML(cleanName)}" class="w-full h-full object-cover object-center transition-opacity duration-200" onerror="this.outerHTML='🍽️'" />`
                 : `<span>${API.escapeHTML(activeMedia)}</span>`}
 
               <div class="absolute top-1.5 left-1.5 flex items-center gap-1 flex-wrap max-w-[75%]">
@@ -1466,10 +1484,10 @@
             <span class="font-mono font-extrabold text-sm sm:text-base text-stone-900">₹${effectivePrice}</span>
             ${isSoldOut ? `<span class="px-2.5 py-1 rounded-lg bg-stone-100 text-stone-400 text-[10px] font-bold">Sold Out</span>` :
               inCart ? `
-                <div class="inline-flex items-center gap-1.5 bg-amber-50 border border-amber-400 rounded-xl px-1.5 py-1">
-                  <button type="button" onclick="updateCartQty('${API.escapeHTML(activeCartKey)}', -1)" class="w-6 h-6 rounded-lg bg-white border border-amber-200 font-extrabold text-xs shadow-sm active:scale-90">−</button>
-                  <span class="font-mono font-extrabold text-xs min-w-[14px] text-center">${inCart.qty}</span>
-                  <button type="button" onclick="updateCartQty('${API.escapeHTML(activeCartKey)}', 1)" class="w-6 h-6 rounded-lg bg-amber-600 text-white font-extrabold text-xs shadow-sm active:scale-90">+</button>
+                <div class="inline-flex items-center gap-1.5 bg-amber-50 border-2 border-amber-400 rounded-xl px-1.5 py-1">
+                  <button type="button" onclick="updateCartQty('${API.escapeHTML(activeCartKey)}', -1)" class="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-white border border-amber-200 font-extrabold text-sm shadow-sm active:scale-90">−</button>
+                  <span class="font-mono font-extrabold text-xs sm:text-sm min-w-[18px] text-center">${inCart.qty}</span>
+                  <button type="button" onclick="updateCartQty('${API.escapeHTML(activeCartKey)}', 1)" class="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-amber-600 text-white font-extrabold text-sm shadow-sm active:scale-90">+</button>
                 </div>
               ` : `
                 <button type="button" onclick="addToCart('${item.id}')" class="px-3 sm:px-3.5 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 active:scale-95 text-white text-xs font-extrabold shadow-sm transition">+ Add</button>
@@ -1594,8 +1612,33 @@
     renderCart();
   };
 
+  window.openMobileCheckoutSheet = function () {
+    if (window.innerWidth >= 1024) {
+      const p = document.getElementById('buyer-order-tray-panel');
+      if (p) p.scrollIntoView({ behavior: 'smooth' });
+      return;
+    }
+    const panel = document.getElementById('buyer-order-tray-panel');
+    const bd = document.getElementById('mobile-tray-backdrop');
+    if (panel) panel.classList.add('d2k-tray-open');
+    if (bd) bd.classList.remove('hidden');
+    pushMobileSheetHistoryState('tray');
+  };
+
+  window.closeMobileCheckoutSheet = function () {
+    const panel = document.getElementById('buyer-order-tray-panel');
+    const bd = document.getElementById('mobile-tray-backdrop');
+    if (panel) panel.classList.remove('d2k-tray-open');
+    if (bd) bd.classList.add('hidden');
+  };
+
   window.scrollToOrderTray = function () {
-    document.getElementById('buyer-order-tray-panel').scrollIntoView({ behavior: 'smooth' });
+    if (window.innerWidth < 1024) {
+      openMobileCheckoutSheet();
+    } else {
+      const p = document.getElementById('buyer-order-tray-panel');
+      if (p) p.scrollIntoView({ behavior: 'smooth' });
+    }
   };
 
   function computeTrayTotals(subtotal) {
@@ -1750,6 +1793,8 @@
       clearBtn.classList.add('hidden');
       placeBtn.disabled = true;
       mobileBar.classList.add('hidden');
+      const freeBarEmpty = document.getElementById('cart-free-delivery-progress');
+      if (freeBarEmpty) freeBarEmpty.classList.add('hidden');
       document.getElementById('cart-total-qty').textContent = '0';
       document.getElementById('cart-subtotal').textContent = '₹0.00';
       document.getElementById('cart-discount-row').classList.add('hidden');
@@ -1840,7 +1885,28 @@
       }
     }
     document.getElementById('cart-grand-total').textContent = `₹${balancePayable.toFixed(2)}`;
-    document.getElementById('mobile-cart-summary').textContent = `${totalQty} Item(s) • ₹${balancePayable.toFixed(2)}`;
+    document.getElementById('mobile-cart-summary').textContent = `🛒 ${totalQty} Item${totalQty > 1 ? 's' : ''} • ₹${balancePayable.toFixed(2)}`;
+    const freeBarEl = document.getElementById('cart-free-delivery-progress');
+    const mobSubHint = document.getElementById('mobile-cart-sub-hint');
+    const discountedSubForFree = Math.max(0, Number((subtotal - discountAmount).toFixed(2)));
+    if (freeAbove > 0) {
+      const remainForFree = Math.max(0, Number((freeAbove - discountedSubForFree).toFixed(0)));
+      const pct = Math.min(100, Math.round((discountedSubForFree / freeAbove) * 100));
+      if (freeBarEl) {
+        freeBarEl.classList.remove('hidden');
+        freeBarEl.innerHTML = remainForFree > 0
+          ? `<div class="flex items-center justify-between font-bold text-amber-950"><span>🚚 Add <strong>₹${remainForFree}</strong> more for <strong>FREE Delivery</strong></span><span class="font-mono text-[10px]">${pct}%</span></div><div class="w-full h-1.5 rounded-full bg-amber-200 overflow-hidden"><div class="h-full bg-gradient-to-r from-amber-500 to-emerald-500 transition-all duration-300" style="width:${pct}%"></div></div>`
+          : `<div class="flex items-center justify-between font-extrabold text-emerald-800"><span>🎉 Yay! FREE Delivery Unlocked!</span><span class="font-mono text-[10px]">100%</span></div><div class="w-full h-1.5 rounded-full bg-emerald-200 overflow-hidden"><div class="h-full bg-emerald-600" style="width:100%"></div></div>`;
+      }
+      if (mobSubHint) {
+        mobSubHint.textContent = remainForFree > 0
+          ? `Add ₹${remainForFree} more for FREE Delivery • Tap to checkout`
+          : '🎉 FREE Delivery Unlocked! Tap to checkout';
+      }
+    } else {
+      if (freeBarEl) freeBarEl.classList.add('hidden');
+      if (mobSubHint) mobSubHint.textContent = 'Tap for 1-hand checkout';
+    }
     renderDesktopEmptyTrayQuickStack();
   }
 
@@ -2151,6 +2217,7 @@
     renderBuyerMenu();
     renderCart();
     renderPersonalPin();
+    closeMobileCheckoutSheet();
     openReceiptModal(created);
     showToast(`Order placed! Token #${created.token}`, 'success');
 
@@ -2994,6 +3061,8 @@
     if (typeof window.syncBuyerSupportUI === 'function') {
       window.syncBuyerSupportUI();
     }
+    renderMobileLiveOrderStrip();
+    syncMobileBottomNavBadges();
   }
 
 
@@ -3532,7 +3601,7 @@
 
 
   // ==========================================================================
-  // V6.20.94: CLICKABLE BANNERS, URL DEEP-LINKING, SHARE LINKS & WALLET UI
+  // V6.20.95: CLICKABLE BANNERS, URL DEEP-LINKING, SHARE LINKS & WALLET UI
   // ==========================================================================
   window.pauseBannerAutoSlide = function (paused) {
     bannerHoverPaused = Boolean(paused);
@@ -3800,6 +3869,371 @@
     showToast('✅ Email saved! OTP PIN reset & Order emails enabled.', 'success');
   };
 
+
+  // ==========================================================================
+  // V6.20.95: BLINKIT / ZEPTO MOBILE APP NAVIGATION, SHEETS, SEARCH, SKELETON & PWA
+  // ==========================================================================
+  let buyerSearchDebounceTimer = null;
+  let activeMobileNavTab = 'home';
+  let deferredPwaPrompt = null;
+  let buyerInitialCloudLoaded = false;
+
+  function pushMobileSheetHistoryState(sheetKey) {
+    try {
+      if (window.innerWidth < 1024 && window.history && window.history.pushState) {
+        if (!window.history.state || window.history.state.d2kSheet !== sheetKey) {
+          window.history.pushState({ d2kSheet: sheetKey }, '');
+        }
+      }
+    } catch (_) {}
+  }
+
+  window.addEventListener('popstate', () => {
+    // Hardware Android Back button closes open sheets/modals cleanly instead of exiting site
+    const trayPanel = document.getElementById('buyer-order-tray-panel');
+    if (trayPanel && trayPanel.classList.contains('d2k-tray-open')) {
+      closeMobileCheckoutSheet();
+      return;
+    }
+    const closableModals = ['modal-product-gallery', 'modal-mobile-categories', 'modal-mobile-offers', 'modal-buyer-profile', 'modal-buyer-support'];
+    for (let i = 0; i < closableModals.length; i++) {
+      const el = document.getElementById(closableModals[i]);
+      if (el && !el.classList.contains('hidden')) {
+        closeModal(closableModals[i]);
+        return;
+      }
+    }
+  });
+
+  window.handleBuyerSearchInput = function () {
+    const inp = document.getElementById('buyer-search-input');
+    const clr = document.getElementById('buyer-search-clear-btn');
+    const hasVal = Boolean(inp && inp.value.trim());
+    if (clr) clr.classList.toggle('hidden', !hasVal);
+    if (buyerSearchDebounceTimer) clearTimeout(buyerSearchDebounceTimer);
+    buyerSearchDebounceTimer = setTimeout(() => {
+      renderBuyerMenu();
+    }, 150);
+  };
+
+  window.clearBuyerSearchInput = function () {
+    const inp = document.getElementById('buyer-search-input');
+    const clr = document.getElementById('buyer-search-clear-btn');
+    if (inp) { inp.value = ''; inp.focus(); }
+    if (clr) clr.classList.add('hidden');
+    renderBuyerMenu();
+  };
+
+  function renderBuyerMenuSkeleton() {
+    const grid = document.getElementById('buyer-menu-grid');
+    if (!grid) return;
+    grid.innerHTML = Array.from({ length: 6 }, () => `
+      <div class="bg-white rounded-2xl border border-stone-200 p-3 space-y-2.5">
+        <div class="w-full aspect-[4/3] rounded-xl d2k-skeleton"></div>
+        <div class="h-3.5 w-3/4 rounded d2k-skeleton"></div>
+        <div class="h-3 w-full rounded d2k-skeleton"></div>
+        <div class="flex items-center justify-between pt-2">
+          <div class="h-4 w-12 rounded d2k-skeleton"></div>
+          <div class="h-7 w-16 rounded-xl d2k-skeleton"></div>
+        </div>
+      </div>
+    `).join('');
+  }
+
+  function triggerMenuFadeTransition() {
+    const grid = document.getElementById('buyer-menu-grid');
+    if (!grid) return;
+    grid.classList.remove('d2k-tab-fade-in');
+    void grid.offsetWidth;
+    grid.classList.add('d2k-tab-fade-in');
+  }
+
+  function setActiveMobileBottomNav(tab) {
+    activeMobileNavTab = tab;
+    ['home', 'categories', 'orders', 'offers', 'profile'].forEach(t => {
+      const btn = document.getElementById(`bnav-${t}`);
+      if (!btn) return;
+      btn.className = t === tab
+        ? 'd2k-bnav-btn relative flex flex-col items-center justify-center gap-0.5 text-amber-700 font-extrabold'
+        : 'd2k-bnav-btn relative flex flex-col items-center justify-center gap-0.5 text-stone-500 font-semibold';
+    });
+  }
+
+  function syncMobileBottomNavBadges() {
+    const buyer = getActiveBuyer();
+    const wPill = document.getElementById('bnav-wallet-pill');
+    if (wPill) {
+      const bal = buyer ? Number(buyer.current_balance || 0) : 0;
+      if (bal > 0) {
+        wPill.textContent = `₹${bal.toFixed(0)}`;
+        wPill.classList.remove('hidden');
+      } else {
+        wPill.classList.add('hidden');
+      }
+    }
+    const oDot = document.getElementById('bnav-orders-dot');
+    if (oDot) {
+      const activeOrd = findLatestActiveBuyerOrder();
+      oDot.classList.toggle('hidden', !activeOrd);
+    }
+  }
+
+  function findLatestActiveBuyerOrder() {
+    const st = API.getState();
+    const activeStatuses = ['Pending', 'Preparing', 'Ready', 'Out for Delivery'];
+    const buyer = getActiveBuyer();
+    if (buyer) {
+      const mine = getBuyerOrders(buyer).find(o => activeStatuses.includes(o.status));
+      if (mine) return mine;
+    }
+    try {
+      const pinData = JSON.parse(localStorage.getItem(K.PERSONAL_PIN) || 'null');
+      if (pinData && pinData.token) {
+        const ord = (st.orders || []).find(o => String(o.token) === String(pinData.token))
+          || (st.publicOrderStatus || []).find(o => String(o.token) === String(pinData.token));
+        if (ord && activeStatuses.includes(ord.status)) return ord;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  function renderMobileLiveOrderStrip() {
+    const strip = document.getElementById('mobile-live-order-strip');
+    if (!strip) return;
+    const ord = findLatestActiveBuyerOrder();
+    if (!ord) {
+      strip.classList.add('hidden');
+      return;
+    }
+    const stageTxt = ord.mode === 'Delivery' && ord.deliveryStage ? ord.deliveryStage : ord.status;
+    strip.classList.remove('hidden');
+    strip.innerHTML = `
+      <div class="flex items-center gap-2 min-w-0">
+        <span class="w-2.5 h-2.5 rounded-full bg-amber-300 animate-pulse shrink-0"></span>
+        <div class="min-w-0">
+          <div class="text-xs font-extrabold truncate">🔥 Live Token #${API.escapeHTML(String(ord.token))} • ${API.escapeHTML(stageTxt)}</div>
+          <div class="text-[10px] text-emerald-100 truncate">${ord.deliveryEta ? `ETA: ${API.escapeHTML(ord.deliveryEta)}` : 'Auto-updating every 3s'}</div>
+        </div>
+      </div>
+      <button type="button" onclick="quickTrackToken(${Number(ord.token)}); document.getElementById('token-lookup-input')?.scrollIntoView({behavior:'smooth', block:'center'})"
+        class="px-3 py-1.5 rounded-xl bg-white text-emerald-900 text-[11px] font-extrabold shadow-sm shrink-0">
+        Track →
+      </button>
+    `;
+  }
+
+  window.openMobileCategoriesSheet = function () {
+    const st = API.getState();
+    const cats = (st.categories || []).filter(c => c.visible !== false).sort((a, b) => Number(a.order) - Number(b.order));
+    const items = st.items || [];
+    const grid = document.getElementById('mobile-categories-sheet-grid');
+    if (grid) {
+      const totalVisibleItems = items.filter(i => cats.some(c => String(c.id) === String(i.categoryId))).length;
+      grid.innerHTML = `
+        <button type="button" onclick="pickMobileCategoryFromSheet('all')"
+          class="p-3 rounded-2xl border text-left transition flex items-center gap-2.5 ${selectedCategory === 'all' ? 'bg-amber-600 text-white border-amber-700 shadow-md' : 'bg-amber-50/70 hover:bg-amber-100 border-amber-200 text-stone-900'}">
+          <span class="text-2xl">🍽️</span>
+          <div class="min-w-0">
+            <div class="text-xs font-extrabold truncate">All Items</div>
+            <div class="text-[10px] opacity-80 font-mono">${totalVisibleItems} items</div>
+          </div>
+        </button>
+      ` + cats.map(c => {
+        const cnt = items.filter(i => String(i.categoryId) === String(c.id)).length;
+        const active = String(selectedCategory) === String(c.id);
+        return `
+          <button type="button" onclick="pickMobileCategoryFromSheet('${API.escapeHTML(String(c.id))}')"
+            class="p-3 rounded-2xl border text-left transition flex items-center gap-2.5 ${active ? 'bg-amber-600 text-white border-amber-700 shadow-md' : 'bg-stone-50 hover:bg-amber-50 border-stone-200 text-stone-900'}">
+            <span class="text-2xl">${API.escapeHTML(c.emoji || '🍽️')}</span>
+            <div class="min-w-0">
+              <div class="text-xs font-extrabold truncate">${API.escapeHTML(c.name)}</div>
+              <div class="text-[10px] opacity-75 font-mono">${cnt} item${cnt === 1 ? '' : 's'}</div>
+            </div>
+          </button>
+        `;
+      }).join('');
+    }
+    pushMobileSheetHistoryState('categories');
+    openModal('modal-mobile-categories');
+  };
+
+  window.pickMobileCategoryFromSheet = function (catId) {
+    closeModal('modal-mobile-categories');
+    setCategoryFilter(catId);
+    triggerMenuFadeTransition();
+    setActiveMobileBottomNav('home');
+    const sec = document.getElementById('buyer-sticky-search-bar') || document.getElementById('buyer-storefront-section');
+    if (sec) sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  window.applyOfferCouponFromSheet = function (code) {
+    closeModal('modal-mobile-offers');
+    autoApplyCouponByCode(code);
+    if (cart.length > 0) openMobileCheckoutSheet();
+    else showToast(`🎟️ Code ${code} ready — add items to your tray!`, 'success');
+  };
+
+  window.addComboFromOffersSheet = function (pairId) {
+    closeModal('modal-mobile-offers');
+    addSignatureCombo(pairId);
+    pulseMobileFloatingTrayBar();
+  };
+
+  window.openMobileOffersSheet = function () {
+    const st = API.getState();
+    const coupons = (st.settings.coupons || []).filter(c => c && c.active !== false);
+    const pairings = (st.settings.signature_pairings || []).filter(p => p && p.active !== false && Array.isArray(p.itemIds) && p.itemIds.length >= 2);
+    const items = st.items || [];
+    const body = document.getElementById('mobile-offers-sheet-body');
+    if (body) {
+      body.innerHTML = `
+        <div class="space-y-2">
+          <div class="text-[11px] font-extrabold uppercase tracking-wider text-emerald-800">🎟️ Active Promo Coupons (1-Tap Apply)</div>
+          ${coupons.length ? coupons.map(c => `
+            <div class="p-3 rounded-2xl bg-emerald-50/80 border border-emerald-200 flex items-center justify-between gap-2">
+              <div>
+                <div class="font-mono font-extrabold text-sm text-emerald-950">${API.escapeHTML(c.code)}</div>
+                <div class="text-[11px] text-emerald-800 font-semibold">${c.type === 'percent' ? `${c.value}% Instant Discount` : `Flat ₹${c.value} OFF`}</div>
+              </div>
+              <button type="button" onclick="applyOfferCouponFromSheet('${API.escapeHTML(String(c.code))}')"
+                class="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-sm">Apply</button>
+            </div>
+          `).join('') : `<div class="text-xs text-stone-400">No active promo codes right now.</div>`}
+        </div>
+
+        <div class="space-y-2 pt-2 border-t border-stone-100">
+          <div class="text-[11px] font-extrabold uppercase tracking-wider text-amber-900">⚡ Chef's Signature Combos (1-Tap Add)</div>
+          ${pairings.length ? pairings.map(p => {
+            const resolved = p.itemIds.map(id => items.find(i => String(i.id) === String(id))).filter(Boolean);
+            const regSum = resolved.reduce((s, i) => s + Number(i.price || 0), 0);
+            const finalP = (Number(p.comboPrice || 0) > 0 && Number(p.comboPrice) < regSum) ? Number(p.comboPrice) : regSum;
+            const save = Math.max(0, regSum - finalP);
+            const out = resolved.some(i => i.stock === 'sold_out');
+            return `
+              <div class="p-3 rounded-2xl bg-amber-50/80 border border-amber-200 flex items-center justify-between gap-2">
+                <div class="min-w-0">
+                  <div class="font-extrabold text-xs text-stone-900 truncate">${API.escapeHTML(p.title)}</div>
+                  <div class="text-[11px] font-mono text-amber-900 font-bold">₹${finalP} ${save > 0 ? `<span class="text-emerald-700">(Save ₹${save})</span>` : ''}</div>
+                </div>
+                <button type="button" ${out ? 'disabled' : ''} onclick="addComboFromOffersSheet('${API.escapeHTML(String(p.id))}')"
+                  class="px-3.5 py-1.5 rounded-xl ${out ? 'bg-stone-200 text-stone-400' : 'bg-amber-600 hover:bg-amber-700 text-white'} text-xs font-extrabold shrink-0">
+                  ${out ? 'Sold Out' : '+ Add'}
+                </button>
+              </div>
+            `;
+          }).join('') : `<div class="text-xs text-stone-400">No combo deals active right now.</div>`}
+        </div>
+      `;
+    }
+    pushMobileSheetHistoryState('offers');
+    openModal('modal-mobile-offers');
+  };
+
+  window.handleMobileNavTab = function (tab) {
+    closeMobileCheckoutSheet();
+    setActiveMobileBottomNav(tab);
+    if (tab === 'home') {
+      selectedCategory = 'all';
+      selectedDietary = 'All';
+      renderCategoryTabs();
+      renderDietaryFilters();
+      renderBuyerMenu();
+      triggerMenuFadeTransition();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } else if (tab === 'categories') {
+      openMobileCategoriesSheet();
+    } else if (tab === 'orders') {
+      const buyer = getActiveBuyer();
+      if (buyer) {
+        openBuyerProfileModal();
+        setTimeout(() => {
+          document.getElementById('profile-orders-list')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }, 120);
+      } else {
+        const tkInp = document.getElementById('token-lookup-input');
+        if (tkInp) {
+          tkInp.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          setTimeout(() => tkInp.focus(), 250);
+        }
+      }
+    } else if (tab === 'offers') {
+      openMobileOffersSheet();
+    } else if (tab === 'profile') {
+      const buyer = getActiveBuyer();
+      if (buyer) openBuyerProfileModal();
+      else openBuyerLoginModal();
+    }
+  };
+
+  // Mobile Android Keyboard Guard: hide fixed bottom nav & floating cart while typing inside inputs
+  document.addEventListener('focusin', (e) => {
+    if (window.innerWidth >= 1024) return;
+    const tag = e.target && e.target.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') {
+      document.body.classList.add('d2k-kbd-open');
+    }
+  });
+  document.addEventListener('focusout', () => {
+    setTimeout(() => {
+      const tag = document.activeElement && document.activeElement.tagName;
+      if (tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT') {
+        document.body.classList.remove('d2k-kbd-open');
+      }
+    }, 120);
+  });
+
+  // PWA Add-to-Home-Screen Setup (Chrome/Android native prompt + iOS Safari helper)
+  function showPwaInstallBannerIfEligible(isIosHint = false) {
+    try {
+      const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+      if (isStandalone) return;
+      const dismissedAt = Number(localStorage.getItem('d2k_pwa_dismissed_at') || 0);
+      if (dismissedAt && (Date.now() - dismissedAt) < 7 * 24 * 60 * 60 * 1000) return;
+      const bnr = document.getElementById('pwa-install-banner');
+      const sub = document.getElementById('pwa-install-sub');
+      if (!bnr) return;
+      if (isIosHint && sub) {
+        sub.textContent = 'Tap Share (⬆️) → "Add to Home Screen" for app icon';
+      }
+      bnr.classList.remove('hidden');
+    } catch (_) {}
+  }
+
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredPwaPrompt = e;
+    showPwaInstallBannerIfEligible(false);
+  });
+
+  window.triggerPwaInstallPrompt = async function () {
+    if (deferredPwaPrompt) {
+      deferredPwaPrompt.prompt();
+      try {
+        const choice = await deferredPwaPrompt.userChoice;
+        if (choice && choice.outcome === 'accepted') {
+          document.getElementById('pwa-install-banner')?.classList.add('hidden');
+          showToast('📲 DAILY2KART App installed on your Home Screen!', 'success');
+        }
+      } catch (_) {}
+      deferredPwaPrompt = null;
+    } else {
+      showToast('In browser menu (⋮ or Share ⬆️), tap "Add to Home Screen"!', 'info');
+    }
+  };
+
+  window.dismissPwaInstallBanner = function () {
+    try { localStorage.setItem('d2k_pwa_dismissed_at', String(Date.now())); } catch (_) {}
+    document.getElementById('pwa-install-banner')?.classList.add('hidden');
+  };
+
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('sw.js').catch(() => {});
+      const isIos = /iPhone|iPad|iPod/i.test(navigator.userAgent || '');
+      if (isIos) showPwaInstallBannerIfEligible(true);
+    });
+  }
+
   window.addEventListener('DOMContentLoaded', () => {
     applyBuyerThemeColors();
     checkGatewayReturnParamsOnLoad();
@@ -3813,14 +4247,27 @@
     restoreCartStateFromStorage(buyer);
     if (buyer) applyBuyerPrefsToTray(buyer);
 
-    if (!sessionStorage.getItem('d2k_site_opened_v77')) {
-      sessionStorage.setItem('d2k_site_opened_v77', '1');
-      showCafePourLoader('Welcome to DAILY2KART', 'Loading fresh menu & live tokens...', 3000);
+    if (!sessionStorage.getItem('d2k_site_opened_v95')) {
+      sessionStorage.setItem('d2k_site_opened_v95', '1');
+      showCafePourLoader('Welcome to DAILY2KART', 'Loading fresh menu & live tokens...', 1400);
+    }
+    if (!(API.getState().items || []).length) {
+      renderBuyerMenuSkeleton();
     }
     API.startAutoSync({
       role: 'syncBuyer',
       intervalMs: CFG.BUYER_SYNC_INTERVAL_MS,
-      onUpdate: (_st, meta) => { syncBuyerUI(); if (meta && meta.source === 'cloud') applyBuyerDeepLinkParams(true); },
+      onUpdate: (_st, meta) => {
+        syncBuyerUI();
+        if (meta && meta.source === 'cloud') {
+          if (!buyerInitialCloudLoaded) {
+            buyerInitialCloudLoaded = true;
+            const elapsed = Date.now() - cafeLoaderShownAt;
+            if (elapsed >= 700) hideCafePourLoader();
+          }
+          applyBuyerDeepLinkParams(true);
+        }
+      },
       onStatusChange: (status, detail) => {
         const pill = document.getElementById('buyer-sync-badge');
         const txt = document.getElementById('buyer-sync-text');

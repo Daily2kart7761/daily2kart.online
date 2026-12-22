@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.93 - LIVE)
+ * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.95 - LIVE)
  * ============================================================================
  */
 
@@ -46,16 +46,85 @@
     return getAuthToken('admin') || getAuthToken('delivery') || getAuthToken('staff') || getAuthToken('buyer') || '';
   }
 
+  function isDotLottiePath(rawUrl) {
+    const clean = String(rawUrl || '').trim().split('?')[0].toLowerCase();
+    return clean.endsWith('.lottie');
+  }
+
+  function isLocalAssetPath(rawUrl) {
+    const clean = String(rawUrl || '').trim();
+    if (!clean) return false;
+    if (/^(\.\/|\/)?assets\//i.test(clean)) return true;
+    if (!/^https?:\/\//i.test(clean) && /\.(json|lottie)(\?.*)?$/i.test(clean)) return true;
+    try {
+      if (/^https?:\/\//i.test(clean) && window.location && clean.startsWith(window.location.origin)) return true;
+    } catch (_) {}
+    return false;
+  }
+
+  function buildEncodedAssetUrl(rawUrl, bustCache = true) {
+    const clean = String(rawUrl || '').trim();
+    if (!clean) return '';
+    const encoded = encodeURI(clean);
+    if (!bustCache) return encoded;
+    const sep = encoded.includes('?') ? '&' : '?';
+    return `${encoded}${sep}v=62095`;
+  }
+
+  async function probeLocalAssetExists(rawUrl) {
+    const url = buildEncodedAssetUrl(rawUrl, true);
+    if (!url) return false;
+    try {
+      const res = await fetch(url, { method: 'GET', cache: 'no-cache' });
+      if (!res.ok) return false;
+      const ct = String(res.headers.get('content-type') || '').toLowerCase();
+      // Guard against Netlify SPA fallback returning index.html with 200 OK for missing files!
+      if (ct.includes('text/html')) return false;
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   async function fetchLottieJson(rawUrl) {
     const clean = String(rawUrl || '').trim();
     if (!clean) return { ok: false, error: 'Empty Lottie URL' };
+
+    // 1. Direct .lottie (dotLottie) static asset path (instant load!)
+    if (isDotLottiePath(clean)) {
+      if (isLocalAssetPath(clean)) {
+        const exists = await probeLocalAssetExists(clean);
+        if (!exists) return { ok: false, error: `File not found in assets/: ${clean}` };
+      }
+      return { ok: true, format: 'dotlottie', src: buildEncodedAssetUrl(clean, true) };
+    }
+
+    // 2. Direct Local assets/*.json (instant ~30ms fetch, bypasses Apps Script proxy!)
+    if (isLocalAssetPath(clean)) {
+      try {
+        const res = await fetch(buildEncodedAssetUrl(clean, true), { method: 'GET', cache: 'no-cache' });
+        const ct = String(res.headers.get('content-type') || '').toLowerCase();
+        if (!res.ok || ct.includes('text/html')) {
+          return { ok: false, error: `Local JSON not found: ${clean}` };
+        }
+        const parsed = await res.json();
+        if (parsed && typeof parsed === 'object' && parsed.layers) {
+          return { ok: true, format: 'json', lottie: parsed };
+        }
+        return { ok: false, error: 'Invalid Lottie JSON structure in ' + clean };
+      } catch (err) {
+        return { ok: false, error: err.message };
+      }
+    }
+
+    // 3. Google Drive / External .json via 6-hour localStorage cache + Apps Script Proxy
     const cacheKey = (K.LOTTIE_CACHE || 'cc_erp_lottie_json_cache_v6') + '_' + clean.slice(-36);
     try {
       const cachedRaw = localStorage.getItem(cacheKey);
       if (cachedRaw) {
         const cObj = JSON.parse(cachedRaw);
         if (cObj && cObj.lottie && (Date.now() - Number(cObj.savedAt || 0)) < 6 * 60 * 60 * 1000) {
-          return { ok: true, lottie: cObj.lottie, cached: true };
+          return { ok: true, format: 'json', lottie: cObj.lottie, cached: true };
         }
       }
     } catch (_) {}
@@ -67,7 +136,7 @@
         const json = await res.json();
         if (json && json.ok && json.lottie) {
           try { localStorage.setItem(cacheKey, JSON.stringify({ savedAt: Date.now(), lottie: json.lottie })); } catch (_) {}
-          return { ok: true, lottie: json.lottie };
+          return { ok: true, format: 'json', lottie: json.lottie };
         }
         return { ok: false, error: (json && json.error) || 'Could not load Drive Lottie JSON' };
       } catch (err) {
@@ -2303,6 +2372,10 @@
     getAuthToken,
     clearAuthToken,
     fetchLottieJson,
+    isDotLottiePath,
+    isLocalAssetPath,
+    buildEncodedAssetUrl,
+    probeLocalAssetExists,
     normalizeGPhotoUrl,
     parseItemPhotos,
     isImageUrl,
