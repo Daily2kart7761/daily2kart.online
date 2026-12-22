@@ -1,3 +1,4 @@
+/api/cashfree-webhook  /.netlify/functions/cashfree-webhook  200
 /staff       /staff/index.html               200
 /staff/*     /staff/index.html               200
 /attendance  /staff/index.html               200

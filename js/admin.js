@@ -4124,9 +4124,19 @@
     }
   };
 
+  function getCashfreeWebhookProxyUrl() {
+    try {
+      const origin = (window.location && window.location.origin && /^https?:/i.test(window.location.origin))
+        ? window.location.origin
+        : 'https://daily2kart.online';
+      return `${origin}/api/cashfree-webhook`;
+    } catch (_) {
+      return 'https://daily2kart.online/api/cashfree-webhook';
+    }
+  }
+
   window.copyCashfreeWebhookUrl = async function () {
-    const url = (API.getGasUrl() || '').trim();
-    if (!url) { showToast('Configure GAS Web App URL first', 'error'); return; }
+    const url = getCashfreeWebhookProxyUrl();
     try {
       if (navigator.clipboard && navigator.clipboard.writeText) {
         await navigator.clipboard.writeText(url);
@@ -4994,7 +5004,7 @@
     }
     updateCashfreeModeUiHints(cfModeSel ? cfModeSel.value : normMode);
     const whUrlInp = document.getElementById('bs-cf-webhook-url');
-    if (whUrlInp) whUrlInp.value = API.getGasUrl() || '';
+    if (whUrlInp) whUrlInp.value = getCashfreeWebhookProxyUrl();
 
     populateThemeStudioInputs(st);
     populateWhatsappAlertsInputs(st);
