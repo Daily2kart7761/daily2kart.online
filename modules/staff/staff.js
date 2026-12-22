@@ -21,31 +21,25 @@
     });
   }
 
-  function raceStaffGeo(requests) {
-    return new Promise((resolve, reject) => {
-      let settled = false;
-      let errCount = 0;
-      let firstErr = null;
-      requests.forEach(opts => {
-        navigator.geolocation.getCurrentPosition(
-          pos => {
-            if (!settled && pos && pos.coords) {
-              settled = true;
-              resolve(pos);
-            }
-          },
-          err => {
-            if (!firstErr) firstErr = err;
-            errCount += 1;
-            if (!settled && errCount >= requests.length) {
-              settled = true;
-              reject(firstErr || new Error('Geolocation failed'));
-            }
-          },
-          opts
-        );
-      });
-    });
+  async function resolveStaffGeoSequential() {
+    if (navigator.permissions && navigator.permissions.query) {
+      try {
+        const perm = await navigator.permissions.query({ name: 'geolocation' });
+        if (perm && perm.state === 'denied') {
+          const e = new Error('Location permission denied');
+          e.code = 1;
+          throw e;
+        }
+      } catch (permErr) {
+        if (permErr && permErr.code === 1) throw permErr;
+      }
+    }
+    try {
+      return await getPositionOnce({ enableHighAccuracy: false, timeout: 8000, maximumAge: 300000 });
+    } catch (err1) {
+      if (err1 && err1.code === 1) throw err1;
+      return await getPositionOnce({ enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 });
+    }
   }
 
   async function reverseGeocodeStaffPin(lat, lng) {
@@ -97,10 +91,7 @@
     }
 
     try {
-      const bestPos = await raceStaffGeo([
-        { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 },
-        { enableHighAccuracy: false, timeout: 12000, maximumAge: 300000 }
-      ]);
+      const bestPos = await resolveStaffGeoSequential();
 
       const lat = Number(bestPos.coords.latitude).toFixed(6);
       const lng = Number(bestPos.coords.longitude).toFixed(6);

@@ -197,12 +197,17 @@
             <div id="cart-delivery-login-hint" class="text-[11px] font-bold text-indigo-800 bg-indigo-50 border border-indigo-200 rounded-lg px-2.5 py-1.5">
               🔐 Delivery requires Login, 10-digit Phone &amp; Full Address
             </div>
-            <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-1.5">
               <button type="button" id="btn-capture-gps" onclick="captureGpsLocation()"
-                class="w-full py-2 px-3 rounded-xl bg-sky-600 hover:bg-sky-700 active:scale-[0.99] text-white text-xs font-extrabold shadow-sm transition flex items-center justify-center gap-1.5">
+                class="flex-1 py-2 px-3 rounded-xl bg-sky-600 hover:bg-sky-700 active:scale-[0.99] text-white text-xs font-extrabold shadow-sm transition flex items-center justify-center gap-1.5">
                 <span>📍 Use Current GPS Location</span>
               </button>
+              <a href="https://maps.google.com" target="_blank" rel="noopener noreferrer" title="Open Google Maps to copy your pin link"
+                class="py-2 px-2.5 rounded-xl bg-white hover:bg-stone-100 text-sky-800 border border-sky-300 text-xs font-extrabold shadow-sm shrink-0">
+                🗺️ Maps
+              </a>
             </div>
+            <div id="cart-gps-error-hint" class="hidden px-2.5 py-1.5 rounded-lg bg-rose-50 border border-rose-200 text-[11px] font-semibold text-rose-800 leading-snug"></div>
             <div id="cart-gps-status-bar" class="hidden flex flex-wrap items-center justify-between gap-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-[11px]">
               <span id="cart-gps-status-text" class="font-semibold text-emerald-900">✅ GPS Location Ready</span>
               <a id="cart-gps-map-link" href="#" target="_blank" rel="noopener noreferrer"
@@ -210,7 +215,7 @@
             </div>
             <input id="cart-route-name" type="text" placeholder="Area / Route Zone (e.g. Station Road, PIN 721301)"
               class="w-full px-2.5 py-1.5 rounded-lg border border-stone-200 bg-white text-xs" />
-            <textarea id="cart-delivery-address" rows="2" placeholder="Or type delivery address (House/Flat No, Road, Area, PIN) *"
+            <textarea id="cart-delivery-address" rows="2" oninput="handleAddressMapLinkPaste(this.value)" placeholder="Type delivery address or paste Google Maps Pin Link *"
               class="w-full px-2.5 py-1.5 rounded-lg border border-stone-200 bg-white text-xs"></textarea>
           </div>
         </div>

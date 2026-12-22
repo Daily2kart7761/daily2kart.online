@@ -20,7 +20,7 @@
 <body class="text-stone-900 min-h-screen flex flex-col selection:bg-amber-300 selection:text-amber-950">
 
   <div id="toast-container" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-[calc(100%-2rem)] pointer-events-none"></div>
-  <!-- PERSISTENT 30-SECOND IDLE AUTO-LOCK COUNTDOWN BAR (V6.20.96) -->
+  <!-- PERSISTENT 30-SECOND IDLE AUTO-LOCK COUNTDOWN BAR (V6.20.97) -->
   <div id="admin-idle-warning-bar" class="hidden fixed top-3 left-1/2 -translate-x-1/2 z-[75] max-w-md w-[calc(100%-1.5rem)] bg-stone-950 text-amber-100 border-2 border-amber-400 rounded-2xl px-4 py-3 shadow-2xl flex items-center justify-between gap-3">
     <div class="text-xs font-extrabold leading-snug">
       ⏳ No activity — locking Admin ERP in <span id="admin-idle-countdown-sec" class="font-mono text-amber-300 text-sm">30</span>s
@@ -38,7 +38,7 @@
         <div class="w-14 h-14 rounded-2xl bg-gradient-to-br from-amber-400 to-orange-600 text-white flex items-center justify-center text-2xl mx-auto shadow-lg">🔐</div>
         <h1 class="text-xl font-extrabold text-stone-900">Admin ERP Portal</h1>
         <p class="text-xs text-stone-500">Enter 8-char Admin Passcode to unlock (Server Verified)</p>
-        <p class="text-[10px] font-mono text-amber-700 font-bold">Build: V6.20.96 • DAILY2KART ERP Security Shield</p>
+        <p class="text-[10px] font-mono text-amber-700 font-bold">Build: V6.20.97 • DAILY2KART ERP Security Shield</p>
       </div>
 
       <div class="space-y-2.5">
@@ -70,7 +70,7 @@
           <div class="flex items-center gap-2">
             <span id="admin-header-title" class="font-extrabold text-sm sm:text-base tracking-tight truncate">DAILY2KART ERP</span>
             <span id="active-admin-badge" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">Owner</span>
-            <span id="admin-version-badge" class="px-2 py-0.5 rounded-full text-[10px] font-mono font-extrabold bg-amber-400/20 text-amber-200 border border-amber-300/30">V6.20.96</span>
+            <span id="admin-version-badge" class="px-2 py-0.5 rounded-full text-[10px] font-mono font-extrabold bg-amber-400/20 text-amber-200 border border-amber-300/30">V6.20.97</span>
             <span id="admin-sandbox-mode-badge" class="hidden px-2 py-0.5 rounded-full text-[10px] font-mono font-extrabold bg-rose-600 text-white border border-rose-300 animate-pulse">🧪 SANDBOX MODE</span>
           </div>
           <div class="text-[11px] text-amber-200/80">3s Real-Time Cloud Sync Active</div>
@@ -906,6 +906,19 @@
             <div class="flex items-center justify-between gap-2 pt-1">
               <span id="cf-health-status-badge" class="cf-health-status-idle">Ready to test Cashfree PRODUCTION connection</span>
             </div>
+          </div>
+
+          <div class="p-4 rounded-2xl bg-indigo-50/70 border border-indigo-200 space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h4 class="font-extrabold text-sm text-stone-900">🔗 Cashfree Server-to-Server Webhook URL (Zero-Miss Auto Confirm)</h4>
+                <p class="text-[11px] text-stone-600">Paste this URL in Cashfree Dashboard → Developers → Webhooks (select <strong>PAYMENT_SUCCESS_WEBHOOK</strong>)</p>
+              </div>
+              <button type="button" onclick="copyCashfreeWebhookUrl()" class="px-3 py-1.5 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white text-xs font-extrabold shadow-sm">
+                📋 Copy Webhook URL
+              </button>
+            </div>
+            <input id="bs-cf-webhook-url" type="text" readonly class="w-full px-3 py-2 rounded-xl border border-indigo-200 bg-white font-mono text-[11px] text-stone-700 select-all" />
           </div>
         </div>
 

@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.96 - LIVE)
+ * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.97 - LIVE)
  * ============================================================================
  */
 
@@ -68,7 +68,7 @@
     const encoded = encodeURI(clean);
     if (!bustCache) return encoded;
     const sep = encoded.includes('?') ? '&' : '?';
-    return `${encoded}${sep}v=62096`;
+    return `${encoded}${sep}v=62097`;
   }
 
   async function probeLocalAssetExists(rawUrl) {
@@ -763,7 +763,7 @@
   }
 
   function enqueueOfflineMutation(action, payload) {
-    if (!action || ['createPaymentSession', 'verifyPaymentSession', 'testCashfreeConnection', 'sendBuyerResetOtp', 'verifyBuyerResetOtp', 'cleanupLegacyCodDuplicates', 'adminLogin', 'riderLogin', 'staffLogin', 'buyerLogin', 'getLottieJson', 'generateOrderBillPdf', 'testTelegramAlert', 'refundOrderToWallet', 'issueWalletCashback', 'toggleBuyerWalletStatus', 'expireWalletCashbackNow'].includes(action)) {
+    if (!action || ['createPaymentSession', 'verifyPaymentSession', 'reconcileAwaitingPayments', 'testCashfreeConnection', 'sendBuyerResetOtp', 'verifyBuyerResetOtp', 'cleanupLegacyCodDuplicates', 'adminLogin', 'riderLogin', 'staffLogin', 'buyerLogin', 'getLottieJson', 'generateOrderBillPdf', 'testTelegramAlert', 'refundOrderToWallet', 'issueWalletCashback', 'toggleBuyerWalletStatus', 'expireWalletCashbackNow'].includes(action)) {
       return;
     }
     const q = getOfflineOutbox();

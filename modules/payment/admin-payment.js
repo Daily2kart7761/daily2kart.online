@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * modules/payment/admin-payment.js — ADMIN PAYMENT HEALTH CHECK & MODE HELPERS (V6.20.96)
+ * modules/payment/admin-payment.js — ADMIN PAYMENT HEALTH CHECK & MODE HELPERS (V6.20.97)
  * ============================================================================
  */
 

@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.96 - LIVE)
+ * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.97 - LIVE)
  * ============================================================================
  */
 
@@ -293,7 +293,7 @@
 
 
   window.backupDatabaseJson = function () {
-    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.96', state: API.getState() };
+    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.97', state: API.getState() };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -3081,7 +3081,7 @@
       : `<span class="px-2 py-0.5 rounded bg-rose-100 text-rose-800 font-mono text-[10px]">⚠️ Wallet Diff ₹${wRecon.diff.toFixed(2)} (Buyers ₹${wRecon.buyersSum.toFixed(2)} vs LDG-15 ₹${wRecon.ldg15Bal.toFixed(2)})</span>`;
     banner.innerHTML = (isMatched
       ? `<span>✅ GOLDEN CHECK PASSED: Voucher Total Dr (₹${tb.totalVoucherDr.toFixed(2)}) == Total Cr (₹${tb.totalVoucherCr.toFixed(2)})</span><span class="font-mono">Closing Dr: ₹${tb.grandCloseDr.toFixed(2)} | Cr: ₹${tb.grandCloseCr.toFixed(2)}</span>`
-      : `<span>⚠️ LEGACY UNBALANCED VOUCHERS FOUND (${tb.unbalancedVouchers.length}): Voucher Dr ₹${tb.totalVoucherDr.toFixed(2)} vs Cr ₹${tb.totalVoucherCr.toFixed(2)} (Diff: ₹${tb.voucherDiff.toFixed(2)})</span><span class="font-mono text-[11px]">New V6.20.96 vouchers enforce Dr == Cr</span>`) + `<div class="w-full pt-1">${wBadge}</div>`;
+      : `<span>⚠️ LEGACY UNBALANCED VOUCHERS FOUND (${tb.unbalancedVouchers.length}): Voucher Dr ₹${tb.totalVoucherDr.toFixed(2)} vs Cr ₹${tb.totalVoucherCr.toFixed(2)} (Diff: ₹${tb.voucherDiff.toFixed(2)})</span><span class="font-mono text-[11px]">New V6.20.97 vouchers enforce Dr == Cr</span>`) + `<div class="w-full pt-1">${wBadge}</div>`;
 
     body.innerHTML = `
       <div class="overflow-x-auto border border-stone-200 rounded-xl">
@@ -3133,7 +3133,7 @@
       </div>
       ${tb.unbalancedVouchers.length ? `
         <div class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-[11px] space-y-1">
-          <div class="font-extrabold text-amber-950">Historical Single-Leg / Unbalanced Vouchers (Pre-V6.20.96):</div>
+          <div class="font-extrabold text-amber-950">Historical Single-Leg / Unbalanced Vouchers (Pre-V6.20.97):</div>
           <div class="font-mono text-stone-700 max-h-28 overflow-y-auto">
             ${tb.unbalancedVouchers.slice(0, 20).map(v => `<div>${API.escapeHTML(v.date)} • <strong>${API.escapeHTML(v.voucherNo)}</strong> — Dr: ₹${v.dr.toFixed(2)} | Cr: ₹${v.cr.toFixed(2)}</div>`).join('')}
           </div>
@@ -3158,7 +3158,7 @@
         </div>
       </div>
       <div class="${isMatched ? 'badge-ok' : 'badge-warn'}">
-        ${isMatched ? 'GOLDEN CHECK PASSED: Total Dr == Total Cr' : `LEGACY MISMATCH: Diff &#8377;${tb.voucherDiff.toFixed(2)} (${tb.unbalancedVouchers.length} pre-V6.20.96 vouchers)`}
+        ${isMatched ? 'GOLDEN CHECK PASSED: Total Dr == Total Cr' : `LEGACY MISMATCH: Diff &#8377;${tb.voucherDiff.toFixed(2)} (${tb.unbalancedVouchers.length} pre-V6.20.97 vouchers)`}
       </div>
       <table>
         <thead>
@@ -3951,9 +3951,12 @@
     });
 
     const st = API.getState();
-    const statuses = ['All', 'Pending', 'Preparing', 'Ready', 'Out for Delivery', 'Delivered', 'Completed', 'Cancelled', 'Returned'];
-    document.getElementById('orders-status-pills').innerHTML = statuses.map(s => `
-      <button onclick="setOrderStatusFilter('${s}')" class="px-2.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap ${orderStatusFilter === s ? 'bg-amber-600 text-white' : 'bg-stone-100 text-stone-600 hover:bg-stone-200'}">${s}</button>
+    const awaitingUpiCount = (st.orders || []).filter(o => o.status === 'Awaiting Payment').length;
+    const statuses = ['All', 'Awaiting Payment', 'Pending', 'Preparing', 'Ready', 'Out for Delivery', 'Delivered', 'Completed', 'Cancelled', 'Returned'];
+    document.getElementById('orders-status-pills').innerHTML =
+      (awaitingUpiCount > 0 ? `<button type="button" id="btn-reconcile-all-upi" onclick="reconcileAllAwaitingUpiFromAdmin()" class="px-3 py-1.5 rounded-xl text-xs font-extrabold whitespace-nowrap bg-sky-700 hover:bg-sky-800 text-white shadow-sm">🔄 Verify Cashfree (${awaitingUpiCount})</button>` : '') +
+      statuses.map(s => `
+      <button onclick="setOrderStatusFilter('${s}')" class="px-2.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap ${orderStatusFilter === s ? 'bg-amber-600 text-white' : 'bg-stone-100 text-stone-600 hover:bg-stone-200'}">${s}${s === 'Awaiting Payment' && awaitingUpiCount > 0 ? ` (${awaitingUpiCount})` : ''}</button>
     `).join('');
 
     let orders = [...st.orders];
@@ -3979,7 +3982,9 @@
 
     grid.innerHTML = pageOrders.map(o => {
       let quickBtn = '';
-      if (o.status === 'Pending') {
+      if (o.status === 'Awaiting Payment') {
+        quickBtn = `<button type="button" onclick="verifyAwaitingOrderFromAdmin('${API.escapeHTML(String(o.id))}', this)" class="px-3 py-1.5 rounded-xl bg-sky-700 hover:bg-sky-800 text-white text-xs font-extrabold shadow-sm transition">🔄 Verify Cashfree UPI</button>`;
+      } else if (o.status === 'Pending') {
         quickBtn = `<button type="button" onclick="changeOrderStatusAction('${o.id}', 'Preparing')" class="px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-extrabold transition">Start Preparing →</button>`;
       } else if (o.status === 'Preparing') {
         quickBtn = `<button type="button" onclick="changeOrderStatusAction('${o.id}', 'Ready')" class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold transition">Mark Ready 🔔</button>`;
@@ -4053,7 +4058,7 @@
 
             <div class="flex items-center gap-2">
               <select onchange="changeOrderStatusAction('${o.id}', this.value)" class="flex-1 px-2.5 py-2 rounded-xl border border-stone-300 bg-stone-50 text-xs font-bold">
-                ${['Pending', 'Preparing', 'Ready', 'Out for Delivery', 'Delivered', 'Completed', 'Cancelled', 'Returned'].map(stOpt => `
+                ${['Awaiting Payment', 'Pending', 'Preparing', 'Ready', 'Out for Delivery', 'Delivered', 'Completed', 'Cancelled', 'Returned'].map(stOpt => `
                   <option value="${stOpt}" ${o.status === stOpt ? 'selected' : ''}>Status: ${stOpt}</option>
                 `).join('')}
               </select>
@@ -4072,6 +4077,67 @@
     const admin = getActiveAdmin();
     await API.pushMutation('updateOrderStatus', { orderId, status: newStatus, processedBy: admin ? admin.name : 'Admin' });
     showToast(`Order marked ${newStatus}`, 'success');
+  };
+
+  window.verifyAwaitingOrderFromAdmin = async function (orderId, btnEl) {
+    const ord = (API.getState().orders || []).find(o => String(o.id) === String(orderId));
+    if (!ord) { showToast('Order not found', 'error'); return; }
+    if (btnEl) { btnEl.disabled = true; btnEl.textContent = '⏳ Checking Cashfree...'; }
+    try {
+      const res = await API.pushMutation('verifyPaymentSession', {
+        orderId: ord.id,
+        cfOrderId: ord.cfOrderId || ''
+      });
+      const info = (res && res.result) || res || {};
+      if (info && info.verified) {
+        await API.pullFromCloud('syncAdmin');
+        renderAllModules();
+        showSuccessOkPopup('UPI Verified ✔', `Token #${ord.token} confirmed PAID! Status updated to Pending${info.utrNo ? ` (UTR: ${info.utrNo})` : ''}.`);
+      } else {
+        const msg = info.reason || info.error || (info.orderStatus ? `Cashfree status: ${info.orderStatus}` : 'Not paid yet at Cashfree');
+        showToast(`Token #${ord.token}: ${msg}`, 'info');
+      }
+    } catch (err) {
+      showToast('Verify failed: ' + err.message, 'error');
+    } finally {
+      if (btnEl) { btnEl.disabled = false; btnEl.textContent = '🔄 Verify Cashfree UPI'; }
+    }
+  };
+
+  window.reconcileAllAwaitingUpiFromAdmin = async function () {
+    const btn = document.getElementById('btn-reconcile-all-upi');
+    if (btn) { btn.disabled = true; btn.textContent = '⏳ Checking...'; }
+    try {
+      const res = await API.pushMutation('reconcileAwaitingPayments', {});
+      const info = (res && res.result) || res || {};
+      await API.pullFromCloud('syncAdmin');
+      renderAllModules();
+      if (Number(info.confirmed || 0) > 0) {
+        showSuccessOkPopup('Auto-Confirmed ✔', `Verified ${info.checked || 0} awaiting order(s) — ${info.confirmed} confirmed PAID & moved to Pending!`);
+      } else {
+        showToast(`Checked ${info.checked || 0} linked awaiting order(s): none paid at Cashfree yet.`, 'info');
+      }
+    } catch (err) {
+      showToast('Reconcile error: ' + err.message, 'error');
+    } finally {
+      if (btn) { btn.disabled = false; }
+    }
+  };
+
+  window.copyCashfreeWebhookUrl = async function () {
+    const url = (API.getGasUrl() || '').trim();
+    if (!url) { showToast('Configure GAS Web App URL first', 'error'); return; }
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(url);
+      } else {
+        const inp = document.getElementById('bs-cf-webhook-url');
+        if (inp) { inp.select(); document.execCommand('copy'); }
+      }
+      showToast('📋 Cashfree Webhook URL copied! Paste in Cashfree Developers → Webhooks.', 'success');
+    } catch (_) {
+      prompt('Copy Cashfree Webhook URL:', url);
+    }
   };
 
   window.togglePinOrderAction = async function (orderId) { await API.pushMutation('togglePinOrder', { orderId }); };
@@ -4927,6 +4993,8 @@
       cfModeSel.value = normMode;
     }
     updateCashfreeModeUiHints(cfModeSel ? cfModeSel.value : normMode);
+    const whUrlInp = document.getElementById('bs-cf-webhook-url');
+    if (whUrlInp) whUrlInp.value = API.getGasUrl() || '';
 
     populateThemeStudioInputs(st);
     populateWhatsappAlertsInputs(st);
@@ -6603,31 +6671,25 @@
     });
   }
 
-  function raceOutletGeo(requests) {
-    return new Promise((resolve, reject) => {
-      let settled = false;
-      let errCount = 0;
-      let firstErr = null;
-      requests.forEach(opts => {
-        navigator.geolocation.getCurrentPosition(
-          pos => {
-            if (!settled && pos && pos.coords) {
-              settled = true;
-              resolve(pos);
-            }
-          },
-          err => {
-            if (!firstErr) firstErr = err;
-            errCount += 1;
-            if (!settled && errCount >= requests.length) {
-              settled = true;
-              reject(firstErr || new Error('Geolocation failed'));
-            }
-          },
-          opts
-        );
-      });
-    });
+  async function resolveOutletPositionSequential() {
+    if (navigator.permissions && navigator.permissions.query) {
+      try {
+        const perm = await navigator.permissions.query({ name: 'geolocation' });
+        if (perm && perm.state === 'denied') {
+          const e = new Error('Location permission blocked');
+          e.code = 1;
+          throw e;
+        }
+      } catch (permErr) {
+        if (permErr && permErr.code === 1) throw permErr;
+      }
+    }
+    try {
+      return await getOutletPositionOnce({ enableHighAccuracy: false, timeout: 8000, maximumAge: 300000 });
+    } catch (err1) {
+      if (err1 && err1.code === 1) throw err1;
+      return await getOutletPositionOnce({ enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 });
+    }
   }
 
   window.captureOutletPinForHrm = async function () {
@@ -6636,10 +6698,7 @@
       return;
     }
     try {
-      const pos = await raceOutletGeo([
-        { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 },
-        { enableHighAccuracy: false, timeout: 12000, maximumAge: 300000 }
-      ]);
+      const pos = await resolveOutletPositionSequential();
       const lat = Number(pos.coords.latitude).toFixed(6);
       const lng = Number(pos.coords.longitude).toFixed(6);
       const inp = document.getElementById('hrm-outlet-coords');
@@ -6647,9 +6706,11 @@
       showToast(`Outlet GPS Pin captured: ${lat}, ${lng}`, 'success');
     } catch (err) {
       if (err && err.code === 1) {
-        showToast('Location permission denied. Allow location in browser & try again.', 'error');
+        showToast('🔒 Location blocked! Tap lock icon in address bar → Location → Allow.', 'error');
+      } else if (err && err.code === 2) {
+        showToast('📡 Device/Windows Location Service is OFF. Turn ON Location in Settings.', 'error');
       } else {
-        showToast('Could not read GPS coordinates', 'error');
+        showToast('⏱️ GPS timed out. Move near window or enter Outlet Lat, Lng manually.', 'error');
       }
     }
   };
@@ -7396,7 +7457,7 @@
 
 
   // ==========================================================================
-  // V6.20.96: BUYER WALLET MANAGER, LDG-15 RECONCILIATION, REFUND & DEEP-LINKS
+  // V6.20.97: BUYER WALLET MANAGER, LDG-15 RECONCILIATION, REFUND & DEEP-LINKS
   // ==========================================================================
   window.copyStorefrontDeepLink = async function (paramType, idVal, labelText) {
     const base = window.location.origin || 'https://daily2kart.online';
@@ -7655,7 +7716,7 @@
   };
 
 
-  // Audit-Level Bug Fix (V6.20.96): Expose inline-referenced admin filter/search renderers to window
+  // Audit-Level Bug Fix (V6.20.97): Expose inline-referenced admin filter/search renderers to window
   window.renderAccountingModule = renderAccountingModule;
   window.renderCatalogItems = renderCatalogItems;
   window.renderHrmModule = renderHrmModule;

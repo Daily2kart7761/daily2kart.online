@@ -1,6 +1,6 @@
-// DAILY2KART Lightweight Network-First PWA Service Worker (V6.20.96)
+// DAILY2KART Lightweight Network-First PWA Service Worker (V6.20.97)
 // Ensures Chrome/Android Add-to-Home-Screen install prompt works without ever serving stale HTML/API data.
-const CACHE_NAME = 'd2k-pwa-shell-v62096';
+const CACHE_NAME = 'd2k-pwa-shell-v62097';
 const SHELL_ASSETS = ['manifest.json', 'assets/icon-192.png', 'assets/icon-512.png'];
 
 self.addEventListener('install', (event) => {

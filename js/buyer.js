@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/buyer.js — LUXURY BUYER PORTAL + CASHFREE PG SDK CHECKOUT & REDIRECT (V6.20.96 - LIVE)
+ * js/buyer.js — LUXURY BUYER PORTAL + CASHFREE PG SDK CHECKOUT & REDIRECT (V6.20.97 - LIVE)
  * ============================================================================
  */
 
@@ -1975,50 +1975,36 @@
     }
   }
 
-  function raceGeoPositions(requests) {
-    return new Promise((resolve, reject) => {
-      if (!Array.isArray(requests) || !requests.length) {
-        reject(new Error('No geo requests'));
-        return;
-      }
-      let settled = false;
-      let errCount = 0;
-      let firstErr = null;
-      requests.forEach(opts => {
-        navigator.geolocation.getCurrentPosition(
-          pos => {
-            if (!settled && pos && pos.coords) {
-              settled = true;
-              resolve(pos);
-            }
-          },
-          err => {
-            if (!firstErr) firstErr = err;
-            errCount += 1;
-            if (!settled && errCount >= requests.length) {
-              settled = true;
-              reject(firstErr || new Error('Geolocation failed'));
-            }
-          },
-          opts
-        );
-      });
-    });
-  }
-
-  async function resolveBuyerCoordinatesFast() {
+  async function resolveBuyerCoordinatesSequential() {
     if (!navigator.geolocation) {
-      throw new Error('Geolocation not supported');
+      const e = new Error('GPS location not supported on this browser.');
+      e.code = 0;
+      throw e;
     }
-    return await raceGeoPositions([
-      { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 },
-      { enableHighAccuracy: false, timeout: 12000, maximumAge: 300000 }
-    ]);
+    if (navigator.permissions && navigator.permissions.query) {
+      try {
+        const perm = await navigator.permissions.query({ name: 'geolocation' });
+        if (perm && perm.state === 'denied') {
+          const e = new Error('Location permission denied');
+          e.code = 1;
+          throw e;
+        }
+      } catch (permErr) {
+        if (permErr && permErr.code === 1) throw permErr;
+      }
+    }
+    // Single sequential call: Fast network/Wi-Fi first (<1s indoors & PC), then high-accuracy satellite fallback
+    try {
+      return await getPositionPromise({ enableHighAccuracy: false, timeout: 8000, maximumAge: 300000 });
+    } catch (err1) {
+      if (err1 && err1.code === 1) throw err1;
+      return await getPositionPromise({ enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 });
+    }
   }
 
   async function reverseGeocodeBuyerQuick(lat, lng) {
     const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    const tmr = controller ? setTimeout(() => controller.abort(), 3500) : null;
+    const tmr = controller ? setTimeout(() => controller.abort(), 4500) : null;
     try {
       const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lng)}&zoom=18&addressdetails=1`;
       const res = await fetch(url, {
@@ -2036,16 +2022,46 @@
     }
   }
 
+  window.handleAddressMapLinkPaste = function (rawText) {
+    const txt = String(rawText || '').trim();
+    const bar = document.getElementById('cart-gps-status-bar');
+    const statusTxt = document.getElementById('cart-gps-status-text');
+    const mapLinkEl = document.getElementById('cart-gps-map-link');
+    const errHint = document.getElementById('cart-gps-error-hint');
+
+    const mapMatch = txt.match(/https?:\/\/(?:www\.)?(?:google\.com\/maps|maps\.google\.com|maps\.app\.goo\.gl|goo\.gl\/maps)\S*/i);
+    const coordMatch = txt.match(/(-?\d{1,2}\.\d{4,})\s*,\s*(-?\d{1,3}\.\d{4,})/);
+    let detectedLink = '';
+    if (mapMatch && mapMatch[0]) {
+      detectedLink = mapMatch[0];
+    } else if (coordMatch) {
+      detectedLink = `https://www.google.com/maps?q=${coordMatch[1]},${coordMatch[2]}`;
+    }
+
+    if (detectedLink) {
+      capturedGpsState.gpsLink = detectedLink;
+      if (errHint) errHint.classList.add('hidden');
+      if (bar) bar.classList.remove('hidden');
+      if (mapLinkEl) mapLinkEl.href = detectedLink;
+      if (statusTxt) statusTxt.textContent = '✅ Google Maps Pin Link Attached';
+    }
+  };
+
   window.captureGpsLocation = async function () {
     const btn = document.getElementById('btn-capture-gps');
     const bar = document.getElementById('cart-gps-status-bar');
     const statusTxt = document.getElementById('cart-gps-status-text');
     const mapLinkEl = document.getElementById('cart-gps-map-link');
+    const errHint = document.getElementById('cart-gps-error-hint');
     const addrBox = document.getElementById('cart-delivery-address');
     const routeBox = document.getElementById('cart-route-name');
 
+    if (errHint) { errHint.classList.add('hidden'); errHint.textContent = ''; }
+
     if (!navigator.geolocation) {
-      showToast('GPS location not supported on this browser. Please type address manually.', 'error');
+      const msg = 'GPS not supported on this browser. Tap 🗺️ Maps to copy your pin or type address manually.';
+      if (errHint) { errHint.textContent = msg; errHint.classList.remove('hidden'); }
+      showToast(msg, 'error');
       return;
     }
 
@@ -2055,10 +2071,10 @@
     }
 
     try {
-      const pos = await resolveBuyerCoordinatesFast();
+      const pos = await resolveBuyerCoordinatesSequential();
       const lat = Number(pos.coords.latitude).toFixed(6);
       const lng = Number(pos.coords.longitude).toFixed(6);
-      const accMeters = Math.max(1, Math.round(Number(pos.coords.accuracy || 25)));
+      const accMeters = Math.max(1, Math.round(Number(pos.coords.accuracy || 30)));
       const mapUrl = `https://www.google.com/maps?q=${lat},${lng}`;
 
       capturedGpsState.lat = lat;
@@ -2080,7 +2096,6 @@
       if (statusTxt) statusTxt.textContent = `✅ GPS Pin Ready (${lat}, ${lng} ±${accMeters}m)`;
       showToast(`📍 GPS Pin (${lat}, ${lng}) captured!`, 'success');
 
-      // Upgrade address & route asynchronously without ever failing the captured pin
       reverseGeocodeBuyerQuick(lat, lng).then(geo => {
         if (!geo || !geo.readable) return;
         if (addrBox) {
@@ -2096,9 +2111,13 @@
         capturedGpsState.routeName = (routeBox && routeBox.value.trim()) || geo.routeLabel || '';
       }).catch(() => {});
     } catch (err) {
-      const msg = (err && err.code === 1)
-        ? 'Location permission denied. Please allow location or type address manually.'
-        : 'Could not detect GPS location. Please type delivery address manually.';
+      let msg = '⏱️ GPS timed out indoors. Type address manually or tap 🗺️ Maps & paste your pin link.';
+      if (err && err.code === 1) {
+        msg = '🔒 Location blocked! Tap the lock icon in browser address bar → Location → Allow, then retry.';
+      } else if (err && err.code === 2) {
+        msg = '📡 Device/Windows Location is OFF. Turn ON GPS/Location in phone or PC settings, or tap 🗺️ Maps.';
+      }
+      if (errHint) { errHint.textContent = msg; errHint.classList.remove('hidden'); }
       showToast(msg, 'error');
     } finally {
       if (btn) {
@@ -3126,6 +3145,38 @@
 
   const verifyingOrderIds = new Set();
   const lastAutoVerifyAtByOrder = {};
+  let activeUpiPollTimer = null;
+
+  function savePendingGwOrderMeta(meta) {
+    try {
+      const payload = JSON.stringify({ ...meta, savedAt: Date.now() });
+      sessionStorage.setItem('cc_pending_gw_order', payload);
+      localStorage.setItem('cc_pending_gw_order_last', payload);
+    } catch (_) {}
+  }
+
+  function readPendingGwOrderMeta() {
+    try {
+      const raw = sessionStorage.getItem('cc_pending_gw_order') || localStorage.getItem('cc_pending_gw_order_last') || '{}';
+      const obj = JSON.parse(raw) || {};
+      if (obj.savedAt && (Date.now() - Number(obj.savedAt)) > 30 * 60 * 1000) {
+        clearPendingGwOrderMeta();
+        return {};
+      }
+      return obj;
+    } catch (_) { return {}; }
+  }
+
+  function clearPendingGwOrderMeta() {
+    try {
+      sessionStorage.removeItem('cc_pending_gw_order');
+      localStorage.removeItem('cc_pending_gw_order_last');
+    } catch (_) {}
+    if (activeUpiPollTimer) {
+      clearInterval(activeUpiPollTimer);
+      activeUpiPollTimer = null;
+    }
+  }
 
   function isOrderBeingVerifiedNow(orderId) {
     return verifyingOrderIds.has(String(orderId || '').trim());
@@ -3138,10 +3189,7 @@
     const ordObj = (typeof orderOrId === 'object' && orderOrId)
       ? orderOrId
       : (st.orders || []).find(o => String(o.id) === orderId);
-    const pendingMeta = (() => {
-      try { return JSON.parse(sessionStorage.getItem('cc_pending_gw_order') || '{}') || {}; }
-      catch (_) { return {}; }
-    })();
+    const pendingMeta = readPendingGwOrderMeta();
     const cfOrderId = String(
       opts.cfOrderId ||
       (ordObj && ordObj.cfOrderId) ||
@@ -3155,18 +3203,19 @@
     renderProfileOrdersList();
 
     const maxRetries = Math.max(0, Number(opts.maxRetries || 0));
+    const retryDelayMs = Math.max(1200, Number(opts.retryDelayMs || 2200));
     try {
       for (let attempt = 0; attempt <= maxRetries; attempt++) {
         const res = await API.pushMutation('verifyPaymentSession', { orderId, cfOrderId });
         const info = (res && res.result) || res || {};
         if (info && info.verified) {
-          sessionStorage.removeItem('cc_pending_gw_order');
+          clearPendingGwOrderMeta();
           await API.pullFromCloud('syncBuyer');
           syncBuyerUI();
           return { verified: true, info };
         }
         if (attempt < maxRetries) {
-          await new Promise(r => setTimeout(r, 2200));
+          await new Promise(r => setTimeout(r, retryDelayMs));
         } else {
           return { verified: false, info };
         }
@@ -3178,6 +3227,29 @@
       renderProfileOrdersList();
     }
     return { verified: false };
+  }
+
+  function startSmartUpiBackgroundPoller(order, cfOrderId) {
+    if (activeUpiPollTimer) {
+      clearInterval(activeUpiPollTimer);
+      activeUpiPollTimer = null;
+    }
+    if (!order || !order.id || !cfOrderId) return;
+    let ticks = 0;
+    activeUpiPollTimer = setInterval(async () => {
+      ticks += 1;
+      if (ticks > 6) {
+        clearInterval(activeUpiPollTimer);
+        activeUpiPollTimer = null;
+        return;
+      }
+      const vRes = await verifyOrderPaymentWithServer(order, { cfOrderId, maxRetries: 0 });
+      if (vRes && vRes.verified) {
+        clearPendingGwOrderMeta();
+        closeModal('modal-thank-you-return');
+        window.triggerPaymentSuccessRedirect(order.id, order.token || '');
+      }
+    }, 5000);
   }
 
   window.checkOrderPaymentStatusNow = async function (orderId) {
@@ -3201,18 +3273,32 @@
 
   async function autoVerifyAwaitingOrdersInBackground(force = false) {
     if (!API.hasCloudEndpoint()) return;
+    const pm = readPendingGwOrderMeta();
+    const checkedIds = new Set();
+
+    // 1. Check active pending gateway order (works for BOTH Guest & Logged-In Buyers!)
+    if (pm && pm.orderId && pm.cfOrderId) {
+      const lastAt = Number(lastAutoVerifyAtByOrder[String(pm.orderId)] || 0);
+      if (force || (Date.now() - lastAt) >= 10000) {
+        checkedIds.add(String(pm.orderId));
+        const vRes = await verifyOrderPaymentWithServer(pm.orderId, { cfOrderId: pm.cfOrderId, maxRetries: 0 });
+        if (vRes && vRes.verified) {
+          closeModal('modal-thank-you-return');
+          window.triggerPaymentSuccessRedirect(pm.orderId, pm.token || '');
+          return;
+        }
+      }
+    }
+
+    // 2. Check logged-in buyer's awaiting orders from Order History
     const buyer = getActiveBuyer();
     if (!buyer) return;
     const myAwaiting = getBuyerOrders(buyer).filter(o => {
       if (o.status !== 'Awaiting Payment') return false;
+      if (checkedIds.has(String(o.id))) return false;
       const w = getAwaitingPaymentWindowInfo(o);
       if (w.isExpired) return false;
-      if (!o.cfOrderId) {
-        try {
-          const pm = JSON.parse(sessionStorage.getItem('cc_pending_gw_order') || '{}') || {};
-          if (String(pm.orderId) !== String(o.id) || !pm.cfOrderId) return false;
-        } catch (_) { return false; }
-      }
+      if (!o.cfOrderId) return false;
       const lastAt = Number(lastAutoVerifyAtByOrder[String(o.id)] || 0);
       return force || (Date.now() - lastAt) >= 12000;
     });
@@ -3316,11 +3402,11 @@
       if (gw.provider === 'Cashfree' && payload && payload.paymentSessionId && typeof window.Cashfree === 'function') {
         const cfOrdIdVal = String(payload.cfOrderId || order.cfOrderId || '');
         order.cfOrderId = cfOrdIdVal;
-        sessionStorage.setItem('cc_pending_gw_order', JSON.stringify({
+        savePendingGwOrderMeta({
           orderId: String(order.id || ''),
           token: String(order.token || ''),
           cfOrderId: cfOrdIdVal
-        }));
+        });
 
         const sdkMode = (payload.env === 'sandbox' || isSandboxCfg) ? 'sandbox' : 'production';
         const cfInstance = window.Cashfree({ mode: sdkMode });
@@ -3340,7 +3426,8 @@
             showCafePourLoader('Verifying UPI Payment...', 'Confirming live payment status with Cashfree...', 0);
             const vRes = await verifyOrderPaymentWithServer(order, {
               cfOrderId: cfOrdIdVal,
-              maxRetries: hasPaidHint ? 2 : 1
+              maxRetries: hasPaidHint ? 2 : 1,
+              retryDelayMs: 2200
             });
             hideCafePourLoader();
 
@@ -3349,6 +3436,8 @@
               return;
             }
             window.openThankYouReturnPopup(order);
+            // Keep polling quietly for 30s (every 5s) in case UPI settlement completes a few seconds later!
+            startSmartUpiBackgroundPoller(order, cfOrdIdVal);
           };
 
           if (checkoutPromise && typeof checkoutPromise.then === 'function') {
@@ -3771,7 +3860,7 @@
 
 
   // ==========================================================================
-  // V6.20.96: CLICKABLE BANNERS, URL DEEP-LINKING, SHARE LINKS & WALLET UI
+  // V6.20.97: CLICKABLE BANNERS, URL DEEP-LINKING, SHARE LINKS & WALLET UI
   // ==========================================================================
   window.pauseBannerAutoSlide = function (paused) {
     bannerHoverPaused = Boolean(paused);
@@ -4041,7 +4130,7 @@
 
 
   // ==========================================================================
-  // V6.20.96: BLINKIT / ZEPTO MOBILE APP NAVIGATION, SHEETS, SEARCH, SKELETON & PWA
+  // V6.20.97: BLINKIT / ZEPTO MOBILE APP NAVIGATION, SHEETS, SEARCH, SKELETON & PWA
   // ==========================================================================
   let buyerSearchDebounceTimer = null;
   let activeMobileNavTab = 'home';
@@ -4407,6 +4496,7 @@
   window.addEventListener('DOMContentLoaded', () => {
     applyBuyerThemeColors();
     checkGatewayReturnParamsOnLoad();
+    setTimeout(() => autoVerifyAwaitingOrdersInBackground(false).catch(() => {}), 1500);
     setTimeout(() => applyBuyerDeepLinkParams(false), 180);
     try {
       const vParam = new URLSearchParams(window.location.search || '').get('view');
@@ -4417,8 +4507,8 @@
     restoreCartStateFromStorage(buyer);
     if (buyer) applyBuyerPrefsToTray(buyer);
 
-    if (!sessionStorage.getItem('d2k_site_opened_v96')) {
-      sessionStorage.setItem('d2k_site_opened_v96', '1');
+    if (!sessionStorage.getItem('d2k_site_opened_v97')) {
+      sessionStorage.setItem('d2k_site_opened_v97', '1');
       showCafePourLoader('Welcome to DAILY2KART', 'Loading fresh menu & live tokens...', 1400);
     }
     if (!(API.getState().items || []).length) {
