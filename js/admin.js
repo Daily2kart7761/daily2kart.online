@@ -7124,7 +7124,7 @@
 
     const stg = document.getElementById('admin-lottie-stage');
     const stTxt = document.getElementById('admin-lottie-status');
-    const candidates = lottieUrl ? [lottieUrl] : ['assets/loader.lottie', 'assets/Coffee love.lottie', 'assets/loader.json'];
+    const candidates = lottieUrl ? [lottieUrl] : ['assets/Coffee love.lottie', 'assets/loader.lottie', 'assets/loader.json'];
 
     let played = false;
     let lastErr = '';

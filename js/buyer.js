@@ -146,7 +146,7 @@
       const customUrl = String(lCfg.lottieUrl || '').trim();
       const candidates = customUrl
         ? [customUrl]
-        : ['assets/loader.lottie', 'assets/Coffee love.lottie', 'assets/loader.json'];
+        : ['assets/Coffee love.lottie', 'assets/loader.lottie', 'assets/loader.json'];
       for (let i = 0; i < candidates.length; i++) {
         const res = await API.fetchLottieJson(candidates[i]);
         const stg = document.getElementById('d2k-loader-anim-stage');
