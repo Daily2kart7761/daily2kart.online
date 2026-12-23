@@ -33,5 +33,21 @@
       "type": "image/png",
       "purpose": "maskable"
     }
+  ],
+  "screenshots": [
+    {
+      "src": "assets/screenshot-mobile.png",
+      "sizes": "385x629",
+      "type": "image/png",
+      "form_factor": "narrow",
+      "label": "DAILY2KART Mobile Storefront & Live Cart"
+    },
+    {
+      "src": "assets/screenshot-desktop.png",
+      "sizes": "1014x475",
+      "type": "image/png",
+      "form_factor": "wide",
+      "label": "DAILY2KART Desktop Storefront"
+    }
   ]
 }
