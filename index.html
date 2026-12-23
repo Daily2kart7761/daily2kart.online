@@ -11,7 +11,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>DAILY2KART — Order Online &amp; Live Token Tracker</title>
   <meta name="description" content="Order fresh chai, crispy snacks, momos, cakes &amp; combos online on DAILY2KART with live kitchen token tracking." />
-  <meta name="theme-color" content="#24120a" />
+  <meta name="theme-color" content="#064e3b" />
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="DAILY2KART" />
   <meta property="og:title" content="DAILY2KART — Fresh Order Online &amp; Live Token Tracker" />
@@ -23,37 +23,37 @@
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/lottie-web/5.12.2/lottie.min.js"></script>
   <script type="module" src="https://unpkg.com/@dotlottie/player-component@2.7.12/dist/dotlottie-player.mjs"></script>
   <link rel="stylesheet" href="css/buyer.css" />
   <link rel="stylesheet" href="modules/payment/payment.css" />
   <link rel="stylesheet" href="modules/support/support.css" />
 </head>
-<body class="text-stone-900 min-h-screen flex flex-col pb-36 lg:pb-0 selection:bg-amber-300 selection:text-amber-950">
+<body class="text-slate-900 min-h-screen flex flex-col pb-36 lg:pb-0 selection:bg-emerald-200 selection:text-emerald-950">
 
   <div id="toast-container" class="d2k-toast-stack fixed right-4 z-[65] flex flex-col gap-2 max-w-sm w-[calc(100%-2rem)] pointer-events-none"></div>
 
-  <!-- DYNAMIC BUYER HEADER -->
-  <header class="sticky top-0 z-40 bg-gradient-to-r from-[#1c0e08] via-[#3d1e12] to-[#24120a] text-amber-50 backdrop-blur-md border-b border-amber-500/25 shadow-lg">
+  <!-- DYNAMIC BUYER HEADER (V6.20.98 — FRESH EMERALD & IVORY) -->
+  <header class="sticky top-0 z-40 bg-gradient-to-r from-[#064e3b] via-[#065f46] to-[#047857] text-emerald-50 backdrop-blur-md border-b border-emerald-400/25 shadow-lg">
     <div class="max-w-7xl mx-auto px-3 sm:px-6 py-2.5 flex items-center justify-between gap-2">
-      <div class="flex items-center gap-3 min-w-0">
-        <div id="buyer-header-logo" class="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-gradient-to-br from-amber-400 via-orange-500 to-rose-500 text-white flex items-center justify-center text-xl shadow-md ring-1 ring-white/20 overflow-hidden shrink-0">☕</div>
+      <div class="flex items-center gap-2.5 sm:gap-3 min-w-0">
+        <div id="buyer-header-logo" class="w-9 h-9 sm:w-11 sm:h-11 rounded-xl bg-gradient-to-br from-amber-400 via-amber-500 to-emerald-500 text-white flex items-center justify-center text-lg sm:text-xl shadow-md ring-1 ring-white/25 overflow-hidden shrink-0">🌿</div>
         <div class="min-w-0">
-          <div class="flex items-center gap-2">
-            <h1 id="buyer-header-name" class="font-extrabold text-base sm:text-lg tracking-tight text-white truncate transition-opacity duration-150">DAILY2KART</h1>
+          <div class="flex items-center gap-1.5 sm:gap-2">
+            <h1 id="buyer-header-name" class="font-extrabold text-[15px] sm:text-lg tracking-tight text-white truncate transition-opacity duration-150">DAILY2KART</h1>
             <button type="button" id="buyer-sync-badge" onclick="forceBuyerSync()" title="Auto-syncing with Google Sheet every 3s"
-              class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-100 text-emerald-900 border border-emerald-300 shadow-sm transition">
+              class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] sm:text-[10px] font-extrabold bg-emerald-100 text-emerald-950 border border-emerald-300 shadow-sm transition shrink-0">
               <span id="buyer-sync-icon">✅</span>
-              <span id="buyer-sync-text">Sheet Synced</span>
+              <span id="buyer-sync-text" class="hidden sm:inline">Synced</span>
             </button>
           </div>
-          <div id="buyer-header-subline" class="flex items-center gap-2 text-xs text-amber-200/85 truncate"></div>
+          <div id="buyer-header-subline" class="flex items-center gap-1.5 text-[11px] sm:text-xs text-emerald-100/90 truncate"></div>
         </div>
       </div>
 
-      <div class="flex items-center gap-2 shrink-0">
-        <div id="buyer-profile-slot"></div>
+      <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        <div id="buyer-profile-slot" class="flex items-center gap-1.5"></div>
       </div>
     </div>
   </header>
@@ -63,7 +63,7 @@
 
   <main class="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-6">
     <!-- PWA INSTALL APP BANNER (AUTO-DETECTS ANDROID / CHROME / iOS) -->
-    <div id="pwa-install-banner" class="hidden rounded-2xl bg-gradient-to-r from-[#24120a] via-[#3d1e12] to-[#24120a] text-amber-50 border border-amber-400/40 px-3.5 py-2.5 shadow-md flex items-center justify-between gap-3">
+    <div id="pwa-install-banner" class="hidden rounded-2xl bg-gradient-to-r from-[#064e3b] via-[#065f46] to-[#047857] text-emerald-50 border border-emerald-300/35 px-3.5 py-2.5 shadow-md flex items-center justify-between gap-3">
       <div class="flex items-center gap-2.5 min-w-0">
         <img src="assets/icon-192.png" alt="DAILY2KART App" class="w-9 h-9 rounded-xl border border-amber-400/40 shrink-0" />
         <div class="min-w-0">
@@ -127,27 +127,30 @@
     <!-- 3. MENU & ORDER TRAY GRID -->
     <section id="buyer-storefront-section" class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
       <div class="lg:col-span-8 space-y-4">
-        <div class="bg-gradient-to-r from-amber-100/90 via-orange-100/90 to-rose-100/80 backdrop-blur-sm rounded-2xl border border-amber-300/80 shadow-sm p-3.5">
+        <div class="bg-gradient-to-r from-emerald-50 via-teal-50/80 to-amber-50/70 backdrop-blur-sm rounded-2xl border border-emerald-200/90 shadow-sm p-3.5">
           <div class="flex items-center justify-between mb-2">
-            <span class="text-xs font-extrabold uppercase tracking-wider text-amber-950">⚡ Chef's Signature Pairings</span>
-            <span class="text-[11px] text-amber-800 font-semibold">1-Tap Add</span>
+            <span class="text-xs font-extrabold uppercase tracking-wider text-emerald-950">⚡ Chef's Signature Pairings</span>
+            <span class="text-[11px] text-emerald-700 font-bold">1-Tap Add</span>
           </div>
           <div id="signature-combos-row" class="flex gap-2 overflow-x-auto no-scrollbar pb-1"></div>
         </div>
 
-        <div id="buyer-sticky-search-bar" class="sticky top-[56px] sm:top-[60px] z-30 bg-white/95 backdrop-blur-md rounded-2xl border border-amber-200/90 p-3 sm:p-3.5 shadow-md shadow-amber-950/10 space-y-2.5">
+        <div id="buyer-sticky-search-bar" class="sticky top-[54px] sm:top-[60px] z-30 bg-white/95 backdrop-blur-md rounded-2xl border border-slate-200/90 p-3 sm:p-3.5 shadow-md shadow-emerald-950/5 space-y-2.5">
           <div class="flex flex-col sm:flex-row gap-2">
             <div class="relative flex-1">
-              <span class="absolute left-3.5 top-1/2 -translate-y-1/2 text-stone-400 pointer-events-none">🔍</span>
-              <input id="buyer-search-input" type="text" oninput="handleBuyerSearchInput()" placeholder="Search Chai, Samosa, Momos, Coffee..."
-                class="w-full pl-10 pr-9 py-2.5 rounded-xl bg-stone-50 border border-stone-200 text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-amber-500" />
+              <span class="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none">🔍</span>
+              <input id="buyer-search-input" type="text" oninput="handleBuyerSearchInput()" placeholder="Search Chai, Dairy, Snacks, Momos, Coffee..."
+                class="w-full pl-10 pr-9 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600" />
               <button type="button" id="buyer-search-clear-btn" onclick="clearBuyerSearchInput()" aria-label="Clear search"
-                class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-stone-200 hover:bg-stone-300 text-stone-700 text-xs font-extrabold flex items-center justify-center">✕</button>
+                class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-extrabold flex items-center justify-center">✕</button>
             </div>
             <div id="buyer-dietary-filters" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar"></div>
           </div>
 
-          <div id="buyer-category-tabs" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-1 border-t border-stone-100"></div>
+          <div id="buyer-category-tabs" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-1 border-t border-slate-100"></div>
+
+          <!-- V6.20.98: Smart Sort, In Stock & Wishlist Quick Chips -->
+          <div id="buyer-sort-filter-bar" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-1 border-t border-slate-100"></div>
         </div>
 
         <div id="buyer-menu-grid" class="grid grid-cols-2 sm:grid-cols-2 xl:grid-cols-3 gap-2.5 sm:gap-3.5"></div>
@@ -221,6 +224,8 @@
         </div>
 
         <div id="cart-items-list" class="max-h-56 overflow-y-auto space-y-2 pr-1"></div>
+        <!-- V6.20.98: Cart Quick Upsell Strip ("You Might Also Need") -->
+        <div id="cart-upsell-strip" class="hidden pt-2 border-t border-slate-100 space-y-1.5"></div>
         <div id="buyer-empty-tray-quick-stack" class="hidden lg:block pt-2 border-t border-amber-200/80 space-y-2"></div>
 
         <div class="flex gap-1.5">
@@ -290,7 +295,7 @@
               <span id="cart-grand-total-label">Total Payable</span>
               <span id="cart-grand-total" class="font-mono text-lg text-amber-700">₹0.00</span>
             </div>
-            <button id="btn-place-order" onclick="placeOrder()" disabled class="w-full mt-2 py-3.5 lg:py-3 px-4 rounded-2xl lg:rounded-xl bg-gradient-to-r from-amber-600 via-orange-600 to-amber-700 hover:from-amber-500 hover:to-orange-600 disabled:from-stone-200 disabled:to-stone-200 disabled:text-stone-400 text-white font-extrabold text-sm shadow-lg shadow-amber-700/25 transition flex items-center justify-center gap-2">
+            <button id="btn-place-order" onclick="placeOrder()" disabled class="w-full mt-2 py-3.5 lg:py-3 px-4 rounded-2xl lg:rounded-xl bg-gradient-to-r from-emerald-700 via-emerald-600 to-teal-600 hover:from-emerald-600 hover:to-teal-500 disabled:from-slate-200 disabled:to-slate-200 disabled:text-slate-400 text-white font-extrabold text-sm shadow-lg shadow-emerald-700/25 transition flex items-center justify-center gap-2">
               <span>Generate Token &amp; Place Order</span>
               <span>→</span>
             </button>
@@ -317,11 +322,11 @@
   </main>
 
   <!-- BLINKIT / ZEPTO FLOATING CART INDICATOR BAR (STACKED ABOVE BOTTOM NAV, <1024px) -->
-  <div id="mobile-floating-cart-bar" onclick="openMobileCheckoutSheet()" class="lg:hidden hidden d2k-floating-cart-bar fixed left-3 right-3 z-30 bg-gradient-to-r from-[#1f100a] via-[#341a10] to-[#1f100a] backdrop-blur-md text-white rounded-2xl px-4 py-2.5 shadow-2xl border border-amber-400/50 cursor-pointer active:scale-[0.99] transition">
+  <div id="mobile-floating-cart-bar" onclick="openMobileCheckoutSheet()" class="lg:hidden hidden d2k-floating-cart-bar fixed left-3 right-3 z-30 bg-gradient-to-r from-[#064e3b] via-[#065f46] to-[#047857] backdrop-blur-md text-white rounded-2xl px-4 py-2.5 shadow-2xl border border-emerald-400/45 cursor-pointer active:scale-[0.99] transition">
     <div class="flex items-center justify-between gap-3">
       <div class="min-w-0">
-        <div id="mobile-cart-summary" class="text-xs font-extrabold text-amber-300 truncate">🛒 0 Items • ₹0.00</div>
-        <div id="mobile-cart-sub-hint" class="text-[10px] text-amber-100/85 truncate">Tap for 1-hand checkout</div>
+        <div id="mobile-cart-summary" class="text-xs font-extrabold text-amber-300 font-mono truncate">🛒 0 Items • ₹0.00</div>
+        <div id="mobile-cart-sub-hint" class="text-[10px] text-emerald-100/90 truncate">Tap for 1-hand checkout</div>
       </div>
       <button type="button" onclick="event.stopPropagation(); openMobileCheckoutSheet()" class="px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-stone-950 text-xs font-extrabold shadow shrink-0">
         View Cart →
@@ -330,9 +335,9 @@
   </div>
 
   <!-- FIXED 5-TAB BOTTOM NAVIGATION BAR (MOBILE & TABLET <1024px, NOTCH-SAFE) -->
-  <nav id="mobile-bottom-nav" aria-label="Mobile Navigation" class="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white/98 backdrop-blur-md border-t border-amber-200/90 shadow-[0_-8px_24px_-8px_rgba(36,18,10,0.18)] d2k-safe-bottom">
+  <nav id="mobile-bottom-nav" aria-label="Mobile Navigation" class="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white/98 backdrop-blur-md border-t border-slate-200 shadow-[0_-8px_24px_-8px_rgba(6,78,59,0.14)] d2k-safe-bottom">
     <div class="grid grid-cols-5 h-[58px] max-w-xl mx-auto">
-      <button type="button" id="bnav-home" onclick="handleMobileNavTab('home')" class="d2k-bnav-btn flex flex-col items-center justify-center gap-0.5 text-amber-700 font-extrabold">
+      <button type="button" id="bnav-home" onclick="handleMobileNavTab('home')" class="d2k-bnav-btn flex flex-col items-center justify-center gap-0.5 text-emerald-700 font-extrabold">
         <span class="text-lg leading-none">🏠</span>
         <span class="text-[10px]">Home</span>
       </button>
@@ -388,7 +393,7 @@
   </div>
 
   <!-- DYNAMIC BUYER FOOTER -->
-  <footer class="mt-10 bg-gradient-to-r from-[#23140e] via-[#2e1a12] to-[#1b100b] text-amber-100/85 border-t border-amber-500/20">
+  <footer class="mt-10 bg-gradient-to-r from-[#042f2e] via-[#064e3b] to-[#022c22] text-emerald-100/85 border-t border-emerald-500/20">
     <div class="max-w-7xl mx-auto px-4 sm:px-6 py-8 grid grid-cols-1 md:grid-cols-3 gap-6 text-xs">
       <div class="space-y-2">
         <div id="footer-brand-title" class="font-extrabold text-base text-white">DAILY2KART</div>
@@ -508,74 +513,218 @@
     </div>
   </div>
 
-  <!-- BUYER QUICK SIGN-IN + GMAIL OTP FORGOT PIN -->
-  <div id="modal-buyer-login" class="fixed inset-0 z-50 hidden bg-stone-950/70 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-    <div class="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border border-stone-200 space-y-4 my-auto">
-      <div class="flex items-center justify-between">
-        <div>
-          <h3 id="buyer-auth-modal-title" class="text-base font-extrabold text-stone-900">👤 Public Sign-Up / Sign-In</h3>
-          <p id="buyer-auth-modal-sub" class="text-[11px] text-stone-500">Default Public account • Gmail enables OTP PIN reset</p>
+  <!-- V6.20.98: PREMIUM BUYER AUTH BOTTOM-SHEET MODAL (SIGN IN | SIGN UP | 2-STEP GMAIL OTP FORGOT PIN) -->
+  <div id="modal-buyer-login" class="fixed inset-0 z-50 hidden bg-slate-950/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto" onclick="if(event.target===this) closeModal('modal-buyer-login')">
+    <div id="buyer-auth-sheet" class="qv-sheet-anim bg-white rounded-t-3xl sm:rounded-3xl max-w-sm w-full p-5 sm:p-6 shadow-2xl border-t sm:border border-slate-200 space-y-4 my-0 sm:my-auto max-h-[92vh] overflow-y-auto">
+      <div class="sm:hidden w-11 h-1.5 rounded-full bg-slate-300 mx-auto -mt-1"></div>
+
+      <!-- Branded Header Strip -->
+      <div class="flex items-start justify-between gap-2">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <div class="w-10 h-10 rounded-2xl bg-gradient-to-br from-emerald-700 to-emerald-500 text-white flex items-center justify-center text-lg font-extrabold shadow-sm shrink-0">🌿</div>
+          <div class="min-w-0">
+            <h3 id="buyer-auth-modal-title" class="text-base font-extrabold text-slate-900 leading-tight">Welcome back!</h3>
+            <p id="buyer-auth-modal-sub" class="text-[11px] text-slate-500 truncate">Fast checkout, saved address &amp; wallet</p>
+          </div>
         </div>
-        <button onclick="closeModal('modal-buyer-login')" class="w-8 h-8 rounded-full hover:bg-stone-100 text-stone-500">✕</button>
+        <button type="button" onclick="closeModal('modal-buyer-login')" aria-label="Close" class="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 font-bold shrink-0">✕</button>
       </div>
 
-      <!-- PANEL A: SIGN IN vs NEW SIGN UP (2-TAB UX) -->
-      <div id="buyer-login-panel" class="space-y-3">
-        <div class="grid grid-cols-2 gap-1 p-1 rounded-xl bg-stone-100 border border-stone-200">
-          <button type="button" id="btn-auth-tab-login" onclick="switchBuyerAuthTab('login')" class="py-1.5 rounded-lg text-xs font-extrabold bg-stone-900 text-white shadow-sm transition">🔑 Sign In</button>
-          <button type="button" id="btn-auth-tab-signup" onclick="switchBuyerAuthTab('signup')" class="py-1.5 rounded-lg text-xs font-bold text-stone-600 hover:text-stone-900 transition">✨ New Sign Up</button>
+      <!-- PANEL A: SIGN IN vs NEW SIGN UP (SLIDING 2-TAB UX) -->
+      <div id="buyer-login-panel" class="space-y-3.5">
+        <div class="grid grid-cols-2 gap-1 p-1 rounded-2xl bg-slate-100 border border-slate-200">
+          <button type="button" id="btn-auth-tab-login" onclick="switchBuyerAuthTab('login')" class="py-2 rounded-xl text-xs font-extrabold bg-emerald-800 text-white shadow-sm transition">🔑 Sign In</button>
+          <button type="button" id="btn-auth-tab-signup" onclick="switchBuyerAuthTab('signup')" class="py-2 rounded-xl text-xs font-bold text-slate-600 hover:text-slate-900 transition">✨ Sign Up</button>
         </div>
-        <input id="buyer-login-phone" type="tel" inputmode="numeric" maxlength="12" placeholder="Phone Number (10-digit) *" class="w-full px-3.5 py-2 rounded-xl border border-stone-300 font-mono text-sm" />
-        <input id="buyer-login-name" type="text" maxlength="30" placeholder="Your Full Name *" class="hidden w-full px-3.5 py-2 rounded-xl border border-stone-300 text-sm" />
+
+        <!-- +91 Smart Phone Input -->
+        <div class="space-y-1">
+          <label class="block text-[11px] font-bold text-slate-600">Mobile Number *</label>
+          <div class="relative flex items-center rounded-xl border border-slate-300 bg-slate-50 focus-within:bg-white focus-within:border-emerald-600 focus-within:ring-2 focus-within:ring-emerald-500/20 overflow-hidden transition">
+            <span class="px-3 py-2.5 bg-slate-100 border-r border-slate-200 text-xs font-extrabold text-slate-700 select-none shrink-0">🇮🇳 +91</span>
+            <input id="buyer-login-phone" type="tel" inputmode="numeric" maxlength="10" autocomplete="tel-national"
+              oninput="handleAuthPhoneInput('buyer-login-phone', 'buyer-login-phone-ok')"
+              placeholder="10-digit mobile number"
+              class="w-full px-3 py-2.5 bg-transparent font-mono text-sm font-bold text-slate-900 focus:outline-none" />
+            <span id="buyer-login-phone-ok" class="hidden pr-3 text-emerald-600 font-extrabold text-sm">✓</span>
+          </div>
+        </div>
+
+        <input id="buyer-login-name" type="text" maxlength="30" placeholder="Your Full Name *"
+          class="hidden w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-slate-50 focus:bg-white focus:border-emerald-600 focus:outline-none text-sm font-medium" />
+
         <div id="buyer-signup-email-wrap" class="hidden space-y-1">
-          <input id="buyer-login-email" type="email" maxlength="80" placeholder="Email / Gmail Address (Mandatory) *" class="w-full px-3.5 py-2 rounded-xl border border-amber-400 bg-amber-50/30 text-xs font-semibold" />
-          <p class="text-[10px] text-stone-500 px-1">Used for Forgot-PIN OTP, Order Confirmation &amp; PDF Bill (Gmail &amp; company emails supported)</p>
+          <input id="buyer-login-email" type="email" maxlength="80" placeholder="Email / Gmail Address (Mandatory) *"
+            class="w-full px-3.5 py-2.5 rounded-xl border border-emerald-400 bg-emerald-50/30 focus:bg-white focus:border-emerald-600 focus:outline-none text-xs font-semibold" />
+          <p class="text-[10px] text-slate-500 px-1">Used for Forgot-PIN OTP, Order Confirmation &amp; PDF Bill</p>
         </div>
-        <input id="buyer-login-pin" type="password" inputmode="numeric" maxlength="4" placeholder="4-Digit PIN *"
-          onkeydown="if(event.key==='Enter') submitBuyerLogin()"
-          class="w-full px-3.5 py-2 rounded-xl border border-stone-300 font-mono text-base tracking-[0.4em]" />
+
+        <!-- 4-Box Segmented PIN Input + Show/Hide Toggle -->
+        <div class="space-y-1.5">
+          <div class="flex items-center justify-between">
+            <label class="text-[11px] font-bold text-slate-600">4-Digit Passcode (PIN) *</label>
+            <button type="button" id="btn-toggle-login-pin-vis" onclick="toggleSegmentedPinVisibility('login-pin-boxes', this)"
+              class="text-[11px] font-bold text-emerald-700 hover:underline inline-flex items-center gap-1">👁️ Show</button>
+          </div>
+          <input id="buyer-login-pin" type="hidden" value="" />
+          <div id="login-pin-boxes" class="d2k-code-grid" data-target="buyer-login-pin" data-submit="submitBuyerLogin">
+            <input type="password" inputmode="numeric" maxlength="1" autocomplete="one-time-code" class="d2k-pin-box" aria-label="PIN digit 1" />
+            <input type="password" inputmode="numeric" maxlength="1" autocomplete="one-time-code" class="d2k-pin-box" aria-label="PIN digit 2" />
+            <input type="password" inputmode="numeric" maxlength="1" autocomplete="one-time-code" class="d2k-pin-box" aria-label="PIN digit 3" />
+            <input type="password" inputmode="numeric" maxlength="1" autocomplete="one-time-code" class="d2k-pin-box" aria-label="PIN digit 4" />
+          </div>
+        </div>
+
         <div class="flex items-center justify-between gap-2">
-          <p id="buyer-login-error" class="text-xs font-semibold text-rose-600 min-h-[16px]"></p>
-          <button type="button" onclick="switchBuyerAuthMode('reset')" class="text-xs font-extrabold text-amber-700 hover:underline shrink-0">🔑 Forgot PIN?</button>
+          <p id="buyer-login-error" class="text-xs font-semibold text-rose-600 min-h-[16px] leading-snug"></p>
+          <button type="button" onclick="switchBuyerAuthMode('reset')" class="text-xs font-extrabold text-emerald-700 hover:underline shrink-0">Forgot PIN?</button>
         </div>
+
         <div class="flex gap-2 pt-1">
-          <button type="button" onclick="closeModal('modal-buyer-login')" class="flex-1 py-2.5 rounded-xl border border-stone-200 text-xs font-bold">Guest</button>
-          <button type="button" id="btn-buyer-auth-submit" onclick="submitBuyerLogin()" class="flex-1 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold">Sign In →</button>
+          <button type="button" onclick="closeModal('modal-buyer-login')" class="px-4 py-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-bold">Guest</button>
+          <button type="button" id="btn-buyer-auth-submit" onclick="submitBuyerLogin()" class="flex-1 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 active:scale-[0.99] text-white text-xs sm:text-sm font-extrabold shadow-md shadow-emerald-700/20 transition">Sign In →</button>
         </div>
       </div>
 
-      <!-- PANEL B: GMAIL OTP PIN RESET -->
-      <div id="buyer-reset-panel" class="hidden space-y-3">
-        <div class="p-2.5 rounded-xl bg-sky-50 border border-sky-200 text-[11px] text-sky-900">
-          📧 Enter your registered 10-digit Phone &amp; Gmail to receive a 6-digit OTP (valid 5 mins).
+      <!-- PANEL B: 2-STEP GMAIL OTP PIN RESET -->
+      <div id="buyer-reset-panel" class="hidden space-y-3.5">
+        <div class="flex items-center gap-2 text-[11px] font-extrabold">
+          <div id="reset-step-ind-1" class="flex-1 flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-900">
+            <span class="w-4 h-4 rounded-full bg-emerald-700 text-white text-[10px] inline-flex items-center justify-center">1</span>
+            <span>Send OTP</span>
+          </div>
+          <span class="text-slate-300 font-bold">→</span>
+          <div id="reset-step-ind-2" class="flex-1 flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-100 border border-slate-200 text-slate-500">
+            <span class="w-4 h-4 rounded-full bg-slate-300 text-slate-700 text-[10px] inline-flex items-center justify-center">2</span>
+            <span>Set New PIN</span>
+          </div>
         </div>
-        <input id="buyer-reset-phone" type="tel" inputmode="numeric" maxlength="12" placeholder="Registered Phone Number *" class="w-full px-3.5 py-2 rounded-xl border border-stone-300 font-mono text-sm" />
-        <input id="buyer-reset-email" type="email" maxlength="80" placeholder="Registered Gmail Address *" class="w-full px-3.5 py-2 rounded-xl border border-stone-300 text-xs" />
-        <button type="button" id="btn-send-buyer-otp" onclick="sendBuyerResetOtpAction()" class="w-full py-2.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-extrabold">
+
+        <div class="relative flex items-center rounded-xl border border-slate-300 bg-slate-50 focus-within:bg-white focus-within:border-emerald-600 overflow-hidden">
+          <span class="px-3 py-2 bg-slate-100 border-r border-slate-200 text-xs font-extrabold text-slate-700 select-none shrink-0">🇮🇳 +91</span>
+          <input id="buyer-reset-phone" type="tel" inputmode="numeric" maxlength="10"
+            oninput="handleAuthPhoneInput('buyer-reset-phone', 'buyer-reset-phone-ok')"
+            placeholder="Registered 10-digit Phone *"
+            class="w-full px-3 py-2 bg-transparent font-mono text-sm font-bold text-slate-900 focus:outline-none" />
+          <span id="buyer-reset-phone-ok" class="hidden pr-3 text-emerald-600 font-extrabold text-sm">✓</span>
+        </div>
+
+        <input id="buyer-reset-email" type="email" maxlength="80" placeholder="Registered Gmail Address *"
+          class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-slate-50 focus:bg-white focus:border-emerald-600 focus:outline-none text-xs font-semibold" />
+
+        <button type="button" id="btn-send-buyer-otp" onclick="sendBuyerResetOtpAction()"
+          class="w-full py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-extrabold shadow-sm transition">
           📩 Send 6-Digit Gmail OTP
         </button>
 
-        <div id="buyer-reset-step2" class="hidden space-y-2.5 pt-2 border-t border-stone-200">
-          <input id="buyer-reset-otp" type="text" inputmode="numeric" maxlength="6" placeholder="Enter 6-Digit OTP *" class="w-full px-3.5 py-2 rounded-xl border border-emerald-400 bg-emerald-50/40 font-mono text-base text-center tracking-[0.35em] font-extrabold" />
-          <input id="buyer-reset-new-pin" type="password" inputmode="numeric" maxlength="4" placeholder="New 4-Digit PIN *" class="w-full px-3.5 py-2 rounded-xl border border-stone-300 font-mono text-base tracking-[0.4em]" />
-          <input id="buyer-reset-confirm-pin" type="password" inputmode="numeric" maxlength="4" placeholder="Confirm New 4-Digit PIN *"
-            onkeydown="if(event.key==='Enter') verifyBuyerResetOtpAction()"
-            class="w-full px-3.5 py-2 rounded-xl border border-stone-300 font-mono text-base tracking-[0.4em]" />
-          <button type="button" id="btn-verify-buyer-otp" onclick="verifyBuyerResetOtpAction()" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold">
-            ✅ Verify OTP &amp; Reset PIN
+        <div id="buyer-reset-step2" class="hidden space-y-3 pt-2.5 border-t border-slate-200">
+          <div id="buyer-reset-masked-banner" class="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-[11px] font-bold text-emerald-900 text-center"></div>
+
+          <div class="space-y-1">
+            <label class="block text-[11px] font-bold text-slate-600 text-center">Enter 6-Digit OTP (Paste supported)</label>
+            <input id="buyer-reset-otp" type="hidden" value="" />
+            <div id="reset-otp-boxes" class="d2k-code-grid" data-target="buyer-reset-otp">
+              <input type="text" inputmode="numeric" maxlength="1" autocomplete="one-time-code" class="d2k-otp-box" aria-label="OTP 1" />
+              <input type="text" inputmode="numeric" maxlength="1" class="d2k-otp-box" aria-label="OTP 2" />
+              <input type="text" inputmode="numeric" maxlength="1" class="d2k-otp-box" aria-label="OTP 3" />
+              <input type="text" inputmode="numeric" maxlength="1" class="d2k-otp-box" aria-label="OTP 4" />
+              <input type="text" inputmode="numeric" maxlength="1" class="d2k-otp-box" aria-label="OTP 5" />
+              <input type="text" inputmode="numeric" maxlength="1" class="d2k-otp-box" aria-label="OTP 6" />
+            </div>
+          </div>
+
+          <div class="space-y-2">
+            <div class="flex items-center justify-between">
+              <label class="text-[11px] font-bold text-slate-600">New 4-Digit PIN *</label>
+              <button type="button" onclick="toggleSegmentedPinVisibility('reset-new-pin-boxes', this); toggleSegmentedPinVisibility('reset-confirm-pin-boxes')"
+                class="text-[11px] font-bold text-emerald-700 hover:underline">👁️ Show</button>
+            </div>
+            <input id="buyer-reset-new-pin" type="hidden" value="" />
+            <div id="reset-new-pin-boxes" class="d2k-code-grid" data-target="buyer-reset-new-pin">
+              <input type="password" inputmode="numeric" maxlength="1" class="d2k-pin-box" aria-label="New PIN 1" />
+              <input type="password" inputmode="numeric" maxlength="1" class="d2k-pin-box" aria-label="New PIN 2" />
+              <input type="password" inputmode="numeric" maxlength="1" class="d2k-pin-box" aria-label="New PIN 3" />
+              <input type="password" inputmode="numeric" maxlength="1" class="d2k-pin-box" aria-label="New PIN 4" />
+            </div>
+
+            <label class="block text-[11px] font-bold text-slate-600 text-center pt-1">Confirm New 4-Digit PIN *</label>
+            <input id="buyer-reset-confirm-pin" type="hidden" value="" />
+            <div id="reset-confirm-pin-boxes" class="d2k-code-grid" data-target="buyer-reset-confirm-pin" data-submit="verifyBuyerResetOtpAction">
+              <input type="password" inputmode="numeric" maxlength="1" class="d2k-pin-box" aria-label="Confirm PIN 1" />
+              <input type="password" inputmode="numeric" maxlength="1" class="d2k-pin-box" aria-label="Confirm PIN 2" />
+              <input type="password" inputmode="numeric" maxlength="1" class="d2k-pin-box" aria-label="Confirm PIN 3" />
+              <input type="password" inputmode="numeric" maxlength="1" class="d2k-pin-box" aria-label="Confirm PIN 4" />
+            </div>
+          </div>
+
+          <button type="button" id="btn-verify-buyer-otp" onclick="verifyBuyerResetOtpAction()"
+            class="w-full py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-extrabold shadow-md">
+            ✅ Verify OTP &amp; Save New PIN
           </button>
         </div>
 
-        <p id="buyer-reset-status" class="text-xs font-semibold text-rose-600 min-h-[16px]"></p>
+        <p id="buyer-reset-status" class="text-xs font-semibold text-rose-600 min-h-[16px] text-center"></p>
         <div class="pt-1 text-center">
-          <button type="button" onclick="switchBuyerAuthMode('login')" class="text-xs font-bold text-stone-600 hover:text-stone-900 underline">← Back to Sign-In</button>
+          <button type="button" onclick="switchBuyerAuthMode('login')" class="text-xs font-bold text-slate-600 hover:text-slate-900 underline">← Back to Sign In</button>
         </div>
       </div>
     </div>
   </div>
 
+  <!-- V6.20.98: LOGGED-OUT PROFILE WELCOME SHEET (SHOWN WHEN GUEST TAPS PROFILE) -->
+  <div id="modal-buyer-guest-profile" class="fixed inset-0 z-50 hidden bg-slate-950/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4" onclick="if(event.target===this) closeModal('modal-buyer-guest-profile')">
+    <div class="qv-sheet-anim bg-white rounded-t-3xl sm:rounded-3xl max-w-sm w-full p-5 sm:p-6 shadow-2xl border-t sm:border border-slate-200 space-y-4">
+      <div class="sm:hidden w-11 h-1.5 rounded-full bg-slate-300 mx-auto -mt-1"></div>
+      <div class="flex items-start justify-between gap-2">
+        <div class="flex items-center gap-3">
+          <div class="w-12 h-12 rounded-2xl bg-gradient-to-br from-emerald-700 to-emerald-500 text-white flex items-center justify-center text-2xl shadow-md">👋</div>
+          <div>
+            <h3 class="text-base font-extrabold text-slate-900">Welcome to DAILY2KART</h3>
+            <p class="text-[11px] text-slate-500">Sign in to unlock your personal dashboard</p>
+          </div>
+        </div>
+        <button type="button" onclick="closeModal('modal-buyer-guest-profile')" class="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-500 font-bold">✕</button>
+      </div>
+
+      <div class="grid grid-cols-1 gap-2 text-xs">
+        <div class="p-3 rounded-2xl bg-emerald-50/70 border border-emerald-200 flex items-center gap-3">
+          <span class="text-xl">💰</span>
+          <div>
+            <div class="font-extrabold text-emerald-950">Store Wallet &amp; Cashback</div>
+            <div class="text-[11px] text-emerald-800/80">Instant refund credits &amp; promo offers</div>
+          </div>
+        </div>
+        <div class="p-3 rounded-2xl bg-amber-50/70 border border-amber-200 flex items-center gap-3">
+          <span class="text-xl">📦</span>
+          <div>
+            <div class="font-extrabold text-amber-950">Live Order Tracking &amp; Bills</div>
+            <div class="text-[11px] text-amber-900/80">Real-time kitchen &amp; delivery updates + PDF receipts</div>
+          </div>
+        </div>
+        <div class="p-3 rounded-2xl bg-sky-50/70 border border-sky-200 flex items-center gap-3">
+          <span class="text-xl">↻</span>
+          <div>
+            <div class="font-extrabold text-sky-950">1-Tap Reorder &amp; Saved Address</div>
+            <div class="text-[11px] text-sky-900/80">Order your daily essentials in seconds</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-2 gap-2.5 pt-1">
+        <button type="button" onclick="closeModal('modal-buyer-guest-profile'); openBuyerLoginModal('login')"
+          class="py-2.5 px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-extrabold shadow-md shadow-emerald-700/20 transition">
+          🔑 Sign In
+        </button>
+        <button type="button" onclick="closeModal('modal-buyer-guest-profile'); openBuyerLoginModal('signup')"
+          class="py-2.5 px-4 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-extrabold shadow-sm transition">
+          ✨ Create Account
+        </button>
+      </div>
+    </div>
+  </div>
+
   <!-- BUYER PROFILE + PUBLIC/B2B CONVERSION GSTIN FORM -->
-  <div id="modal-buyer-profile" class="fixed inset-0 z-50 hidden bg-stone-950/70 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+  <div id="modal-buyer-profile" class="fixed inset-0 z-50 hidden bg-slate-950/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto">
     <div class="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-stone-200 space-y-4 my-auto">
       <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 pb-3 border-b border-stone-100">
         <div class="flex items-center justify-between sm:block gap-2 min-w-0">
@@ -883,5 +1032,19 @@
   <script src="modules/payment/buyer-payment.js"></script>
   <script src="modules/support/buyer-support.js"></script>
   <script src="js/buyer.js"></script>
+
+  <!-- V6.20.98: FLOATING SMART BACK-TO-TOP PILL + WHATSAPP HELP BUTTON -->
+  <div id="buyer-floating-actions" class="d2k-floating-actions no-print">
+    <button type="button" id="btn-back-to-top" onclick="window.scrollTo({top:0,behavior:'smooth'})" title="Back to Top"
+      class="hidden inline-flex items-center gap-1 px-3 py-2 rounded-full bg-slate-900/90 hover:bg-slate-900 text-white text-[11px] font-extrabold shadow-lg border border-white/15 backdrop-blur-sm transition active:scale-95">
+      <span>↑</span>
+      <span>Top</span>
+    </button>
+    <a id="btn-floating-whatsapp" href="#" target="_blank" rel="noopener noreferrer" title="Chat on WhatsApp Support"
+      class="hidden inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-full bg-[#25D366] hover:bg-[#1fb857] text-white text-xs font-extrabold shadow-xl shadow-emerald-950/25 border border-white/30 transition active:scale-95">
+      <span class="text-sm leading-none">💬</span>
+      <span class="hidden sm:inline">WhatsApp Help</span>
+    </a>
+  </div>
 </body>
 </html>

@@ -8,42 +8,53 @@
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="../modules/delivery/delivery.css" />
+  <style>
+    body {
+      font-family: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background:
+        radial-gradient(circle at 8% 8%, rgba(16, 185, 129, 0.10) 0%, transparent 40%),
+        radial-gradient(circle at 92% 14%, rgba(245, 158, 11, 0.08) 0%, transparent 45%),
+        linear-gradient(165deg, #f8faf9 0%, #f1f7f4 55%, #f8faf9 100%);
+      background-attachment: fixed;
+    }
+    .font-mono { font-variant-numeric: tabular-nums; }
+  </style>
 </head>
-<body class="text-stone-900 min-h-screen flex flex-col selection:bg-sky-300 selection:text-sky-950">
+<body class="text-slate-900 min-h-screen flex flex-col selection:bg-emerald-200 selection:text-emerald-950">
 
   <div id="toast-container" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-[calc(100%-2rem)] pointer-events-none no-print"></div>
 
   <!-- DELIVERY RIDER SIGN-IN / SELECT OVERLAY -->
-  <div id="delivery-login-screen" class="fixed inset-0 z-40 bg-gradient-to-br from-[#0c1e2e] via-[#132f46] to-[#0a1724] flex items-center justify-center p-4 no-print">
-    <div class="bg-white rounded-3xl max-w-sm w-full p-6 sm:p-7 shadow-2xl border border-sky-200/50 space-y-5">
+  <div id="delivery-login-screen" class="fixed inset-0 z-40 bg-gradient-to-br from-[#022c22] via-[#064e3b] to-[#042f2e] flex items-center justify-center p-4 no-print">
+    <div class="bg-white rounded-3xl max-w-sm w-full p-6 sm:p-7 shadow-2xl border border-emerald-200/50 space-y-5">
       <div class="text-center space-y-1.5">
-        <div class="w-14 h-14 rounded-2xl bg-gradient-to-br from-sky-500 to-blue-700 text-white flex items-center justify-center text-2xl mx-auto shadow-lg">🛵</div>
+        <div class="w-14 h-14 rounded-2xl bg-gradient-to-br from-emerald-600 to-teal-700 text-white flex items-center justify-center text-2xl mx-auto shadow-lg">🛵</div>
         <h1 class="text-xl font-extrabold text-stone-900">DAILY2KART Delivery Portal</h1>
         <p class="text-xs text-stone-500">Enter your registered Delivery Boy Mobile Number</p>
-        <p class="text-[10px] font-mono text-sky-700 font-bold">Build: V6.20.97 • Live Route &amp; COD Tracker</p>
+        <p class="text-[10px] font-mono text-emerald-700 font-bold">Build: V6.20.98 • Live Route &amp; COD Tracker</p>
       </div>
 
       <div class="space-y-3">
         <div>
           <label class="block text-xs font-bold text-stone-700 mb-1">Registered Rider Phone (10-digit) *</label>
           <input id="del-login-phone" type="tel" inputmode="numeric" maxlength="12" placeholder="e.g. 9876511101"
-            class="w-full px-3.5 py-2.5 rounded-xl border-2 border-stone-300 focus:border-sky-500 focus:outline-none font-mono text-base" />
+            class="w-full px-3.5 py-2.5 rounded-xl border-2 border-stone-300 focus:border-emerald-600 focus:outline-none font-mono text-base" />
         </div>
         <div>
           <label class="block text-xs font-bold text-stone-700 mb-1">8-Char Rider Passcode *</label>
           <div class="relative">
             <input id="del-login-pin" type="password" maxlength="24" placeholder="Enter Passcode (e.g. Nir@2026)"
               onkeydown="if(event.key==='Enter') submitDeliveryRiderLogin()"
-              class="w-full pl-3.5 pr-11 py-2.5 rounded-xl border-2 border-stone-300 focus:border-sky-500 focus:outline-none font-mono text-sm font-bold" />
+              class="w-full pl-3.5 pr-11 py-2.5 rounded-xl border-2 border-stone-300 focus:border-emerald-600 focus:outline-none font-mono text-sm font-bold" />
             <button type="button" onclick="(function(b){var i=document.getElementById('del-login-pin');if(!i)return;i.type=i.type==='password'?'text':'password';b.textContent=i.type==='password'?'👁️':'🙈';})(this)"
               class="absolute right-3 top-1/2 -translate-y-1/2 text-stone-500 hover:text-stone-900 text-sm">👁️</button>
           </div>
         </div>
         <p id="del-login-error" class="text-xs font-semibold text-rose-600 min-h-[16px]"></p>
         <button type="button" id="btn-del-rider-login" onclick="submitDeliveryRiderLogin()"
-          class="w-full py-3 rounded-xl bg-sky-700 hover:bg-sky-800 text-white text-xs sm:text-sm font-extrabold shadow-sm transition">
+          class="w-full py-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-extrabold shadow-sm transition">
           🔐 Verify &amp; Open My Delivery Route →
         </button>
         <div class="pt-1 border-t border-stone-200 space-y-2">
@@ -66,17 +77,17 @@
   </div>
 
   <!-- TOP DELIVERY PORTAL HEADER -->
-  <header class="sticky top-0 z-30 bg-gradient-to-r from-[#0f2940] via-[#163a59] to-[#0c2135] text-white border-b border-sky-400/20 shadow-lg no-print">
+  <header class="sticky top-0 z-30 bg-gradient-to-r from-[#064e3b] via-[#065f46] to-[#047857] text-white border-b border-emerald-400/25 shadow-lg no-print">
     <div class="max-w-7xl mx-auto px-3 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-2">
       <div class="flex items-center gap-2.5 min-w-0">
-        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-sky-400 to-blue-600 text-white font-extrabold flex items-center justify-center text-lg shadow shrink-0">🛵</div>
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-amber-400 via-amber-500 to-emerald-500 text-slate-950 font-extrabold flex items-center justify-center text-lg shadow shrink-0">🛵</div>
         <div class="min-w-0">
           <div class="flex items-center gap-2 flex-wrap">
             <span id="del-header-brand" class="font-extrabold text-sm sm:text-base tracking-tight truncate">DAILY2KART Delivery</span>
-            <span id="del-active-rider-badge" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-400/20 text-sky-200 border border-sky-300/30">All Riders</span>
-            <span class="px-2 py-0.5 rounded-full text-[10px] font-mono font-extrabold bg-amber-400/20 text-amber-200 border border-amber-300/30">V6.20.97</span>
+            <span id="del-active-rider-badge" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-400/20 text-emerald-100 border border-emerald-300/30">All Riders</span>
+            <span class="px-2 py-0.5 rounded-full text-[10px] font-mono font-extrabold bg-amber-400/20 text-amber-200 border border-amber-300/30">V6.20.98</span>
           </div>
-          <div class="text-[11px] text-sky-200/80">3s Auto-Sync • Route, GPS Pin &amp; COD Settlement</div>
+          <div class="text-[11px] text-emerald-100/85">3s Auto-Sync • Route, GPS Pin &amp; COD Settlement</div>
         </div>
       </div>
 
@@ -115,7 +126,7 @@
 
   <main id="delivery-screen-workspace" class="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 py-5 space-y-5 no-print">
     <!-- FILTER BAR: DELIVERY BOY WISE + ROUTE NAME (AI CELL) WISE + ORDER CASH/UPI + DATE + STAGE -->
-    <section class="bg-white rounded-2xl border border-sky-200 p-4 shadow-sm space-y-3">
+    <section class="bg-white rounded-2xl border border-emerald-200 p-4 shadow-sm space-y-3">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 class="font-extrabold text-base text-stone-900">📍 Delivery Route Sheet &amp; COD Collection</h2>
@@ -131,7 +142,7 @@
             <button type="button" id="btn-order-type-UPI" onclick="setDeliveryOrderTypePill('UPI')"
               class="px-2.5 py-1 rounded-lg text-stone-700 hover:bg-white text-[11px] font-extrabold transition">📱 UPI</button>
           </div>
-          <button type="button" onclick="setDeliveryDateFilter('today')" class="px-2.5 py-1.5 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-900 border border-sky-200 text-xs font-bold">Today</button>
+          <button type="button" onclick="setDeliveryDateFilter('today')" class="px-2.5 py-1.5 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-900 border border-emerald-200 text-xs font-bold">Today</button>
           <button type="button" onclick="setDeliveryDateFilter('all')" class="px-2.5 py-1.5 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-800 text-xs font-bold">All Dates</button>
         </div>
       </div>
@@ -184,7 +195,7 @@
 
     <!-- DELIVERY ORDER CARDS (ADDRESS W, GPS LINK AG, ROUTE NAME AI, COD / ONLINE) -->
     <section id="del-portal-orders-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"></section>
-    <div id="del-portal-orders-pagination" class="bg-white rounded-2xl border border-sky-200 px-4 py-2.5 shadow-sm flex flex-wrap items-center justify-between gap-2 text-xs"></div>
+    <div id="del-portal-orders-pagination" class="bg-white rounded-2xl border border-emerald-200 px-4 py-2.5 shadow-sm flex flex-wrap items-center justify-between gap-2 text-xs"></div>
   </main>
 
   <!-- DEDICATED A4 ASSIGNED-ONLY DATE-WISE ROUTE PRINT SHEET (Strictly hidden on screen, shown ONLY in @media print) -->
@@ -233,9 +244,9 @@
   <!-- FLOATING QUICK-SCROLL BUTTONS (▲ TOP / ▼ BOTTOM) -->
   <div class="fixed bottom-5 left-4 z-40 flex flex-col gap-1.5 no-print">
     <button type="button" onclick="window.scrollTo({top:0,behavior:'smooth'})" title="Scroll to Top"
-      class="w-9 h-9 rounded-full bg-stone-900/85 hover:bg-stone-900 text-amber-300 border border-amber-400/40 shadow-lg flex items-center justify-center text-xs font-extrabold transition">▲</button>
+      class="w-9 h-9 rounded-full bg-emerald-900/90 hover:bg-emerald-950 text-amber-300 border border-emerald-400/40 shadow-lg flex items-center justify-center text-xs font-extrabold transition">▲</button>
     <button type="button" onclick="window.scrollTo({top:document.body.scrollHeight,behavior:'smooth'})" title="Scroll to Bottom"
-      class="w-9 h-9 rounded-full bg-stone-900/85 hover:bg-stone-900 text-amber-300 border border-amber-400/40 shadow-lg flex items-center justify-center text-xs font-extrabold transition">▼</button>
+      class="w-9 h-9 rounded-full bg-emerald-900/90 hover:bg-emerald-950 text-amber-300 border border-emerald-400/40 shadow-lg flex items-center justify-center text-xs font-extrabold transition">▼</button>
   </div>
 </body>
 </html>

@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.97 - LIVE)
+ * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.98 - LIVE)
  * ============================================================================
  */
 
@@ -68,7 +68,7 @@
     const encoded = encodeURI(clean);
     if (!bustCache) return encoded;
     const sep = encoded.includes('?') ? '&' : '?';
-    return `${encoded}${sep}v=62097`;
+    return `${encoded}${sep}v=62098`;
   }
 
   async function probeLocalAssetExists(rawUrl) {
@@ -303,11 +303,11 @@
           merchantId: '890403b7b32bf08b6a35629cd9304098',
           checkoutUrl: 'https://cfpe.me/nirmalkumarparida',
           buttonLabel: 'PAY ONLINE',
-          ...(CFG.PAYMENT_GATEWAY || {}),
-          ...(rawSettings.payment_gateway_config && typeof rawSettings.payment_gateway_config === 'object' ? rawSettings.payment_gateway_config : {})
+          ...(CFG.PAYMENT_GATEWAY || {})
         },
         pinned_notice: { active: true, text: 'Fresh batch of hot samosas & steamed momos ready now! UPI & Cash accepted.', tone: 'Info' },
         upi_config: { upiId: 'daily2kart@upi', payeeName: 'DAILY2KART' },
+        buyer_theme: { preset: 'fresh_emerald', headerColor: '#064e3b', primaryColor: '#059669', accentColor: '#f59e0b', bgColor: '#f8faf9' },
         report_email: { email: '', enabled: false },
         coupons: [
           { code: 'WELCOME10', type: 'percent', value: 10, active: true },
@@ -547,7 +547,6 @@
           stages: ['Waiting for Pickup', 'Pickup Done', 'On the Way', 'Nearby Your Location', 'Delivered'],
           etaPresets: ['5 min', '10 min', '15 min', 'Arriving Now']
         },
-        buyer_payment_methods: { upi: true, cash: true },
         ...rawSettings,
         payment_gateway_config: {
           enabled: true,
@@ -556,7 +555,8 @@
           merchantId: '890403b7b32bf08b6a35629cd9304098',
           checkoutUrl: 'https://cfpe.me/nirmalkumarparida',
           buttonLabel: 'PAY ONLINE',
-          ...(CFG.PAYMENT_GATEWAY || {})
+          ...(CFG.PAYMENT_GATEWAY || {}),
+          ...(rawSettings.payment_gateway_config && typeof rawSettings.payment_gateway_config === 'object' ? rawSettings.payment_gateway_config : {})
         },
         buyer_payment_methods: {
           upi: true,

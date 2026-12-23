@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/buyer.js — LUXURY BUYER PORTAL + CASHFREE PG SDK CHECKOUT & REDIRECT (V6.20.97 - LIVE)
+ * js/buyer.js — LUXURY BUYER PORTAL + CASHFREE PG SDK CHECKOUT & REDIRECT (V6.20.98 - LIVE)
  * ============================================================================
  */
 
@@ -76,13 +76,14 @@
       try { t = JSON.parse(localStorage.getItem(K.BUYER_THEME_CACHE || 'cc_erp_buyer_theme_cache_v6') || 'null'); } catch (_) {}
     }
     if (!t || typeof t !== 'object') return;
-    const isDefaultRoyal =
-      String(t.headerColor || '').toLowerCase() === '#24120a' &&
-      String(t.primaryColor || '').toLowerCase() === '#d97706' &&
-      String(t.accentColor || '').toLowerCase() === '#f59e0b' &&
-      String(t.bgColor || '').toLowerCase() === '#fffdf7';
+    const hdrLow = String(t.headerColor || '').toLowerCase();
+    const priLow = String(t.primaryColor || '').toLowerCase();
+    const accLow = String(t.accentColor || '').toLowerCase();
+    const bgLow = String(t.bgColor || '').toLowerCase();
+    const isLegacyRoyal = (hdrLow === '#24120a' && priLow === '#d97706' && accLow === '#f59e0b' && bgLow === '#fffdf7');
+    const isFreshEmerald = (hdrLow === '#064e3b' && priLow === '#059669' && accLow === '#f59e0b' && bgLow === '#f8faf9');
     const root = document.documentElement;
-    if (isDefaultRoyal) {
+    if (isLegacyRoyal || isFreshEmerald) {
       document.body.classList.remove('d2k-custom-theme');
       return;
     }
@@ -178,6 +179,9 @@
 
   let selectedCategory = 'all';
   let selectedDietary = 'All';
+  let buyerSortMode = 'default';
+  let buyerInStockOnly = false;
+  let buyerSavedOnly = false;
   let cart = [];
   let cartMode = 'Dine-In';
   let cartPayment = 'UPI';
@@ -447,7 +451,7 @@
       <div ${hasLink ? `onclick="handleBannerSlideClick(${currentBannerIdx})"` : ''}
         onmouseenter="pauseBannerAutoSlide(true)" onmouseleave="pauseBannerAutoSlide(false)"
         ontouchstart="pauseBannerAutoSlide(true)"
-        class="relative hero-banner-frame w-full bg-gradient-to-r from-[#2c1810] via-[#4a2515] to-[#78350f] banner-slide-anim ${hasLink ? 'cursor-pointer group' : ''}">
+        class="relative hero-banner-frame w-full bg-gradient-to-r from-[#064e3b] via-[#065f46] to-[#047857] banner-slide-anim ${hasLink ? 'cursor-pointer group' : ''}">
         ${API.isImageUrl(imgUrl) ? `
           <img referrerpolicy="no-referrer" src="${API.escapeHTML(imgUrl)}" alt="${API.escapeHTML(slide.title)}" class="hero-banner-img opacity-80 ${hasLink ? 'group-hover:scale-[1.01] transition-transform duration-300' : ''}" onerror="this.style.display='none'" />
           <div class="absolute inset-0 bg-gradient-to-r from-black/75 via-black/45 to-transparent"></div>
@@ -648,6 +652,21 @@
     document.getElementById('footer-phone-line').innerHTML = f.phone ? `📞 <a href="tel:${API.escapeHTML(f.phone)}" class="hover:underline">${API.escapeHTML(f.phone)}</a>` : '';
     document.getElementById('footer-whatsapp-line').innerHTML = f.whatsapp ? `💬 <span>WhatsApp: ${API.escapeHTML(f.whatsapp)}</span>` : '';
     document.getElementById('footer-email-line').innerHTML = f.email ? `✉️ <a href="mailto:${API.escapeHTML(f.email)}" class="hover:underline">${API.escapeHTML(f.email)}</a>` : '';
+    updateFloatingWhatsappButton(f, cafeName);
+  }
+
+  function updateFloatingWhatsappButton(footerObj, cafeName) {
+    const waBtn = document.getElementById('btn-floating-whatsapp');
+    if (!waBtn) return;
+    const rawNum = String((footerObj && (footerObj.whatsapp || footerObj.phone)) || '').replace(/\D/g, '');
+    if (!rawNum || rawNum.length < 10) {
+      waBtn.classList.add('hidden');
+      return;
+    }
+    const intl = rawNum.length === 10 ? ('91' + rawNum) : rawNum;
+    const msg = `Hi ${cafeName || 'DAILY2KART'}, I need quick help with an order.`;
+    waBtn.href = `https://wa.me/${intl}?text=${encodeURIComponent(msg)}`;
+    waBtn.classList.remove('hidden');
   }
 
   window.openPolicyModal = function (policyKey) {
@@ -858,6 +877,7 @@
 
     renderBuyerMenu();
     renderCart();
+    triggerCartBounce();
     showToast(savings > 0 ? `${combo.title} added (₹${savings} combo savings applied)!` : `${combo.title} added to tray!`, 'success');
   };
 
@@ -878,9 +898,9 @@
     if (selectedCategory !== 'all' && !cats.some(c => String(c.id) === String(selectedCategory))) selectedCategory = 'all';
 
     document.getElementById('buyer-category-tabs').innerHTML = `
-      <button onclick="setCategoryFilter('all')" class="px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap ${selectedCategory === 'all' ? 'bg-amber-600 text-white shadow-sm' : 'bg-stone-100 text-stone-700'}">🍽️ All Items</button>
+      <button onclick="setCategoryFilter('all')" class="px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap ${selectedCategory === 'all' ? 'bg-emerald-700 text-white shadow-sm' : 'bg-slate-100 text-slate-700 hover:bg-emerald-50'}">🍽️ All Items</button>
     ` + cats.map(c => `
-      <button onclick="setCategoryFilter('${API.escapeHTML(String(c.id))}')" class="px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap ${String(selectedCategory) === String(c.id) ? 'bg-amber-600 text-white shadow-sm' : 'bg-stone-100 text-stone-700'}">${API.escapeHTML(c.emoji)} ${API.escapeHTML(c.name)}</button>
+      <button onclick="setCategoryFilter('${API.escapeHTML(String(c.id))}')" class="px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap ${String(selectedCategory) === String(c.id) ? 'bg-emerald-700 text-white shadow-sm' : 'bg-slate-100 text-slate-700 hover:bg-emerald-50'}">${API.escapeHTML(c.emoji)} ${API.escapeHTML(c.name)}</button>
     `).join('');
   }
 
@@ -1142,7 +1162,7 @@
     const rObj = ratings[item.id];
     const avgRating = rObj && rObj.count > 0 ? (Number(rObj.sum) / Number(rObj.count)).toFixed(1) : null;
     const buyer = getActiveBuyer();
-    const isFav = Boolean(buyer && (buyer.favorites || []).map(String).includes(String(item.id)));
+    const isFav = getActiveWishlistSet().has(String(item.id));
 
     const photos = API.parseItemPhotos(item.icon);
     const validImgPhotos = photos.filter(u => API.isImageUrl(u));
@@ -1356,23 +1376,97 @@
     openModal('modal-product-gallery');
   };
 
+  function getGuestWishlistIds() {
+    try {
+      const arr = JSON.parse(localStorage.getItem(K.BUYER_WISHLIST || 'cc_buyer_wishlist_v6') || '[]');
+      return Array.isArray(arr) ? arr.map(String) : [];
+    } catch (_) { return []; }
+  }
+
+  function saveGuestWishlistIds(ids) {
+    try {
+      localStorage.setItem(K.BUYER_WISHLIST || 'cc_buyer_wishlist_v6', JSON.stringify(Array.from(new Set((ids || []).map(String)))));
+    } catch (_) {}
+  }
+
+  function getActiveWishlistSet() {
+    const buyer = getActiveBuyer();
+    const set = new Set(getGuestWishlistIds());
+    if (buyer && Array.isArray(buyer.favorites)) {
+      buyer.favorites.forEach(id => set.add(String(id)));
+    }
+    return set;
+  }
+
+  function renderBuyerSortFilterBar() {
+    const bar = document.getElementById('buyer-sort-filter-bar');
+    if (!bar) return;
+    const savedCount = getActiveWishlistSet().size;
+    const chipCls = (active, accent = 'emerald') => active
+      ? (accent === 'rose'
+          ? 'px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-rose-600 text-white shadow-sm whitespace-nowrap shrink-0 transition'
+          : 'px-2.5 py-1 rounded-full text-[11px] font-extrabold bg-emerald-700 text-white shadow-sm whitespace-nowrap shrink-0 transition')
+      : 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-slate-100 hover:bg-emerald-50 text-slate-700 border border-slate-200 whitespace-nowrap shrink-0 transition';
+
+    bar.innerHTML = `
+      <button type="button" onclick="setBuyerSortMode('price_asc')" class="${chipCls(buyerSortMode === 'price_asc')}">↑ Price: Low → High</button>
+      <button type="button" onclick="setBuyerSortMode('price_desc')" class="${chipCls(buyerSortMode === 'price_desc')}">↓ Price: High → Low</button>
+      <button type="button" onclick="toggleBuyerInStockOnly()" class="${chipCls(buyerInStockOnly)}">✅ In Stock Only</button>
+      <button type="button" onclick="toggleBuyerSavedOnly()" class="${chipCls(buyerSavedOnly, 'rose')}">❤️ Saved${savedCount > 0 ? ` (${savedCount})` : ''}</button>
+      ${(buyerSortMode !== 'default' || buyerInStockOnly || buyerSavedOnly) ? `<button type="button" onclick="resetBuyerSortFilters()" class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 whitespace-nowrap shrink-0">✕ Reset</button>` : ''}
+    `;
+  }
+
+  window.setBuyerSortMode = function (mode) {
+    buyerSortMode = (buyerSortMode === mode) ? 'default' : mode;
+    renderBuyerSortFilterBar();
+    renderBuyerMenu();
+  };
+
+  window.toggleBuyerInStockOnly = function () {
+    buyerInStockOnly = !buyerInStockOnly;
+    renderBuyerSortFilterBar();
+    renderBuyerMenu();
+  };
+
+  window.toggleBuyerSavedOnly = function () {
+    buyerSavedOnly = !buyerSavedOnly;
+    renderBuyerSortFilterBar();
+    renderBuyerMenu();
+  };
+
+  window.resetBuyerSortFilters = function () {
+    buyerSortMode = 'default';
+    buyerInStockOnly = false;
+    buyerSavedOnly = false;
+    renderBuyerSortFilterBar();
+    renderBuyerMenu();
+  };
+
   window.renderBuyerMenu = function () {
     const st = API.getState();
     const hiddenCatIds = new Set(st.categories.filter(c => c.visible === false).map(c => String(c.id).trim()));
     const q = (document.getElementById('buyer-search-input').value || '').trim().toLowerCase();
-    const buyer = getActiveBuyer();
-    const favSet = new Set((buyer?.favorites || []).map(String));
+    const favSet = getActiveWishlistSet();
     const ratings = st.settings.item_ratings || {};
+    renderBuyerSortFilterBar();
 
     const items = st.items.filter(item => {
       const catIdStr = String(item.categoryId || '').trim();
       if (hiddenCatIds.has(catIdStr)) return false;
       if (selectedCategory !== 'all' && catIdStr !== String(selectedCategory).trim()) return false;
-      if (selectedDietary === 'Favorites' && !favSet.has(String(item.id))) return false;
+      if ((selectedDietary === 'Favorites' || buyerSavedOnly) && !favSet.has(String(item.id))) return false;
       if (selectedDietary !== 'All' && selectedDietary !== 'Favorites' && item.tag !== selectedDietary) return false;
+      if (buyerInStockOnly && item.stock === 'sold_out') return false;
       if (q && !item.name.toLowerCase().includes(q) && !(item.desc || '').toLowerCase().includes(q)) return false;
       return true;
     });
+
+    if (buyerSortMode === 'price_asc') {
+      items.sort((a, b) => Number(a.price || 0) - Number(b.price || 0));
+    } else if (buyerSortMode === 'price_desc') {
+      items.sort((a, b) => Number(b.price || 0) - Number(a.price || 0));
+    }
 
     const grid = document.getElementById('buyer-menu-grid');
     if (!items.length) {
@@ -1484,13 +1578,13 @@
             <span class="font-mono font-extrabold text-sm sm:text-base text-stone-900">₹${effectivePrice}</span>
             ${isSoldOut ? `<span class="px-2.5 py-1 rounded-lg bg-stone-100 text-stone-400 text-[10px] font-bold">Sold Out</span>` :
               inCart ? `
-                <div class="inline-flex items-center gap-1.5 bg-amber-50 border-2 border-amber-400 rounded-xl px-1.5 py-1">
+                <div class="inline-flex items-center gap-1.5 bg-emerald-50 border-2 border-emerald-500 rounded-xl px-1.5 py-1">
                   <button type="button" onclick="updateCartQty('${API.escapeHTML(activeCartKey)}', -1)" class="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-white border border-amber-200 font-extrabold text-sm shadow-sm active:scale-90">−</button>
                   <span class="font-mono font-extrabold text-xs sm:text-sm min-w-[18px] text-center">${inCart.qty}</span>
-                  <button type="button" onclick="updateCartQty('${API.escapeHTML(activeCartKey)}', 1)" class="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-amber-600 text-white font-extrabold text-sm shadow-sm active:scale-90">+</button>
+                  <button type="button" onclick="updateCartQty('${API.escapeHTML(activeCartKey)}', 1)" class="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-emerald-700 text-white font-extrabold text-sm shadow-sm active:scale-90">+</button>
                 </div>
               ` : `
-                <button type="button" onclick="addToCart('${item.id}')" class="px-3 sm:px-3.5 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 active:scale-95 text-white text-xs font-extrabold shadow-sm transition">+ Add</button>
+                <button type="button" onclick="addToCart('${item.id}')" class="px-3 sm:px-3.5 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 active:scale-95 text-white text-xs font-extrabold shadow-sm transition">+ Add</button>
               `}
           </div>
         </div>
@@ -1520,8 +1614,123 @@
     if (ex) ex.qty += 1;
     else cart.push({ itemId: lineKey, baseItemId: String(item.id), name: lineName, price: linePrice, qty: 1 });
     persistCartStateToStorage();
-    if (!silent) { renderBuyerMenu(); renderCart(); }
+    if (!silent) { renderBuyerMenu(); renderCart(); triggerCartBounce(); }
   };
+
+  function triggerCartBounce() {
+    const hdrBtn = document.getElementById('header-cart-btn');
+    if (hdrBtn) {
+      hdrBtn.classList.remove('d2k-cart-bounce');
+      void hdrBtn.offsetWidth;
+      hdrBtn.classList.add('d2k-cart-bounce');
+    }
+    if (typeof window.pulseMobileFloatingTrayBar === 'function') {
+      window.pulseMobileFloatingTrayBar();
+    }
+  }
+
+  function launchOrderConfetti() {
+    try {
+      const existing = document.getElementById('d2k-confetti-layer');
+      if (existing) existing.remove();
+      const layer = document.createElement('div');
+      layer.id = 'd2k-confetti-layer';
+      layer.className = 'd2k-confetti-layer';
+      const colors = ['#059669', '#10b981', '#f59e0b', '#fbbf24', '#0ea5e9', '#f43f5e'];
+      for (let i = 0; i < 36; i++) {
+        const piece = document.createElement('span');
+        piece.className = 'd2k-confetti-piece';
+        piece.style.left = (Math.random() * 98) + 'vw';
+        piece.style.background = colors[i % colors.length];
+        piece.style.setProperty('--dx', ((Math.random() - 0.5) * 140).toFixed(0) + 'px');
+        piece.style.setProperty('--rot', (360 + Math.random() * 540).toFixed(0) + 'deg');
+        piece.style.setProperty('--dur', (1.7 + Math.random() * 1.1).toFixed(2) + 's');
+        piece.style.animationDelay = (Math.random() * 0.25).toFixed(2) + 's';
+        layer.appendChild(piece);
+      }
+      document.body.appendChild(layer);
+      setTimeout(() => { if (layer.parentNode) layer.remove(); }, 3200);
+    } catch (_) {}
+  }
+
+  function updateHeaderCartBadge(totalQty) {
+    const badge = document.getElementById('header-cart-badge');
+    if (!badge) return;
+    const q = Math.max(0, Number(totalQty || 0));
+    badge.textContent = String(q);
+    badge.className = q > 0
+      ? 'absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-amber-400 text-slate-950 font-mono text-[10px] font-extrabold flex items-center justify-center shadow ring-2 ring-[#064e3b]'
+      : 'absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-white/25 text-white font-mono text-[10px] font-extrabold flex items-center justify-center ring-1 ring-white/30';
+  }
+
+  function renderCartUpsellStrip() {
+    const box = document.getElementById('cart-upsell-strip');
+    if (!box) return;
+    if (!cart.length) {
+      box.innerHTML = '';
+      box.classList.add('hidden');
+      return;
+    }
+    const st = API.getState();
+    const hiddenCatIds = new Set((st.categories || []).filter(c => c.visible === false).map(c => String(c.id).trim()));
+    const inCartBaseIds = new Set(cart.map(c => String(c.baseItemId || String(c.itemId).split('::v')[0])));
+    const inCartCatIds = new Set();
+    cart.forEach(c => {
+      const bId = String(c.baseItemId || String(c.itemId).split('::v')[0]);
+      const it = (st.items || []).find(x => String(x.id) === bId);
+      if (it && it.categoryId) inCartCatIds.add(String(it.categoryId));
+    });
+
+    const candidates = (st.items || []).filter(it =>
+      it &&
+      it.stock !== 'sold_out' &&
+      !hiddenCatIds.has(String(it.categoryId || '').trim()) &&
+      !inCartBaseIds.has(String(it.id))
+    );
+
+    candidates.sort((a, b) => {
+      const aDiffCat = !inCartCatIds.has(String(a.categoryId)) ? 1 : 0;
+      const bDiffCat = !inCartCatIds.has(String(b.categoryId)) ? 1 : 0;
+      if (bDiffCat !== aDiffCat) return bDiffCat - aDiffCat;
+      const aBest = String(a.tag || '').toLowerCase() === 'bestseller' ? 1 : 0;
+      const bBest = String(b.tag || '').toLowerCase() === 'bestseller' ? 1 : 0;
+      if (bBest !== aBest) return bBest - aBest;
+      return Number(a.price || 0) - Number(b.price || 0);
+    });
+
+    const picks = candidates.slice(0, 3);
+    if (!picks.length) {
+      box.innerHTML = '';
+      box.classList.add('hidden');
+      return;
+    }
+
+    box.classList.remove('hidden');
+    box.innerHTML = `
+      <div class="flex items-center justify-between">
+        <span class="text-[10px] font-extrabold uppercase tracking-wider text-emerald-900">✨ You Might Also Need</span>
+        <span class="text-[10px] text-slate-400">1-Tap Add</span>
+      </div>
+      <div class="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+        ${picks.map(it => {
+          const photos = API.parseItemPhotos(it.icon);
+          const thumb = API.isImageUrl(photos[0])
+            ? `<img referrerpolicy="no-referrer" src="${API.escapeHTML(photos[0])}" alt="" class="w-7 h-7 rounded-lg object-cover shrink-0 border border-slate-200" onerror="this.outerHTML='🍽️'" />`
+            : `<span class="w-7 h-7 rounded-lg bg-emerald-50 border border-emerald-100 flex items-center justify-center text-xs shrink-0">${API.escapeHTML(photos[0] || '🍽️')}</span>`;
+          return `
+            <button type="button" onclick="addToCart('${API.escapeHTML(String(it.id))}')"
+              class="flex items-center gap-2 p-1.5 pr-2.5 rounded-xl bg-slate-50 hover:bg-emerald-50 border border-slate-200 hover:border-emerald-300 text-left shrink-0 transition active:scale-95">
+              ${thumb}
+              <div class="min-w-0 max-w-[110px]">
+                <div class="text-[11px] font-bold text-slate-800 truncate">${API.escapeHTML(it.name)}</div>
+                <div class="text-[10px] font-mono font-extrabold text-emerald-700">+ ₹${Number(it.price || 0)}</div>
+              </div>
+            </button>
+          `;
+        }).join('')}
+      </div>
+    `;
+  }
 
   window.updateCartQty = function (lineKey, delta) {
     const idx = cart.findIndex(c => String(c.itemId) === String(lineKey));
@@ -1812,7 +2021,10 @@
       if (document.getElementById('cart-wallet-deduct-row')) document.getElementById('cart-wallet-deduct-row').classList.add('hidden');
       if (document.getElementById('cart-full-wallet-badge')) document.getElementById('cart-full-wallet-badge').classList.add('hidden');
       if (document.getElementById('cart-pay-buttons-grid')) document.getElementById('cart-pay-buttons-grid').classList.remove('hidden');
-      list.innerHTML = `<div class="py-6 text-center text-xs text-stone-400">Your tray is empty. Tap + Add on menu items.</div>`;
+      list.innerHTML = `<div class="py-6 text-center text-xs text-slate-400">Your tray is empty. Tap + Add on menu items.</div>`;
+      document.body.classList.remove('d2k-has-cart');
+      updateHeaderCartBadge(0);
+      renderCartUpsellStrip();
       renderDesktopEmptyTrayQuickStack();
       return;
     }
@@ -1834,7 +2046,7 @@
           <div class="flex items-center gap-1 shrink-0">
             <button onclick="updateCartQty('${c.itemId}', -1)" class="w-6 h-6 rounded-lg bg-white border border-stone-200 font-bold">−</button>
             <span class="font-mono font-bold w-4 text-center">${c.qty}</span>
-            <button onclick="updateCartQty('${c.itemId}', 1)" class="w-6 h-6 rounded-lg bg-amber-600 text-white font-bold">+</button>
+            <button onclick="updateCartQty('${c.itemId}', 1)" class="w-6 h-6 rounded-lg bg-emerald-700 text-white font-bold">+</button>
           </div>
         </div>
       `;
@@ -1912,6 +2124,9 @@
       if (freeBarEl) freeBarEl.classList.add('hidden');
       if (mobSubHint) mobSubHint.textContent = 'Tap for 1-hand checkout';
     }
+    document.body.classList.add('d2k-has-cart');
+    updateHeaderCartBadge(totalQty);
+    renderCartUpsellStrip();
     renderDesktopEmptyTrayQuickStack();
   }
 
@@ -2265,6 +2480,7 @@
       renderPersonalPin();
       closeMobileCheckoutSheet();
       openReceiptModal(created);
+      if (!needsGateway) launchOrderConfetti();
       showToast(`Order placed! Token #${created.token}`, 'success');
 
       if (needsGateway) {
@@ -2431,21 +2647,180 @@
     const slot = document.getElementById('buyer-profile-slot');
     const badge = document.getElementById('cart-buyer-badge');
     const buyer = getActiveBuyer();
+    const curCartQty = cart.reduce((s, c) => s + Number(c.qty || 0), 0);
+
+    const cartBtnHtml = `<button type="button" id="header-cart-btn" onclick="scrollToOrderTray()" title="Open Cart" aria-label="Open Cart"
+      class="relative w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 border border-white/25 text-white inline-flex items-center justify-center text-base transition active:scale-95">
+      <span>🛒</span>
+      <span id="header-cart-badge" class="${curCartQty > 0
+        ? 'absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-amber-400 text-slate-950 font-mono text-[10px] font-extrabold flex items-center justify-center shadow ring-2 ring-[#064e3b]'
+        : 'absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-white/25 text-white font-mono text-[10px] font-extrabold flex items-center justify-center ring-1 ring-white/30'}">${curCartQty}</span>
+    </button>`;
 
     if (!buyer) {
-      slot.innerHTML = `<button onclick="openBuyerLoginModal()" class="px-2.5 sm:px-3 py-1.5 rounded-xl bg-amber-400/20 hover:bg-amber-400/30 text-amber-100 border border-amber-300/30 text-xs font-bold">👤 Login</button>`;
+      slot.innerHTML = `
+        <button type="button" onclick="openBuyerLoginModal('login')" class="px-2.5 sm:px-3 py-1.5 rounded-full bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold shadow-sm transition active:scale-95">👤 Login</button>
+        ${cartBtnHtml}
+      `;
       badge.textContent = 'Ordering as Guest (Public)';
     } else {
       const isB2B = buyer.accountType === 'B2B';
       const cleanName = String(buyer.name || 'Buyer').trim();
       const firstInitial = (cleanName.match(/[A-Za-z0-9]/) || [cleanName.charAt(0) || 'B'])[0].toUpperCase();
       const wBalHdr = Number(buyer.current_balance || 0);
-      slot.innerHTML = `<div class="inline-flex items-center gap-1.5">${wBalHdr > 0 ? `<button type="button" onclick="openBuyerProfileModal()" title="Wallet Balance" class="px-2 py-1 rounded-xl bg-emerald-500/25 hover:bg-emerald-500/35 text-emerald-200 border border-emerald-400/40 font-mono text-[11px] font-extrabold">💰 ₹${wBalHdr.toFixed(0)}</button>` : ''}<button onclick="openBuyerProfileModal()" class="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl ${isB2B ? 'bg-indigo-500/30 text-indigo-100 border-indigo-300/40' : 'bg-emerald-500/25 text-emerald-200 border-emerald-400/35'} border text-xs font-bold"><span class="w-5 h-5 rounded-full bg-white/20 inline-flex items-center justify-center font-mono text-[11px] font-extrabold">${API.escapeHTML(firstInitial)}</span><span class="hidden sm:inline">${API.escapeHTML(cleanName)}</span>${isB2B ? '<span class="hidden sm:inline">• B2B</span>' : ''}</button></div>`;
+      slot.innerHTML = `
+        ${wBalHdr > 0 ? `<button type="button" onclick="openBuyerProfileModal()" title="Wallet Balance" class="px-2 py-1 rounded-full bg-emerald-400/20 hover:bg-emerald-400/30 text-emerald-100 border border-emerald-300/40 font-mono text-[11px] font-extrabold transition">💰 ₹${wBalHdr.toFixed(0)}</button>` : ''}
+        <button type="button" onclick="openBuyerProfileModal()" title="${API.escapeHTML(cleanName)}${isB2B ? ' (B2B)' : ''}" aria-label="Account Profile"
+          class="relative w-9 h-9 rounded-full ${isB2B ? 'bg-indigo-500/40 border-indigo-300/60' : 'bg-white/15 border-emerald-300/50'} hover:bg-white/25 border text-white inline-flex items-center justify-center font-mono text-xs font-extrabold transition active:scale-95">
+          <span>${API.escapeHTML(firstInitial)}</span>
+          <span class="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 ring-2 ring-[#064e3b]"></span>
+        </button>
+        ${cartBtnHtml}
+      `;
       badge.innerHTML = `Signed in as <strong>${API.escapeHTML(cleanName)}</strong> (${isB2B ? `B2B • ${API.escapeHTML(buyer.gstin || '')}` : 'Public'})`;
     }
   }
 
   let otpCooldownTimer = null;
+
+  function maskEmailForUi(rawEmail) {
+    const s = String(rawEmail || '').trim();
+    const at = s.indexOf('@');
+    if (at <= 1) return s;
+    const head = s.slice(0, Math.min(2, at));
+    return `${head}***${s.slice(at)}`;
+  }
+
+  window.handleAuthPhoneInput = function (inputId, okBadgeId) {
+    const inp = document.getElementById(inputId);
+    const okEl = document.getElementById(okBadgeId);
+    if (!inp) return;
+    const digits = String(inp.value || '').replace(/\D/g, '').slice(0, 10);
+    if (inp.value !== digits) inp.value = digits;
+    if (okEl) okEl.classList.toggle('hidden', digits.length !== 10);
+  };
+
+  function syncSegmentedHiddenValue(container) {
+    if (!container) return '';
+    const boxes = Array.from(container.querySelectorAll('input'));
+    const val = boxes.map(b => String(b.value || '').replace(/\D/g, '').slice(0, 1)).join('');
+    boxes.forEach(b => b.classList.toggle('d2k-box-filled', b.value.length === 1));
+    const targetId = container.getAttribute('data-target');
+    const hiddenEl = targetId ? document.getElementById(targetId) : null;
+    if (hiddenEl) hiddenEl.value = val;
+    return val;
+  }
+
+  function setSegmentedCodeValue(containerId, rawVal) {
+    const container = document.getElementById(containerId);
+    if (!container) return;
+    const digits = String(rawVal || '').replace(/\D/g, '');
+    const boxes = Array.from(container.querySelectorAll('input'));
+    boxes.forEach((b, idx) => {
+      b.value = digits[idx] || '';
+      b.classList.remove('d2k-box-error');
+      b.classList.toggle('d2k-box-filled', b.value.length === 1);
+    });
+    syncSegmentedHiddenValue(container);
+  }
+
+  function clearSegmentedCodeError(containerId) {
+    const container = document.getElementById(containerId);
+    if (!container) return;
+    container.classList.remove('d2k-shake');
+    container.querySelectorAll('input').forEach(b => b.classList.remove('d2k-box-error'));
+  }
+
+  function triggerAuthShake(containerId) {
+    const container = document.getElementById(containerId);
+    if (!container) return;
+    container.querySelectorAll('input').forEach(b => b.classList.add('d2k-box-error'));
+    container.classList.remove('d2k-shake');
+    void container.offsetWidth;
+    container.classList.add('d2k-shake');
+    setTimeout(() => container.classList.remove('d2k-shake'), 420);
+  }
+
+  window.toggleSegmentedPinVisibility = function (containerId, btnEl) {
+    const container = document.getElementById(containerId);
+    if (!container) return;
+    const boxes = Array.from(container.querySelectorAll('input'));
+    const makeVisible = boxes.length > 0 && boxes[0].type === 'password';
+    boxes.forEach(b => { b.type = makeVisible ? 'text' : 'password'; });
+    if (btnEl) btnEl.textContent = makeVisible ? '🙈 Hide' : '👁️ Show';
+  };
+
+  function initSegmentedCodeBoxes(containerId) {
+    const container = document.getElementById(containerId);
+    if (!container || container.dataset.bound === '1') return;
+    container.dataset.bound = '1';
+    const boxes = Array.from(container.querySelectorAll('input'));
+    const submitFnName = container.getAttribute('data-submit') || '';
+
+    boxes.forEach((box, idx) => {
+      box.addEventListener('input', () => {
+        clearSegmentedCodeError(containerId);
+        const cleaned = String(box.value || '').replace(/\D/g, '');
+        if (cleaned.length > 1) {
+          for (let k = 0; k < boxes.length && k < cleaned.length; k++) {
+            boxes[k].value = cleaned[k];
+          }
+          const nextFocus = boxes[Math.min(cleaned.length, boxes.length - 1)];
+          if (nextFocus) nextFocus.focus();
+        } else {
+          box.value = cleaned.slice(0, 1);
+          if (box.value && idx < boxes.length - 1) boxes[idx + 1].focus();
+        }
+        syncSegmentedHiddenValue(container);
+      });
+
+      box.addEventListener('keydown', (e) => {
+        if (e.key === 'Backspace') {
+          if (!box.value && idx > 0) {
+            boxes[idx - 1].value = '';
+            boxes[idx - 1].focus();
+            syncSegmentedHiddenValue(container);
+            e.preventDefault();
+          }
+        } else if (e.key === 'ArrowLeft' && idx > 0) {
+          boxes[idx - 1].focus();
+        } else if (e.key === 'ArrowRight' && idx < boxes.length - 1) {
+          boxes[idx + 1].focus();
+        } else if (e.key === 'Enter' && submitFnName && typeof window[submitFnName] === 'function') {
+          window[submitFnName]();
+        }
+      });
+
+      box.addEventListener('paste', (e) => {
+        e.preventDefault();
+        const text = (e.clipboardData || window.clipboardData).getData('text') || '';
+        const digits = text.replace(/\D/g, '').slice(0, boxes.length);
+        if (!digits) return;
+        clearSegmentedCodeError(containerId);
+        boxes.forEach((b, k) => { b.value = digits[k] || ''; });
+        syncSegmentedHiddenValue(container);
+        const focusEl = boxes[Math.min(digits.length, boxes.length - 1)];
+        if (focusEl) focusEl.focus();
+      });
+    });
+  }
+
+  function updateResetStepIndicator(step) {
+    const ind1 = document.getElementById('reset-step-ind-1');
+    const ind2 = document.getElementById('reset-step-ind-2');
+    if (!ind1 || !ind2) return;
+    if (step === 2) {
+      ind1.className = 'flex-1 flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700';
+      ind1.innerHTML = '<span class="w-4 h-4 rounded-full bg-emerald-600 text-white text-[10px] inline-flex items-center justify-center">✓</span><span>OTP Sent</span>';
+      ind2.className = 'flex-1 flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-emerald-50 border border-emerald-400 text-emerald-950 shadow-sm';
+      ind2.innerHTML = '<span class="w-4 h-4 rounded-full bg-emerald-700 text-white text-[10px] inline-flex items-center justify-center">2</span><span>Set New PIN</span>';
+    } else {
+      ind1.className = 'flex-1 flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-emerald-50 border border-emerald-400 text-emerald-950 shadow-sm';
+      ind1.innerHTML = '<span class="w-4 h-4 rounded-full bg-emerald-700 text-white text-[10px] inline-flex items-center justify-center">1</span><span>Send OTP</span>';
+      ind2.className = 'flex-1 flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-100 border border-slate-200 text-slate-500';
+      ind2.innerHTML = '<span class="w-4 h-4 rounded-full bg-slate-300 text-slate-700 text-[10px] inline-flex items-center justify-center">2</span><span>Set New PIN</span>';
+    }
+  }
 
   window.switchBuyerAuthMode = function (mode = 'login') {
     const isReset = mode === 'reset';
@@ -2455,25 +2830,43 @@
     const subEl = document.getElementById('buyer-auth-modal-sub');
     if (loginPanel) loginPanel.classList.toggle('hidden', isReset);
     if (resetPanel) resetPanel.classList.toggle('hidden', !isReset);
-    if (titleEl) titleEl.textContent = isReset ? '🔑 Reset 4-Digit PIN via Gmail OTP' : '👤 Public Sign-Up / Sign-In';
-    if (subEl) subEl.textContent = isReset ? 'Verify 6-digit OTP sent to your Gmail' : 'Default Public account • Gmail enables OTP PIN reset';
+    if (titleEl) {
+      titleEl.textContent = isReset
+        ? 'Reset your PIN'
+        : (buyerAuthTab === 'signup' ? 'Create your account' : 'Welcome back!');
+    }
+    if (subEl) {
+      subEl.textContent = isReset
+        ? 'Verify 6-digit OTP sent to your registered Gmail'
+        : 'Fast checkout, saved address & wallet';
+    }
     const statusEl = document.getElementById('buyer-reset-status');
     if (statusEl) statusEl.textContent = '';
     if (isReset) {
+      updateResetStepIndicator(1);
       const loginPhone = normalizePhone10(document.getElementById('buyer-login-phone')?.value || '');
       const loginEmail = String(document.getElementById('buyer-login-email')?.value || '').trim();
       const rPhoneInp = document.getElementById('buyer-reset-phone');
       const rEmailInp = document.getElementById('buyer-reset-email');
-      if (rPhoneInp && loginPhone && !rPhoneInp.value) rPhoneInp.value = loginPhone;
+      if (rPhoneInp && loginPhone && !rPhoneInp.value) {
+        rPhoneInp.value = loginPhone;
+        handleAuthPhoneInput('buyer-reset-phone', 'buyer-reset-phone-ok');
+      }
       if (rEmailInp && loginEmail && !rEmailInp.value) rEmailInp.value = loginEmail;
     }
   };
 
-  window.openBuyerLoginModal = function () {
+  window.openBuyerLoginModal = function (defaultTab = 'login') {
+    initSegmentedCodeBoxes('login-pin-boxes');
+    initSegmentedCodeBoxes('reset-otp-boxes');
+    initSegmentedCodeBoxes('reset-new-pin-boxes');
+    initSegmentedCodeBoxes('reset-confirm-pin-boxes');
     document.getElementById('buyer-login-error').textContent = '';
+    clearSegmentedCodeError('login-pin-boxes');
+    switchBuyerAuthTab(defaultTab === 'signup' ? 'signup' : 'login');
     switchBuyerAuthMode('login');
-    switchBuyerAuthTab('login');
     openModal('modal-buyer-login');
+    setTimeout(() => document.getElementById('buyer-login-phone')?.focus(), 140);
   };
 
   window.sendBuyerResetOtpAction = async function () {
@@ -2483,13 +2876,15 @@
     const sendBtn = document.getElementById('btn-send-buyer-otp');
 
     if (phone.length !== 10) {
-      statusEl.className = 'text-xs font-semibold text-rose-600 min-h-[16px]';
+      statusEl.className = 'text-xs font-semibold text-rose-600 min-h-[16px] text-center';
       statusEl.textContent = 'Enter your registered 10-digit mobile number.';
+      document.getElementById('buyer-reset-phone')?.focus();
       return;
     }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      statusEl.className = 'text-xs font-semibold text-rose-600 min-h-[16px]';
+      statusEl.className = 'text-xs font-semibold text-rose-600 min-h-[16px] text-center';
       statusEl.textContent = 'Enter a valid Gmail address.';
+      document.getElementById('buyer-reset-email')?.focus();
       return;
     }
 
@@ -2503,8 +2898,8 @@
       const res = await API.pushMutation('sendBuyerResetOtp', { phone, email });
       const payload = (res && res.result) || res || {};
       if (!res || res.ok === false || payload.ok === false) {
-        statusEl.className = 'text-xs font-semibold text-rose-600 min-h-[16px]';
-        statusEl.textContent = payload.error || res.error || 'Could not send OTP. Check phone/Gmail & GAS URL.';
+        statusEl.className = 'text-xs font-semibold text-rose-600 min-h-[16px] text-center';
+        statusEl.textContent = payload.error || res.error || 'Could not send OTP. Check phone/Gmail.';
         if (sendBtn) {
           sendBtn.disabled = false;
           sendBtn.textContent = '📩 Send 6-Digit Gmail OTP';
@@ -2514,9 +2909,13 @@
 
       const step2 = document.getElementById('buyer-reset-step2');
       if (step2) step2.classList.remove('hidden');
-      statusEl.className = 'text-xs font-semibold text-emerald-700 min-h-[16px]';
-      statusEl.textContent = payload.message || `✅ 6-digit OTP sent to ${email}`;
+      updateResetStepIndicator(2);
+      const maskedEl = document.getElementById('buyer-reset-masked-banner');
+      if (maskedEl) maskedEl.textContent = `✅ 6-digit OTP sent to ${maskEmailForUi(email)} (valid 5 mins)`;
+      statusEl.className = 'text-xs font-semibold text-emerald-700 min-h-[16px] text-center';
+      statusEl.textContent = 'Check your inbox or spam folder & enter the 6-digit OTP.';
       showToast('📩 Gmail OTP sent! Check your inbox/spam.', 'success');
+      setTimeout(() => document.querySelector('#reset-otp-boxes input')?.focus(), 100);
 
       let sec = 45;
       if (otpCooldownTimer) clearInterval(otpCooldownTimer);
@@ -2531,11 +2930,11 @@
           }
         } else if (sendBtn) {
           sendBtn.disabled = true;
-          sendBtn.textContent = `Resend OTP in ${sec}s`;
+          sendBtn.textContent = `Resend OTP in 00:${String(sec).padStart(2, '0')}`;
         }
       }, 1000);
     } catch (err) {
-      statusEl.className = 'text-xs font-semibold text-rose-600 min-h-[16px]';
+      statusEl.className = 'text-xs font-semibold text-rose-600 min-h-[16px] text-center';
       statusEl.textContent = err.message || 'Failed to send OTP.';
       if (sendBtn) {
         sendBtn.disabled = false;
@@ -2547,25 +2946,28 @@
   window.verifyBuyerResetOtpAction = async function () {
     const phone = normalizePhone10(document.getElementById('buyer-reset-phone')?.value || '');
     const email = String(document.getElementById('buyer-reset-email')?.value || '').trim().toLowerCase();
-    const otp = String(document.getElementById('buyer-reset-otp')?.value || '').trim();
-    const newPin = String(document.getElementById('buyer-reset-new-pin')?.value || '').trim();
-    const confirmPin = String(document.getElementById('buyer-reset-confirm-pin')?.value || '').trim();
+    const otp = syncSegmentedHiddenValue(document.getElementById('reset-otp-boxes')) || String(document.getElementById('buyer-reset-otp')?.value || '').trim();
+    const newPin = syncSegmentedHiddenValue(document.getElementById('reset-new-pin-boxes')) || String(document.getElementById('buyer-reset-new-pin')?.value || '').trim();
+    const confirmPin = syncSegmentedHiddenValue(document.getElementById('reset-confirm-pin-boxes')) || String(document.getElementById('buyer-reset-confirm-pin')?.value || '').trim();
     const statusEl = document.getElementById('buyer-reset-status');
     const verifyBtn = document.getElementById('btn-verify-buyer-otp');
 
     if (!/^\d{6}$/.test(otp)) {
-      statusEl.className = 'text-xs font-semibold text-rose-600 min-h-[16px]';
+      statusEl.className = 'text-xs font-semibold text-rose-600 min-h-[16px] text-center';
       statusEl.textContent = 'Enter the 6-digit OTP from Gmail.';
+      triggerAuthShake('reset-otp-boxes');
       return;
     }
     if (!/^\d{4}$/.test(newPin)) {
-      statusEl.className = 'text-xs font-semibold text-rose-600 min-h-[16px]';
+      statusEl.className = 'text-xs font-semibold text-rose-600 min-h-[16px] text-center';
       statusEl.textContent = 'New PIN must be 4 numeric digits.';
+      triggerAuthShake('reset-new-pin-boxes');
       return;
     }
     if (newPin !== confirmPin) {
-      statusEl.className = 'text-xs font-semibold text-rose-600 min-h-[16px]';
+      statusEl.className = 'text-xs font-semibold text-rose-600 min-h-[16px] text-center';
       statusEl.textContent = 'New PIN and Confirm PIN do not match.';
+      triggerAuthShake('reset-confirm-pin-boxes');
       return;
     }
 
@@ -2578,8 +2980,9 @@
       const res = await API.pushMutation('verifyBuyerResetOtp', { phone, email, otp, newPin });
       const payload = (res && res.result) || res || {};
       if (!res || res.ok === false || payload.ok === false) {
-        statusEl.className = 'text-xs font-semibold text-rose-600 min-h-[16px]';
+        statusEl.className = 'text-xs font-semibold text-rose-600 min-h-[16px] text-center';
         statusEl.textContent = payload.error || res.error || 'OTP verification failed.';
+        triggerAuthShake('reset-otp-boxes');
         return;
       }
 
@@ -2590,21 +2993,23 @@
         setBuyersDB(db);
       }
 
-      document.getElementById('buyer-reset-otp').value = '';
-      document.getElementById('buyer-reset-new-pin').value = '';
-      document.getElementById('buyer-reset-confirm-pin').value = '';
+      setSegmentedCodeValue('reset-otp-boxes', '');
+      setSegmentedCodeValue('reset-new-pin-boxes', '');
+      setSegmentedCodeValue('reset-confirm-pin-boxes', '');
       document.getElementById('buyer-login-phone').value = phone;
+      handleAuthPhoneInput('buyer-login-phone', 'buyer-login-phone-ok');
       if (email) document.getElementById('buyer-login-email').value = email;
-      document.getElementById('buyer-login-pin').value = newPin;
+      setSegmentedCodeValue('login-pin-boxes', newPin);
 
+      switchBuyerAuthTab('login');
       switchBuyerAuthMode('login');
       document.getElementById('buyer-login-error').className = 'text-xs font-semibold text-emerald-700 min-h-[16px]';
-      document.getElementById('buyer-login-error').textContent = '✅ PIN reset! Click Continue to sign in.';
-      showToast('✅ 4-digit PIN reset & synced to Buyers Sheet!', 'success');
+      document.getElementById('buyer-login-error').textContent = '✅ PIN reset! Tap Sign In to continue.';
+      showToast('✅ 4-digit PIN reset & synced!', 'success');
     } finally {
       if (verifyBtn) {
         verifyBtn.disabled = false;
-        verifyBtn.textContent = '✅ Verify OTP & Reset PIN';
+        verifyBtn.textContent = '✅ Verify OTP & Save New PIN';
       }
     }
   };
@@ -2617,31 +3022,42 @@
     const nameInp = document.getElementById('buyer-login-name');
     const emailWrap = document.getElementById('buyer-signup-email-wrap');
     const subBtn = document.getElementById('btn-buyer-auth-submit');
+    const titleEl = document.getElementById('buyer-auth-modal-title');
     const errEl = document.getElementById('buyer-login-error');
-    if (bLogin) bLogin.className = !isSignup ? 'py-1.5 rounded-lg text-xs font-extrabold bg-stone-900 text-white shadow-sm transition' : 'py-1.5 rounded-lg text-xs font-bold text-stone-600 hover:text-stone-900 transition';
-    if (bSignup) bSignup.className = isSignup ? 'py-1.5 rounded-lg text-xs font-extrabold bg-amber-600 text-white shadow-sm transition' : 'py-1.5 rounded-lg text-xs font-bold text-stone-600 hover:text-stone-900 transition';
+    if (bLogin) bLogin.className = !isSignup ? 'py-2 rounded-xl text-xs font-extrabold bg-emerald-800 text-white shadow-sm transition' : 'py-2 rounded-xl text-xs font-bold text-slate-600 hover:text-slate-900 transition';
+    if (bSignup) bSignup.className = isSignup ? 'py-2 rounded-xl text-xs font-extrabold bg-amber-500 text-slate-950 shadow-sm transition' : 'py-2 rounded-xl text-xs font-bold text-slate-600 hover:text-slate-900 transition';
     if (nameInp) nameInp.classList.toggle('hidden', !isSignup);
     if (emailWrap) emailWrap.classList.toggle('hidden', !isSignup);
-    if (subBtn) subBtn.textContent = isSignup ? '✨ Create Account →' : '🔑 Sign In →';
+    if (titleEl) titleEl.textContent = isSignup ? 'Create your account' : 'Welcome back!';
+    if (subBtn) subBtn.textContent = isSignup ? '✨ Create Account →' : 'Sign In →';
     if (errEl) errEl.textContent = '';
+    clearSegmentedCodeError('login-pin-boxes');
   };
 
   window.submitBuyerLogin = async function () {
     const phone = normalizePhone10(document.getElementById('buyer-login-phone').value);
     const name = document.getElementById('buyer-login-name').value.trim();
     const emailInput = String(document.getElementById('buyer-login-email')?.value || '').trim().toLowerCase();
-    const pin = document.getElementById('buyer-login-pin').value.trim();
+    const pin = syncSegmentedHiddenValue(document.getElementById('login-pin-boxes')) || String(document.getElementById('buyer-login-pin').value || '').trim();
     const err = document.getElementById('buyer-login-error');
+    const subBtn = document.getElementById('btn-buyer-auth-submit');
     err.className = 'text-xs font-semibold text-rose-600 min-h-[16px]';
 
-    if (phone.length !== 10 || !/^[0-9]{4}$/.test(pin)) {
-      err.textContent = 'Enter valid 10-digit mobile number and 4-digit PIN.';
+    if (phone.length !== 10) {
+      err.textContent = 'Enter a valid 10-digit mobile number.';
+      document.getElementById('buyer-login-phone')?.focus();
+      return;
+    }
+    if (!/^[0-9]{4}$/.test(pin)) {
+      err.textContent = 'Enter your 4-digit numeric PIN.';
+      triggerAuthShake('login-pin-boxes');
       return;
     }
 
     if (buyerAuthTab === 'signup') {
       if (!name) {
         err.textContent = 'Please enter your Full Name.';
+        document.getElementById('buyer-login-name')?.focus();
         return;
       }
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailInput)) {
@@ -2651,56 +3067,78 @@
       }
     }
 
-    let buyer = null;
-    let needsEmailUpdate = false;
-    if (API.hasCloudEndpoint()) {
-      err.textContent = buyerAuthTab === 'signup' ? 'Creating account...' : 'Verifying...';
-      const res = await API.pushMutation('buyerLogin', { mode: buyerAuthTab, phone, name, email: emailInput, pin });
-      const payload = (res && res.result) || res || {};
-      if (!res || res.ok === false || payload.ok === false || !payload.buyer) {
-        err.textContent = payload.error || res.error || 'Login failed. Please check details.';
-        return;
-      }
-      if (payload.authToken) API.setAuthToken('buyer', payload.authToken);
-      buyer = payload.buyer;
-      needsEmailUpdate = Boolean(payload.needsEmailUpdate || !buyer.email);
-    } else {
-      const dbLocal = getBuyersDB();
-      if (buyerAuthTab === 'signup' && dbLocal[phone]) {
-        err.textContent = 'Account already exists. Please use Sign In tab.';
-        return;
-      }
-      if (buyerAuthTab === 'login' && !dbLocal[phone]) {
-        err.textContent = 'Account not found. Please switch to New Sign Up tab.';
-        return;
-      }
-      buyer = dbLocal[phone] || { buyerId: buildBuyerId(phone), phone, email: emailInput, name: name || 'Buyer', accountType: 'Public', gstin: '', businessName: '', favorites: [], prefs: { mode: 'Dine-In', payment: 'UPI', address: '', note: '' }, wallet_id: 'WLT-' + phone, main_balance: 0, promo_balance: 0, current_balance: 0, acstatus: 'ACTIVE' };
-      needsEmailUpdate = !Boolean(buyer.email);
+    if (subBtn) {
+      subBtn.disabled = true;
+      subBtn.textContent = buyerAuthTab === 'signup' ? '⏳ Creating Account...' : '⏳ Signing In...';
     }
 
-    const db = getBuyersDB();
-    db[phone] = buyer;
-    setBuyersDB(db);
-    localStorage.setItem(K.ACTIVE_BUYER, phone);
-    sessionStorage.setItem(K.ACTIVE_BUYER, phone);
+    try {
+      let buyer = null;
+      let needsEmailUpdate = false;
+      if (API.hasCloudEndpoint()) {
+        err.textContent = '';
+        const res = await API.pushMutation('buyerLogin', { mode: buyerAuthTab, phone, name, email: emailInput, pin });
+        const payload = (res && res.result) || res || {};
+        if (!res || res.ok === false || payload.ok === false || !payload.buyer) {
+          err.textContent = payload.error || res.error || 'Login failed. Please check details.';
+          triggerAuthShake('login-pin-boxes');
+          return;
+        }
+        if (payload.authToken) API.setAuthToken('buyer', payload.authToken);
+        buyer = payload.buyer;
+        needsEmailUpdate = Boolean(payload.needsEmailUpdate || !buyer.email);
+      } else {
+        const dbLocal = getBuyersDB();
+        if (buyerAuthTab === 'signup' && dbLocal[phone]) {
+          err.textContent = 'Account already exists. Please use Sign In tab.';
+          return;
+        }
+        if (buyerAuthTab === 'login' && !dbLocal[phone]) {
+          err.textContent = 'Account not found. Please switch to Sign Up tab.';
+          return;
+        }
+        buyer = dbLocal[phone] || { buyerId: buildBuyerId(phone), phone, email: emailInput, name: name || 'Buyer', accountType: 'Public', gstin: '', businessName: '', favorites: [], prefs: { mode: 'Dine-In', payment: 'UPI', address: '', note: '' }, wallet_id: 'WLT-' + phone, main_balance: 0, promo_balance: 0, current_balance: 0, acstatus: 'ACTIVE' };
+        needsEmailUpdate = !Boolean(buyer.email);
+      }
 
-    restoreCartStateFromStorage(buyer);
-    applyBuyerPrefsToTray(buyer);
-    closeModal('modal-buyer-login');
-    await API.pullFromCloud('syncBuyer');
-    syncBuyerUI();
-    showToast(`Welcome, ${buyer.name}!`, 'success');
+      const guestFavs = getGuestWishlistIds();
+      if (guestFavs.length > 0) {
+        const mergedFavs = Array.from(new Set([...(buyer.favorites || []).map(String), ...guestFavs]));
+        buyer.favorites = mergedFavs;
+        if (API.hasCloudEndpoint()) {
+          API.pushMutationBackground('upsertBuyer', { buyer });
+        }
+      }
 
-    // 1-Time Legacy Email Check for older accounts missing an email address
-    if (needsEmailUpdate && !sessionStorage.getItem('d2k_email_prompt_shown_' + phone)) {
-      sessionStorage.setItem('d2k_email_prompt_shown_' + phone, '1');
-      setTimeout(() => {
-        const inp = document.getElementById('legacy-buyer-email-input');
-        const eErr = document.getElementById('legacy-buyer-email-err');
-        if (inp) inp.value = '';
-        if (eErr) eErr.textContent = '';
-        openModal('modal-buyer-add-email');
-      }, 350);
+      const db = getBuyersDB();
+      db[phone] = buyer;
+      setBuyersDB(db);
+      localStorage.setItem(K.ACTIVE_BUYER, phone);
+      sessionStorage.setItem(K.ACTIVE_BUYER, phone);
+
+      setSegmentedCodeValue('login-pin-boxes', '');
+      restoreCartStateFromStorage(buyer);
+      applyBuyerPrefsToTray(buyer);
+      closeModal('modal-buyer-login');
+      await API.pullFromCloud('syncBuyer');
+      syncBuyerUI();
+      showToast(`Welcome, ${buyer.name}!`, 'success');
+
+      if (needsEmailUpdate && !sessionStorage.getItem('d2k_email_prompt_shown_' + phone)) {
+        sessionStorage.setItem('d2k_email_prompt_shown_' + phone, '1');
+        setTimeout(() => {
+          const inp = document.getElementById('legacy-buyer-email-input');
+          const eErr = document.getElementById('legacy-buyer-email-err');
+          if (inp) inp.value = '';
+          if (eErr) eErr.textContent = '';
+          openModal('modal-buyer-add-email');
+        }, 350);
+      }
+    } finally {
+      if (subBtn) {
+        subBtn.disabled = false;
+        subBtn.textContent = buyerAuthTab === 'signup' ? '✨ Create Account →' : 'Sign In →';
+      }
     }
   };
 
@@ -2718,17 +3156,30 @@
   }
 
   window.toggleFavorite = async function (itemId) {
+    const idStr = String(itemId);
     const buyer = getActiveBuyer();
-    if (!buyer) { openBuyerLoginModal(); return; }
+    if (!buyer) {
+      const set = new Set(getGuestWishlistIds());
+      const added = !set.has(idStr);
+      if (added) set.add(idStr);
+      else set.delete(idStr);
+      saveGuestWishlistIds(Array.from(set));
+      renderBuyerMenu();
+      showToast(added ? '❤️ Saved to Wishlist' : 'Removed from Wishlist', 'info');
+      return;
+    }
     const db = getBuyersDB();
     const set = new Set((buyer.favorites || []).map(String));
-    if (set.has(String(itemId))) set.delete(String(itemId));
-    else set.add(String(itemId));
+    const added = !set.has(idStr);
+    if (added) set.add(idStr);
+    else set.delete(idStr);
     buyer.favorites = Array.from(set);
     db[buyer.phone] = buyer;
     setBuyersDB(db);
-    await API.pushMutation('upsertBuyer', { buyer });
+    saveGuestWishlistIds(buyer.favorites);
     renderBuyerMenu();
+    showToast(added ? '❤️ Saved to Wishlist' : 'Removed from Wishlist', 'info');
+    API.pushMutationBackground('upsertBuyer', { buyer });
   };
 
   let draftB2BState = null;
@@ -3712,6 +4163,7 @@
     if (aEl) aEl.textContent = `₹${amtNum.toFixed(2)}`;
 
     openModal('modal-upi-order-confirmed');
+    launchOrderConfetti();
   };
 
   window.closeUpiConfirmedAndGoHome = function () {
@@ -3860,7 +4312,7 @@
 
 
   // ==========================================================================
-  // V6.20.97: CLICKABLE BANNERS, URL DEEP-LINKING, SHARE LINKS & WALLET UI
+  // V6.20.98: CLICKABLE BANNERS, URL DEEP-LINKING, SHARE LINKS & WALLET UI
   // ==========================================================================
   window.pauseBannerAutoSlide = function (paused) {
     bannerHoverPaused = Boolean(paused);
@@ -4130,7 +4582,7 @@
 
 
   // ==========================================================================
-  // V6.20.97: BLINKIT / ZEPTO MOBILE APP NAVIGATION, SHEETS, SEARCH, SKELETON & PWA
+  // V6.20.98: BLINKIT / ZEPTO MOBILE APP NAVIGATION, SHEETS, SEARCH, SKELETON & PWA
   // ==========================================================================
   let buyerSearchDebounceTimer = null;
   let activeMobileNavTab = 'home';
@@ -4154,7 +4606,7 @@
       closeMobileCheckoutSheet();
       return;
     }
-    const closableModals = ['modal-product-gallery', 'modal-mobile-categories', 'modal-mobile-offers', 'modal-buyer-profile', 'modal-buyer-support'];
+    const closableModals = ['modal-product-gallery', 'modal-mobile-categories', 'modal-mobile-offers', 'modal-buyer-profile', 'modal-buyer-support', 'modal-buyer-guest-profile', 'modal-buyer-login'];
     for (let i = 0; i < closableModals.length; i++) {
       const el = document.getElementById(closableModals[i]);
       if (el && !el.classList.contains('hidden')) {
@@ -4213,7 +4665,7 @@
       const btn = document.getElementById(`bnav-${t}`);
       if (!btn) return;
       btn.className = t === tab
-        ? 'd2k-bnav-btn relative flex flex-col items-center justify-center gap-0.5 text-amber-700 font-extrabold'
+        ? 'd2k-bnav-btn relative flex flex-col items-center justify-center gap-0.5 text-emerald-700 font-extrabold'
         : 'd2k-bnav-btn relative flex flex-col items-center justify-center gap-0.5 text-stone-500 font-semibold';
     });
   }
@@ -4420,7 +4872,10 @@
     } else if (tab === 'profile') {
       const buyer = getActiveBuyer();
       if (buyer) openBuyerProfileModal();
-      else openBuyerLoginModal();
+      else {
+        pushMobileSheetHistoryState('guest-profile');
+        openModal('modal-buyer-guest-profile');
+      }
     }
   };
 
@@ -4493,8 +4948,17 @@
     });
   }
 
+  window.addEventListener('scroll', () => {
+    const topBtn = document.getElementById('btn-back-to-top');
+    if (topBtn) topBtn.classList.toggle('hidden', window.scrollY < 320);
+  }, { passive: true });
+
   window.addEventListener('DOMContentLoaded', () => {
     applyBuyerThemeColors();
+    initSegmentedCodeBoxes('login-pin-boxes');
+    initSegmentedCodeBoxes('reset-otp-boxes');
+    initSegmentedCodeBoxes('reset-new-pin-boxes');
+    initSegmentedCodeBoxes('reset-confirm-pin-boxes');
     checkGatewayReturnParamsOnLoad();
     setTimeout(() => autoVerifyAwaitingOrdersInBackground(false).catch(() => {}), 1500);
     setTimeout(() => applyBuyerDeepLinkParams(false), 180);
@@ -4507,8 +4971,8 @@
     restoreCartStateFromStorage(buyer);
     if (buyer) applyBuyerPrefsToTray(buyer);
 
-    if (!sessionStorage.getItem('d2k_site_opened_v97')) {
-      sessionStorage.setItem('d2k_site_opened_v97', '1');
+    if (!sessionStorage.getItem('d2k_site_opened_v98')) {
+      sessionStorage.setItem('d2k_site_opened_v98', '1');
       showCafePourLoader('Welcome to DAILY2KART', 'Loading fresh menu & live tokens...', 1400);
     }
     if (!(API.getState().items || []).length) {
@@ -4536,7 +5000,7 @@
         if (status === 'synced') {
           pill.className = 'inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-100 text-emerald-900 border border-emerald-300 shadow-sm transition';
           icon.textContent = '✅';
-          txt.textContent = 'Sheet Synced';
+          txt.textContent = 'Synced';
         } else if (status === 'syncing') {
           pill.className = 'inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-100 text-amber-900 border border-amber-300 shadow-sm transition';
           icon.textContent = '⏳';

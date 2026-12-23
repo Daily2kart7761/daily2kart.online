@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/config.js — CENTRAL CONFIGURATION FOR BUYER & ADMIN PORTALS (V6.20.97 - LIVE)
+ * js/config.js — CENTRAL CONFIGURATION FOR BUYER & ADMIN PORTALS (V6.20.98 - LIVE)
  * ============================================================================
  */
 window.POS_CONFIG = {
@@ -62,6 +62,7 @@ window.POS_CONFIG = {
     LOTTIE_CACHE: 'cc_erp_lottie_json_cache_v6',
     WALLET_TRANSACTIONS: 'cc_erp_wallet_txns_v6',
     ADMIN_IDLE_LOCK_MINS: 'cc_admin_idle_lock_mins_v6',
-    ADMIN_LAST_ACTIVITY: 'cc_admin_last_activity_v6'
+    ADMIN_LAST_ACTIVITY: 'cc_admin_last_activity_v6',
+    BUYER_WISHLIST: 'cc_buyer_wishlist_v6'
   }
 };

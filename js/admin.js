@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.97 - LIVE)
+ * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.98 - LIVE)
  * ============================================================================
  */
 
@@ -293,7 +293,7 @@
 
 
   window.backupDatabaseJson = function () {
-    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.97', state: API.getState() };
+    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.98', state: API.getState() };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -3081,7 +3081,7 @@
       : `<span class="px-2 py-0.5 rounded bg-rose-100 text-rose-800 font-mono text-[10px]">⚠️ Wallet Diff ₹${wRecon.diff.toFixed(2)} (Buyers ₹${wRecon.buyersSum.toFixed(2)} vs LDG-15 ₹${wRecon.ldg15Bal.toFixed(2)})</span>`;
     banner.innerHTML = (isMatched
       ? `<span>✅ GOLDEN CHECK PASSED: Voucher Total Dr (₹${tb.totalVoucherDr.toFixed(2)}) == Total Cr (₹${tb.totalVoucherCr.toFixed(2)})</span><span class="font-mono">Closing Dr: ₹${tb.grandCloseDr.toFixed(2)} | Cr: ₹${tb.grandCloseCr.toFixed(2)}</span>`
-      : `<span>⚠️ LEGACY UNBALANCED VOUCHERS FOUND (${tb.unbalancedVouchers.length}): Voucher Dr ₹${tb.totalVoucherDr.toFixed(2)} vs Cr ₹${tb.totalVoucherCr.toFixed(2)} (Diff: ₹${tb.voucherDiff.toFixed(2)})</span><span class="font-mono text-[11px]">New V6.20.97 vouchers enforce Dr == Cr</span>`) + `<div class="w-full pt-1">${wBadge}</div>`;
+      : `<span>⚠️ LEGACY UNBALANCED VOUCHERS FOUND (${tb.unbalancedVouchers.length}): Voucher Dr ₹${tb.totalVoucherDr.toFixed(2)} vs Cr ₹${tb.totalVoucherCr.toFixed(2)} (Diff: ₹${tb.voucherDiff.toFixed(2)})</span><span class="font-mono text-[11px]">New V6.20.98 vouchers enforce Dr == Cr</span>`) + `<div class="w-full pt-1">${wBadge}</div>`;
 
     body.innerHTML = `
       <div class="overflow-x-auto border border-stone-200 rounded-xl">
@@ -3133,7 +3133,7 @@
       </div>
       ${tb.unbalancedVouchers.length ? `
         <div class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-[11px] space-y-1">
-          <div class="font-extrabold text-amber-950">Historical Single-Leg / Unbalanced Vouchers (Pre-V6.20.97):</div>
+          <div class="font-extrabold text-amber-950">Historical Single-Leg / Unbalanced Vouchers (Pre-V6.20.98):</div>
           <div class="font-mono text-stone-700 max-h-28 overflow-y-auto">
             ${tb.unbalancedVouchers.slice(0, 20).map(v => `<div>${API.escapeHTML(v.date)} • <strong>${API.escapeHTML(v.voucherNo)}</strong> — Dr: ₹${v.dr.toFixed(2)} | Cr: ₹${v.cr.toFixed(2)}</div>`).join('')}
           </div>
@@ -3158,7 +3158,7 @@
         </div>
       </div>
       <div class="${isMatched ? 'badge-ok' : 'badge-warn'}">
-        ${isMatched ? 'GOLDEN CHECK PASSED: Total Dr == Total Cr' : `LEGACY MISMATCH: Diff &#8377;${tb.voucherDiff.toFixed(2)} (${tb.unbalancedVouchers.length} pre-V6.20.97 vouchers)`}
+        ${isMatched ? 'GOLDEN CHECK PASSED: Total Dr == Total Cr' : `LEGACY MISMATCH: Diff &#8377;${tb.voucherDiff.toFixed(2)} (${tb.unbalancedVouchers.length} pre-V6.20.98 vouchers)`}
       </div>
       <table>
         <thead>
@@ -4124,19 +4124,9 @@
     }
   };
 
-  function getCashfreeWebhookProxyUrl() {
-    try {
-      const origin = (window.location && window.location.origin && /^https?:/i.test(window.location.origin))
-        ? window.location.origin
-        : 'https://daily2kart.online';
-      return `${origin}/api/cashfree-webhook`;
-    } catch (_) {
-      return 'https://daily2kart.online/api/cashfree-webhook';
-    }
-  }
-
   window.copyCashfreeWebhookUrl = async function () {
-    const url = getCashfreeWebhookProxyUrl();
+    const url = (API.getGasUrl() || '').trim();
+    if (!url) { showToast('Configure GAS Web App URL first', 'error'); return; }
     try {
       if (navigator.clipboard && navigator.clipboard.writeText) {
         await navigator.clipboard.writeText(url);
@@ -5004,7 +4994,7 @@
     }
     updateCashfreeModeUiHints(cfModeSel ? cfModeSel.value : normMode);
     const whUrlInp = document.getElementById('bs-cf-webhook-url');
-    if (whUrlInp) whUrlInp.value = getCashfreeWebhookProxyUrl();
+    if (whUrlInp) whUrlInp.value = API.getGasUrl() || '';
 
     populateThemeStudioInputs(st);
     populateWhatsappAlertsInputs(st);
@@ -7120,6 +7110,7 @@
   // 🎨 BUYER THEME STUDIO + 🎬 LOTTIE LIVE PREVIEW + 💬 WHATSAPP SLIP + ALERTS
   // --------------------------------------------------------------------------
   const BUYER_THEME_PRESETS = {
+    fresh_emerald:   { headerColor: '#064e3b', primaryColor: '#059669', accentColor: '#f59e0b', bgColor: '#f8faf9' },
     royal_cafe:      { headerColor: '#24120a', primaryColor: '#d97706', accentColor: '#f59e0b', bgColor: '#fffdf7' },
     fresh_food:      { headerColor: '#064e3b', primaryColor: '#059669', accentColor: '#10b981', bgColor: '#f0fdf4' },
     festive_saffron: { headerColor: '#7c2d12', primaryColor: '#ea580c', accentColor: '#eab308', bgColor: '#fffbeb' },
@@ -7138,7 +7129,7 @@
   }
 
   function populateThemeStudioInputs(st) {
-    const t = (st.settings && st.settings.buyer_theme) || BUYER_THEME_PRESETS.royal_cafe;
+    const t = (st.settings && st.settings.buyer_theme) || BUYER_THEME_PRESETS.fresh_emerald;
     const l = (st.settings && st.settings.buyer_loader) || { enabled: true, lottieUrl: '', loadingText: 'Brewing DAILY2KART...' };
     const setVal = (id, v) => { const el = document.getElementById(id); if (el && document.activeElement !== el) el.value = v; };
     const setChk = (id, v) => { const el = document.getElementById(id); if (el && document.activeElement !== el) el.checked = Boolean(v); };
@@ -7170,7 +7161,7 @@
   };
 
   window.applyBuyerThemePreset = function (presetKey) {
-    const p = BUYER_THEME_PRESETS[presetKey] || BUYER_THEME_PRESETS.royal_cafe;
+    const p = BUYER_THEME_PRESETS[presetKey] || BUYER_THEME_PRESETS.fresh_emerald;
     document.getElementById('theme-color-header').value = p.headerColor;
     document.getElementById('theme-color-primary').value = p.primaryColor;
     document.getElementById('theme-color-accent').value = p.accentColor;
@@ -7179,11 +7170,11 @@
   };
 
   window.resetBuyerThemeDefaults = function () {
-    applyBuyerThemePreset('royal_cafe');
+    applyBuyerThemePreset('fresh_emerald');
     document.getElementById('theme-lottie-enabled').checked = true;
     document.getElementById('theme-lottie-url').value = '';
     document.getElementById('theme-lottie-text').value = 'Brewing DAILY2KART...';
-    showToast('Reset to default Royal Café theme & Chai Pour loader (Click Save to sync)', 'info');
+    showToast('Reset to default Fresh Emerald & Ivory theme (Click Save to sync)', 'info');
   };
 
   window.exportBuyerThemeJson = function () {
@@ -7467,7 +7458,7 @@
 
 
   // ==========================================================================
-  // V6.20.97: BUYER WALLET MANAGER, LDG-15 RECONCILIATION, REFUND & DEEP-LINKS
+  // V6.20.98: BUYER WALLET MANAGER, LDG-15 RECONCILIATION, REFUND & DEEP-LINKS
   // ==========================================================================
   window.copyStorefrontDeepLink = async function (paramType, idVal, labelText) {
     const base = window.location.origin || 'https://daily2kart.online';
@@ -7726,7 +7717,7 @@
   };
 
 
-  // Audit-Level Bug Fix (V6.20.97): Expose inline-referenced admin filter/search renderers to window
+  // Audit-Level Bug Fix (V6.20.98): Expose inline-referenced admin filter/search renderers to window
   window.renderAccountingModule = renderAccountingModule;
   window.renderCatalogItems = renderCatalogItems;
   window.renderHrmModule = renderHrmModule;
