@@ -1046,5 +1046,10 @@
       <span class="hidden sm:inline">WhatsApp Help</span>
     </a>
   </div>
+<script>
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(function () {});
+    }
+  </script>
 </body>
 </html>
