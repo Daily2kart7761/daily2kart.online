@@ -1,0 +1,8 @@
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "online.daily2kart.app",
+        "sha256_cert_fingerprints": ["0F:BA:F2:E2:87:A1:19:7E:6A:DE:BC:ED:D6:FF:5B:25:B4:5B:EE:94:FE:A4:92:CF:A5:EF:0A:4C:B7:F8:CF:AF"]
+      }
+    }]
