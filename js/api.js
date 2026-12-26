@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.98 - LIVE)
+ * js/api.js — SHARED 3s AUTO-SYNC ENGINE + CASHFREE PG SESSIONS + ACCOUNTING (V6.20.98v1 - DOUBLE LOCK)
  * ============================================================================
  */
 
@@ -10,9 +10,22 @@
 
   let syncTimer = null;
   let isSyncing = false;
+  let hasPulledFromCloud = false;
+  let pulledRolesMap = {};
   let onStateUpdatedCallback = null;
   let onSyncStatusChangeCallback = null;
   let currentSyncRole = 'syncAll';
+
+  function isCloudPullComplete(role) {
+    if (!hasCloudEndpoint()) return true;
+    const r = String(role || currentSyncRole || 'syncAll');
+    return Boolean(hasPulledFromCloud && (pulledRolesMap[r] || pulledRolesMap.syncAdmin || pulledRolesMap.syncAll));
+  }
+
+  function resetPullLock() {
+    hasPulledFromCloud = false;
+    pulledRolesMap = {};
+  }
 
   function getAuthTokenKeyForPortal(portal) {
     const p = String(portal || '').toLowerCase();
@@ -68,7 +81,7 @@
     const encoded = encodeURI(clean);
     if (!bustCache) return encoded;
     const sep = encoded.includes('?') ? '&' : '?';
-    return `${encoded}${sep}v=62098`;
+    return `${encoded}${sep}v=62098v1`;
   }
 
   async function probeLocalAssetExists(rawUrl) {
@@ -162,7 +175,13 @@
   }
 
   function setGasUrl(url) {
-    localStorage.setItem(K.CUSTOM_GAS_URL, String(url || '').trim());
+    const cleanNext = String(url || '').trim();
+    const prev = (localStorage.getItem(K.CUSTOM_GAS_URL) || '').trim();
+    localStorage.setItem(K.CUSTOM_GAS_URL, cleanNext);
+    if (cleanNext !== prev) {
+      resetPullLock();
+      saveOfflineOutbox([]);
+    }
   }
 
   function getSheetUrl() {
@@ -779,6 +798,7 @@
   let isFlushingOutbox = false;
   async function flushOfflineOutbox() {
     if (isFlushingOutbox || !hasCloudEndpoint()) return;
+    if ((currentSyncRole === 'syncAdmin' || currentSyncRole === 'syncAll') && !hasPulledFromCloud) return;
     const q = getOfflineOutbox();
     if (!q.length) return;
     isFlushingOutbox = true;
@@ -858,6 +878,8 @@
 
       const beforeSnap = JSON.stringify(getState());
       saveLocalState(json.data || {});
+      hasPulledFromCloud = true;
+      pulledRolesMap[String(role || currentSyncRole || 'syncAll')] = true;
       const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
       localStorage.setItem(K.LAST_SYNC_TIME, timeStr);
       emitSyncStatus('synced', `Sheet Synced`);
@@ -883,7 +905,27 @@
     }
   }
 
+  const PRE_PULL_ALLOWED_ACTIONS = [
+    'adminLogin', 'riderLogin', 'staffLogin', 'buyerLogin',
+    'sendBuyerResetOtp', 'verifyBuyerResetOtp', 'getLottieJson',
+    'testCashfreeConnection', 'createPaymentSession', 'verifyPaymentSession',
+    'reconcileAwaitingPayments', 'createOrder', 'rateItem', 'upsertBuyer'
+  ];
+
   async function pushMutation(action, payload = {}) {
+    if (
+      hasCloudEndpoint() &&
+      (currentSyncRole === 'syncAdmin' || currentSyncRole === 'syncAll') &&
+      !hasPulledFromCloud &&
+      !PRE_PULL_ALLOWED_ACTIONS.includes(action)
+    ) {
+      console.warn('[Double Lock] Blocked premature push before initial Pull:', action);
+      return {
+        ok: false,
+        blocked: true,
+        error: '🔒 Push blocked: Pehle Google Sheet se Pull complete hone dein.'
+      };
+    }
     emitSyncStatus('syncing', 'Syncing...');
     const localResult = applyOptimisticLocalMutation(action, payload);
     if (typeof onStateUpdatedCallback === 'function') {
@@ -1029,23 +1071,55 @@
     return { ok: true, result: localResult };
   }
 
-  async function pushAllToCloud() {
+  async function pushAllToCloud(options = {}) {
+    const opts = (options && typeof options === 'object') ? options : {};
     if (!hasCloudEndpoint()) {
       emitSyncStatus('local', 'No GAS URL');
       return { ok: false, error: 'GAS URL not configured' };
     }
+    if (!hasPulledFromCloud && !opts.bypassPullLock) {
+      emitSyncStatus('locked', 'Pull First');
+      return {
+        ok: false,
+        blocked: true,
+        error: '🔒 Push blocked: Fresh session mein pehle "Pull Data from Sheet" complete hona zaroori hai.'
+      };
+    }
     emitSyncStatus('syncing', 'Pushing All...');
     try {
       const st = getState();
+      const safeState = Object.assign({}, st);
+      if (!opts.allowEmpty) {
+        ['categories', 'items', 'orders', 'admins', 'ledgers', 'accountingEntries', 'inventory', 'suppliers', 'deliveryRiders'].forEach(k => {
+          if (Array.isArray(safeState[k]) && safeState[k].length === 0) {
+            delete safeState[k];
+          }
+        });
+      }
       const res = await fetch(getGasUrl(), {
         method: 'POST',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({ action: 'pushAll', authToken: getAuthToken('admin'), state: st })
+        body: JSON.stringify({
+          action: 'pushAll',
+          authToken: getAuthToken('admin'),
+          allowEmpty: Boolean(opts.allowEmpty),
+          forceOverwrite: Boolean(opts.forceOverwrite),
+          state: safeState
+        })
       });
       const json = await res.json();
       if (!json.ok) throw new Error(json.error || 'Push All failed');
+      if (json.result && json.result.blocked) {
+        emitSyncStatus('synced', 'Guard Blocked');
+        return {
+          ok: false,
+          blocked: true,
+          blockedTabs: json.result.blockedTabs || [],
+          error: json.result.error || 'Anti-Wipe Guard blocked unsafe overwrite.'
+        };
+      }
       emitSyncStatus('synced', 'Sheet Synced');
-      return { ok: true };
+      return { ok: true, result: json.result };
     } catch (err) {
       emitSyncStatus('offline', 'Push Failed');
       return { ok: false, error: err.message };
@@ -2392,6 +2466,8 @@
     isAutoSyncEnabled,
     setAutoSyncEnabled,
     hasCloudEndpoint,
+    isCloudPullComplete,
+    resetPullLock,
     getOfflineOutboxCount,
     flushOfflineOutbox,
     setAuthToken,

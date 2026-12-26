@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.98 - LIVE)
+ * js/admin.js — ALL 7 ADMIN ERP MODULES + ACCOUNTING BOOK + LEDGER PDF (V6.20.98v1 - DOUBLE LOCK)
  * ============================================================================
  */
 
@@ -180,6 +180,7 @@
       renderAllModules();
       showToast(`Unlocked as ${cleanSessionAdmin.name} (${cleanSessionAdmin.role})`, 'success');
 
+      if (typeof API.resetPullLock === 'function') API.resetPullLock();
       API.pullFromCloud('syncAdmin').then(() => {
         renderAllModules();
       }).catch(() => {});
@@ -228,36 +229,70 @@
     document.getElementById('gsheet-url-input').value = API.getGasUrl();
     document.getElementById('gsheet-open-link').href = API.getSheetUrl();
     document.getElementById('gsheet-autosync-checkbox').checked = API.isAutoSyncEnabled();
+    const lockBadge = document.getElementById('gsheet-double-lock-status');
+    if (lockBadge) {
+      const pulled = typeof API.isCloudPullComplete === 'function' && API.isCloudPullComplete('syncAdmin');
+      lockBadge.textContent = pulled
+        ? '🛡️ Double-Lock Active • Initial Pull Verified (Safe to Sync)'
+        : '🔒 Double-Lock Active • Pull Required Before Any Push';
+    }
     openModal('modal-gsheet-setup');
   };
 
   window.saveAndSyncGoogleSheet = async function () {
     const url = document.getElementById('gsheet-url-input').value.trim();
     const enabled = document.getElementById('gsheet-autosync-checkbox').checked;
+    if (typeof API.resetPullLock === 'function') API.resetPullLock();
     API.setGasUrl(url);
     API.setAutoSyncEnabled(enabled, 'syncAdmin');
     closeModal('modal-gsheet-setup');
-    if (enabled && url) {
+    if (url) {
+      // Double Lock: URL save par hamesha Pull chalega, Push kabhi nahi!
       await API.pullFromCloud('syncAdmin');
-      showSuccessOkPopup('Successful ✔', 'Google Sheet URL saved & synced!');
+      renderAllModules();
+      showSuccessOkPopup('Successful ✔', 'Google Sheet URL saved & live data pulled safely (Double-Lock Active)!');
     } else {
-      showToast('Sync settings saved', 'info');
+      showToast('Sync settings saved (Local Mode)', 'info');
     }
   };
 
   window.pushAllToGoogleSheetAction = async function () {
     const url = document.getElementById('gsheet-url-input').value.trim();
-    if (url) API.setGasUrl(url);
+    const prevUrl = API.getGasUrl();
+    if (url && url !== prevUrl) {
+      API.setGasUrl(url);
+      showToast('🔒 Naya URL detect hua — pehle "Pull Data from Sheet" chalayein taaki Sheet wipe na ho!', 'error');
+      return;
+    }
+    if (typeof API.isCloudPullComplete === 'function' && !API.isCloudPullComplete('syncAdmin')) {
+      showToast('🔒 Push blocked: Fresh session mein pehle "Pull Data from Sheet" complete karein!', 'error');
+      return;
+    }
     const res = await API.pushAllToCloud();
-    if (res.ok) showSuccessOkPopup('Successful ✔', 'All local data pushed to Google Sheet!');
-    else showToast('Failed to push: ' + (res.error || 'Check GAS URL'), 'error');
+    if (res && res.ok) {
+      showSuccessOkPopup('Successful ✔', 'All local data safely pushed to Google Sheet!');
+    } else if (res && res.blocked) {
+      const wantForce = confirm(
+        '🛡️ Anti-Wipe Guard Alert:\n\n' +
+        (res.error || 'Unsafe overwrite blocked.') +
+        '\n\nCancel dabayein aur pehle "Pull Data from Sheet" karein (Recommended).\nSirf agar aap Jaan-Boojh kar overwrite karna chahte hain tabhi OK dabayein.'
+      );
+      if (wantForce) {
+        const forced = await API.pushAllToCloud({ forceOverwrite: true });
+        if (forced && forced.ok) showSuccessOkPopup('Successful ✔', 'Force-confirmed data pushed to Google Sheet!');
+        else showToast('Push blocked: ' + ((forced && forced.error) || 'Check GAS URL'), 'error');
+      }
+    } else {
+      showToast('Failed to push: ' + ((res && res.error) || 'Check GAS URL'), 'error');
+    }
   };
 
   window.pullFromGoogleSheetAction = async function () {
     const url = document.getElementById('gsheet-url-input').value.trim();
     if (url) API.setGasUrl(url);
     await API.pullFromCloud('syncAdmin');
-    showToast('⬇️ Latest data pulled from Google Sheet!', 'success');
+    renderAllModules();
+    showToast('⬇️ Latest data pulled from Google Sheet (Push Unlocked)!', 'success');
   };
 
   window.runGoogleSheetHealthDiagnostic = async function () {
@@ -293,7 +328,7 @@
 
 
   window.backupDatabaseJson = function () {
-    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.98', state: API.getState() };
+    const payload = { exportedAt: new Date().toISOString(), app: 'DAILY2KART ERP V6.20.98v1', state: API.getState() };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -314,10 +349,25 @@
     reader.onload = async function (e) {
       try {
         const parsed = JSON.parse(e.target.result);
-        API.saveLocalState(parsed.state || parsed);
+        const restoredObj = parsed.state || parsed;
+        if (!restoredObj || typeof restoredObj !== 'object') {
+          showToast('Invalid backup JSON structure', 'error');
+          return;
+        }
+        API.saveLocalState(restoredObj);
         renderAllModules();
-        if (API.hasCloudEndpoint() && API.isAutoSyncEnabled()) await API.pushAllToCloud();
-        showToast('📥 Backup JSON restored & synced!', 'success');
+        if (API.hasCloudEndpoint() && API.isAutoSyncEnabled()) {
+          const pushConfirm = confirm('📥 Backup JSON locally load ho gaya hai.\n\nKya aap is backup ko LIVE Google Sheet par bhi push/overwrite karna chahte hain?');
+          if (pushConfirm) {
+            const pRes = await API.pushAllToCloud({ forceOverwrite: true, bypassPullLock: true });
+            if (pRes && pRes.ok) showToast('📥 Backup JSON restored & synced to Sheet!', 'success');
+            else showToast('Restored locally; Sheet push skipped: ' + ((pRes && pRes.error) || ''), 'info');
+          } else {
+            showToast('📥 Backup JSON loaded locally (Live Sheet untouched)', 'info');
+          }
+        } else {
+          showToast('📥 Backup JSON restored locally!', 'success');
+        }
       } catch (_) {
         showToast('Invalid backup JSON file', 'error');
       }

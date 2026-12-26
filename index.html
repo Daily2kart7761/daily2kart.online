@@ -34,7 +34,7 @@
 
   <div id="toast-container" class="d2k-toast-stack fixed right-4 z-[65] flex flex-col gap-2 max-w-sm w-[calc(100%-2rem)] pointer-events-none"></div>
 
-  <!-- DYNAMIC BUYER HEADER (V6.20.98 — FRESH EMERALD & IVORY) -->
+  <!-- DYNAMIC BUYER HEADER (V6.20.98v1 — FRESH EMERALD & IVORY) -->
   <header class="sticky top-0 z-40 bg-gradient-to-r from-[#064e3b] via-[#065f46] to-[#047857] text-emerald-50 backdrop-blur-md border-b border-emerald-400/25 shadow-lg">
     <div class="max-w-7xl mx-auto px-3 sm:px-6 py-2.5 flex items-center justify-between gap-2">
       <div class="flex items-center gap-2.5 sm:gap-3 min-w-0">
@@ -149,7 +149,7 @@
 
           <div id="buyer-category-tabs" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-1 border-t border-slate-100"></div>
 
-          <!-- V6.20.98: Smart Sort, In Stock & Wishlist Quick Chips -->
+          <!-- V6.20.98v1: Smart Sort, In Stock & Wishlist Quick Chips -->
           <div id="buyer-sort-filter-bar" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-1 border-t border-slate-100"></div>
         </div>
 
@@ -224,7 +224,7 @@
         </div>
 
         <div id="cart-items-list" class="max-h-56 overflow-y-auto space-y-2 pr-1"></div>
-        <!-- V6.20.98: Cart Quick Upsell Strip ("You Might Also Need") -->
+        <!-- V6.20.98v1: Cart Quick Upsell Strip ("You Might Also Need") -->
         <div id="cart-upsell-strip" class="hidden pt-2 border-t border-slate-100 space-y-1.5"></div>
         <div id="buyer-empty-tray-quick-stack" class="hidden lg:block pt-2 border-t border-amber-200/80 space-y-2"></div>
 
@@ -513,7 +513,7 @@
     </div>
   </div>
 
-  <!-- V6.20.98: PREMIUM BUYER AUTH BOTTOM-SHEET MODAL (SIGN IN | SIGN UP | 2-STEP GMAIL OTP FORGOT PIN) -->
+  <!-- V6.20.98v1: PREMIUM BUYER AUTH BOTTOM-SHEET MODAL (SIGN IN | SIGN UP | 2-STEP GMAIL OTP FORGOT PIN) -->
   <div id="modal-buyer-login" class="fixed inset-0 z-50 hidden bg-slate-950/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto" onclick="if(event.target===this) closeModal('modal-buyer-login')">
     <div id="buyer-auth-sheet" class="qv-sheet-anim bg-white rounded-t-3xl sm:rounded-3xl max-w-sm w-full p-5 sm:p-6 shadow-2xl border-t sm:border border-slate-200 space-y-4 my-0 sm:my-auto max-h-[92vh] overflow-y-auto">
       <div class="sm:hidden w-11 h-1.5 rounded-full bg-slate-300 mx-auto -mt-1"></div>
@@ -671,7 +671,7 @@
     </div>
   </div>
 
-  <!-- V6.20.98: LOGGED-OUT PROFILE WELCOME SHEET (SHOWN WHEN GUEST TAPS PROFILE) -->
+  <!-- V6.20.98v1: LOGGED-OUT PROFILE WELCOME SHEET (SHOWN WHEN GUEST TAPS PROFILE) -->
   <div id="modal-buyer-guest-profile" class="fixed inset-0 z-50 hidden bg-slate-950/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4" onclick="if(event.target===this) closeModal('modal-buyer-guest-profile')">
     <div class="qv-sheet-anim bg-white rounded-t-3xl sm:rounded-3xl max-w-sm w-full p-5 sm:p-6 shadow-2xl border-t sm:border border-slate-200 space-y-4">
       <div class="sm:hidden w-11 h-1.5 rounded-full bg-slate-300 mx-auto -mt-1"></div>
@@ -1033,7 +1033,7 @@
   <script src="modules/support/buyer-support.js"></script>
   <script src="js/buyer.js"></script>
 
-  <!-- V6.20.98: FLOATING SMART BACK-TO-TOP PILL + WHATSAPP HELP BUTTON -->
+  <!-- V6.20.98v1: FLOATING SMART BACK-TO-TOP PILL + WHATSAPP HELP BUTTON -->
   <div id="buyer-floating-actions" class="d2k-floating-actions no-print">
     <button type="button" id="btn-back-to-top" onclick="window.scrollTo({top:0,behavior:'smooth'})" title="Back to Top"
       class="hidden inline-flex items-center gap-1 px-3 py-2 rounded-full bg-slate-900/90 hover:bg-slate-900 text-white text-[11px] font-extrabold shadow-lg border border-white/15 backdrop-blur-sm transition active:scale-95">

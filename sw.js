@@ -1,9 +1,9 @@
 /**
- * DAILY2KART Service Worker (V6.20.98)
+ * DAILY2KART Service Worker (V6.20.98v1)
  * Network-First strategy: keeps 3s Sheet Sync, Cashfree UPI & Cloudflare Webhook live
  * while enabling PWA Install App prompt and smooth offline fallback.
  */
-const CACHE_NAME = 'daily2kart-v6-20-98';
+const CACHE_NAME = 'daily2kart-v6-20-98v1';
 const STATIC_ASSETS = [
   '/',
   '/index.html',

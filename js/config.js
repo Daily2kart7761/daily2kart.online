@@ -1,9 +1,10 @@
 /**
  * ============================================================================
- * js/config.js — CENTRAL CONFIGURATION FOR BUYER & ADMIN PORTALS (V6.20.98 - LIVE)
+ * js/config.js — CENTRAL CONFIGURATION FOR BUYER & ADMIN PORTALS (V6.20.98v1 - DOUBLE LOCK)
  * ============================================================================
  */
 window.POS_CONFIG = {
+  APP_VERSION: 'V6.20.98v1',
   // Code-Locked Payment Gateway Configuration (Managed in code, secrets in Apps Script Properties)
   PAYMENT_GATEWAY: {
     enabled: true,
